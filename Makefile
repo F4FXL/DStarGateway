@@ -87,6 +87,7 @@ clean:
 	$(MAKE) -C DGWTextTransmit clean
 	$(MAKE) -C DGWTimeServer clean
 	$(MAKE) -C DGWVoiceTransmit clean
+	$(MAKE) -C DHT clean
 	$(MAKE) -C DStarBase clean
 	$(MAKE) -C DStarGateway clean
 	$(MAKE) -C IRCDDB clean
