@@ -53,7 +53,7 @@ BaseCommon/BaseCommon.a: FORCE
 DStarBase/DStarBase.a: BaseCommon/BaseCommon.a FORCE
 	$(MAKE) -C DStarBase
 
-DStarGateway/dstargateway :  VersionInfo/GitVersion.h $(OBJS) APRS/APRS.a Common/Common.a DStarBase/DStarBase.a IRCDDB/IRCDDB.a BaseCommon/BaseCommon.a FORCE
+DStarGateway/dstargateway :  VersionInfo/GitVersion.h $(OBJS) APRS/APRS.a Common/Common.a DStarBase/DStarBase.a IRCDDB/IRCDDB.a DHT/DHT.a BaseCommon/BaseCommon.a FORCE
 	$(MAKE) -C DStarGateway
 
 DGWRemoteControl/dgwremotecontrol: VersionInfo/GitVersion.h $(OBJS) DStarBase/DStarBase.a BaseCommon/BaseCommon.a FORCE
@@ -94,7 +94,7 @@ clean:
 
 -include $(DEPS)
 
-# install, uninstall and removehostfiles need root priviledges
+# install, uninstall and removehostfiles need root privileges
 .PHONY: newhostfiles
 newhostfiles :
 	@echo "Fetching new host files"
