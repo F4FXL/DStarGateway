@@ -21,6 +21,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+
 #include <nlohmann/json.hpp>
 
 /*
@@ -41,6 +42,9 @@ struct LastHeard
  *
  * For repeater records, last_heard is absent.
  * For user records, last_heard describes where the user was heard.
+ *
+ * The host field is stored only at record level and represents the
+ * network address of the publishing gateway.
  */
 struct DHTRecord
 {
@@ -51,6 +55,7 @@ struct DHTRecord
 
     std::string gateway;    // Gateway associated with the subject
     std::string publisher;  // Gateway that published the record
+    std::string host;       // Hostname or IP address of the publishing gateway
 
     std::string instance_id;
     std::string published_at;

@@ -44,6 +44,7 @@ void to_json(json& j, const DHTRecord& rec)
         {"callsign",     rec.callsign},
         {"gateway",      rec.gateway},
         {"publisher",    rec.publisher},
+        {"host",         rec.host},
         {"instance_id",  rec.instance_id},
         {"published_at", rec.published_at},
         {"expires_at",   rec.expires_at},
@@ -61,6 +62,7 @@ void from_json(const json& j, DHTRecord& rec)
     j.at("callsign").get_to(rec.callsign);
     j.at("gateway").get_to(rec.gateway);
     j.at("publisher").get_to(rec.publisher);
+    j.at("host").get_to(rec.host);
     j.at("instance_id").get_to(rec.instance_id);
     j.at("published_at").get_to(rec.published_at);
     j.at("expires_at").get_to(rec.expires_at);
