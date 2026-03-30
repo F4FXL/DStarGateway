@@ -18,54 +18,49 @@
 
 #pragma once
 
-#include <string>
-#include <optional>
 #include <cstdint>
+#include <optional>
+#include <string>
 #include <nlohmann/json.hpp>
 
 /*
- * Represents the "last heard" information for a user.
- * This block is optional and only present for user records.
+ * Optional "last heard" block.
+ * Present only for user records.
  */
 struct LastHeard
 {
-    std::string repeater;   // Repeater callsign (e.g. "F1ZXX B")
-    std::string gateway;    // Gateway callsign (e.g. "F1ZXX G")
-    std::string at;         // ISO8601 timestamp (UTC)
+    std::string repeater;   // Repeater callsign, e.g. "F1ZXX B"
+    std::string gateway;    // Gateway callsign, e.g. "F1ZXX G"
+    std::string at;         // UTC timestamp in ISO-8601 format
 };
 
 /*
- * Represents a generic DHT record.
+ * Generic DHT record used for both:
+ *  - repeater presence
+ *  - user presence
  *
- * This structure is used for both:
- *  - repeater presence (kind = "repeater")
- *  - user presence     (kind = "user")
- *
- * The difference is that "user" records include the optional last_heard block.
+ * For repeater records, last_heard is absent.
+ * For user records, last_heard describes where the user was heard.
  */
 struct DHTRecord
 {
-    uint32_t version = 1;           // Schema version
+    uint32_t version = 1U;
 
-    std::string kind;               // "repeater" or "user"
-    std::string callsign;           // Subject callsign (user or repeater)
+    std::string kind;       // "repeater" or "user"
+    std::string callsign;   // Subject callsign
 
-    std::string gateway;            // Gateway associated to the subject
-    std::string publisher;          // Gateway that published this record
+    std::string gateway;    // Gateway associated with the subject
+    std::string publisher;  // Gateway that published the record
 
-    std::string instance_id;        // Unique instance identifier (per process)
+    std::string instance_id;
+    std::string published_at;
+    std::string expires_at;
 
-    std::string published_at;       // ISO8601 timestamp (UTC)
-    std::string expires_at;         // ISO8601 timestamp (UTC)
+    uint64_t seq = 0U;
 
-    uint64_t seq = 0;               // Monotonic sequence number
-
-    std::optional<LastHeard> last_heard; // Present only for user records
+    std::optional<LastHeard> last_heard;
 };
 
-/*
- * JSON serialization helpers (nlohmann::json)
- */
 void to_json(nlohmann::json& j, const LastHeard& lh);
 void from_json(const nlohmann::json& j, LastHeard& lh);
 

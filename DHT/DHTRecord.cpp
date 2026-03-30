@@ -20,21 +20,15 @@
 
 using nlohmann::json;
 
-/*
- * Serialize LastHeard to JSON
- */
 void to_json(json& j, const LastHeard& lh)
 {
     j = json{
         {"repeater", lh.repeater},
-        {"gateway", lh.gateway},
-        {"at", lh.at}
+        {"gateway",  lh.gateway},
+        {"at",       lh.at}
     };
 }
 
-/*
- * Deserialize LastHeard from JSON
- */
 void from_json(const json& j, LastHeard& lh)
 {
     j.at("repeater").get_to(lh.repeater);
@@ -42,32 +36,24 @@ void from_json(const json& j, LastHeard& lh)
     j.at("at").get_to(lh.at);
 }
 
-/*
- * Serialize DHTRecord to JSON
- */
 void to_json(json& j, const DHTRecord& rec)
 {
     j = json{
-        {"version", rec.version},
-        {"kind", rec.kind},
-        {"callsign", rec.callsign},
-        {"gateway", rec.gateway},
-        {"publisher", rec.publisher},
-        {"instance_id", rec.instance_id},
+        {"version",      rec.version},
+        {"kind",         rec.kind},
+        {"callsign",     rec.callsign},
+        {"gateway",      rec.gateway},
+        {"publisher",    rec.publisher},
+        {"instance_id",  rec.instance_id},
         {"published_at", rec.published_at},
-        {"expires_at", rec.expires_at},
-        {"seq", rec.seq}
+        {"expires_at",   rec.expires_at},
+        {"seq",          rec.seq}
     };
 
-    // Add optional last_heard block only if present
-    if (rec.last_heard.has_value()) {
-        j["last_heard"] = rec.last_heard.value();
-    }
+    if (rec.last_heard.has_value())
+        j["last_heard"] = *rec.last_heard;
 }
 
-/*
- * Deserialize DHTRecord from JSON
- */
 void from_json(const json& j, DHTRecord& rec)
 {
     j.at("version").get_to(rec.version);
@@ -80,10 +66,8 @@ void from_json(const json& j, DHTRecord& rec)
     j.at("expires_at").get_to(rec.expires_at);
     j.at("seq").get_to(rec.seq);
 
-    // Optional field
-    if (j.contains("last_heard")) {
+    if (j.contains("last_heard"))
         rec.last_heard = j.at("last_heard").get<LastHeard>();
-    } else {
+    else
         rec.last_heard.reset();
-    }
 }
