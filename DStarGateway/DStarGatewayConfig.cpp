@@ -1,7 +1,7 @@
 /*
  *   Copyright (C) 2010,2011,2012 by Jonathan Naylor G4KLX
  *   Copyright (c) 2017 by Thomas A. Early N7TAE
- *   Copyright (c) 2021 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -21,6 +21,7 @@
 #include <string>
 #include <sstream>
 #include <iostream>
+#include <boost/algorithm/string.hpp>
 
 #include "Utils.h"
 #include "DStarGatewayConfig.h"
@@ -43,6 +44,7 @@ bool CDStarGatewayConfig::load()
 	if(ret) {
 		ret = loadGateway(cfg) && ret;
 		ret = loadIrcDDB(cfg) && ret;
+		ret = loadDHT(cfg) && ret;
 		ret = loadRepeaters(cfg) && ret;
 		ret = loadPaths(cfg) && ret;
 		ret = loadHostsFiles(cfg) && ret;
@@ -327,6 +329,65 @@ bool CDStarGatewayConfig::loadIrcDDB(const CConfig & cfg)
 	return ret;
 }
 
+bool CDStarGatewayConfig::loadDHT(const CConfig & cfg)
+{
+	bool ret = true;
+	bool dhtEnabled;
+	ret = cfg.getValue("DHT", "enabled", dhtEnabled, false) && ret;
+
+	m_dht.enabled = dhtEnabled;
+	ret = cfg.getValue("DHT", "port", m_dht.port, 1U, 65535U, DHT_PORT) && ret;
+
+	m_dht.bootstrapNodes.clear();
+	
+	auto splitBootstrapNodes = [](const std::string& str) -> std::vector<std::string> {
+		std::vector<std::string> nodes;
+		std::stringstream ss(str);
+		std::string node;
+
+		while(std::getline(ss, node, ',')) {
+			CUtils::Trim(node);
+			if(!node.empty()) {
+				std::vector<std::string> nodeparts;
+				boost::split(nodeparts, node, boost::is_any_of(":"));
+				if(nodeparts.size() == 2) {
+					std::string host = nodeparts[0];
+					std::string portStr = nodeparts[1];
+					CUtils::Trim(host);
+					CUtils::Trim(portStr);
+					if(!host.empty() && !portStr.empty()) {
+						try {
+							unsigned int port = std::stoul(portStr);
+							if(port >= 1 && port <= 65535) {
+								nodes.push_back(host + ":" + std::to_string(port));		
+							}
+							else {
+								CLog::logWarning("Invalid DHT bootstrap node port: %s", portStr.c_str());
+							}
+						}
+						catch(const std::exception& e) {
+							CLog::logWarning("Invalid DHT bootstrap node port: %s", portStr.c_str());
+						
+						}
+					}
+				}
+			}
+		}
+
+		return nodes;
+	};
+
+	std::string bootstrapNodes;
+	ret = cfg.getValue("DHT", "bootstrapNodes", bootstrapNodes, 0, 2048, "dstargateway.digital:42420") && ret;
+	if(!bootstrapNodes.empty()) {
+		m_dht.bootstrapNodes = splitBootstrapNodes(bootstrapNodes);
+	}
+
+	m_dht.bootstrapNodes.push_back("dstargateway.digital:42420");//always push default node to ensure at least one valid node is present
+
+	return ret;
+}
+
 bool CDStarGatewayConfig::loadGateway(const CConfig & cfg)
 {
 	bool ret = cfg.getValue("gateway", "callsign", m_gateway.callsign, 3, 8, "");
@@ -442,6 +503,11 @@ unsigned int CDStarGatewayConfig::getRepeaterCount() const
 unsigned int CDStarGatewayConfig::getIrcDDBCount() const
 {
 	return m_ircDDB.size();
+}
+
+void CDStarGatewayConfig::getDHT(TDHT & dht) const
+{
+	dht = m_dht;
 }
 
 void CDStarGatewayConfig::getRepeater(unsigned int index, TRepeater & repeater) const

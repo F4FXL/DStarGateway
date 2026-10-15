@@ -79,6 +79,12 @@ typedef struct {
 } TircDDB;
 
 typedef struct {
+	bool enabled;
+	unsigned int port;
+	std::vector<std::string> bootstrapNodes;
+} TDHT;
+
+typedef struct {
 	std::string dataDir;
 } Tpaths;
 
@@ -162,6 +168,7 @@ public:
 	void getGateway(TGateway & gateway) const;
 	void getIrcDDB(unsigned int ircddbIndex, TircDDB & ircddb) const;
 	unsigned int getIrcDDBCount() const;
+	void getDHT(TDHT & dht) const
 	void getRepeater(unsigned int repeaterIndex, TRepeater & repeater) const;
 	unsigned int getRepeaterCount() const;
 	void getLog(TLog& log) const;
@@ -184,6 +191,7 @@ private:
 	bool open(CConfig & cfg);
 	bool loadGateway(const CConfig & cfg);
 	bool loadIrcDDB(const CConfig & cfg);
+	bool loadDHT(const CConfig & cfg);
 	bool loadRepeaters(const CConfig & cfg);
 	bool loadLog(const CConfig & cfg);
 	bool loadPaths(const CConfig & cfg);
@@ -218,6 +226,7 @@ private:
 	TDaemon m_daemon;
 	TAccessControl m_accessControl;
 	TDRats m_drats;
+	TDHT m_dht;
 
 	std::vector<TRepeater *> m_repeaters;
 	std::vector<TircDDB *> m_ircDDB;

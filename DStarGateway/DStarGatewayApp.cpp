@@ -50,6 +50,7 @@
 #include "APRSISHandlerThread.h"
 #include "DummyAPRSHandlerThread.h"
 #include "HostsFilesManager.h"
+#include "DHTClient.h"
 
 CDStarGatewayApp * CDStarGatewayApp::g_app = nullptr;
 const std::string BANNER_1 = CStringUtils::string_format("%s Copyright (C) %s\n", FULL_PRODUCT_NAME.c_str(), VENDOR_NAME.c_str());
@@ -327,6 +328,14 @@ bool CDStarGatewayApp::createThread()
 			return false;
 		}
 		m_thread->setIRC(multiClient);
+	}
+
+	TDHT dhtConfig;
+	m_config->getDHT(dhtConfig);
+	if(dhtConfig.enabled) {
+		CLog::logInfo("DHT enabled: %d, port: %u, bootstrap nodes: %s", int(dhtConfig.enabled), dhtConfig.port, boost::algorithm::join(dhtConfig.bootstrapNodes, ",").c_str());
+		CDHTClient * dhtClient = new CDHTClient(dhtConfig.port, dhtConfig.bootstrapNodes);
+		//m_thread->setDHT(&dhtClient);
 	}
 
 	CLog::logTrace("Setting Up Dextra CDStarGatewayApp::createThread - Thread ID %s", THREAD_ID_STR(std::this_thread::get_id()));
