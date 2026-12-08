@@ -39,3 +39,5 @@ install:
 	@install -g bin -o dstar -m 0664 pl_PL.indx $(DATA_DIR)
 	@install -g bin -o dstar -m 0664 se_SE.ambe $(DATA_DIR)
 	@install -g bin -o dstar -m 0664 se_SE.indx $(DATA_DIR)
+	@install -g bin -o dstar -m 0664 pt_PT.ambe $(DATA_DIR)
+	@install -g bin -o dstar -m 0664 pt_PT.indx $(DATA_DIR)
