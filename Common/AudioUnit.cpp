@@ -96,6 +96,10 @@ void CAudioUnit::setLanguage(const std::string & dir, TEXT_LANG language)
 			ambeFileName = "no_NO.ambe";
 			indxFileName = "no_NO.indx";
 			break;
+		case TL_PORTUGUES:
+			ambeFileName = "pt_PT.ambe";
+			indxFileName = "pt_PT.indx";
+			break;
 		default:
 			ambeFileName = "en_GB.ambe";
 			indxFileName = "en_GB.indx";
