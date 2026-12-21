@@ -69,6 +69,13 @@ namespace StringUtilsTests
         EXPECT_EQ(port, 0U);
     }
 
+    TEST_F(StringUtils_stringToPort, Overflo32BitsReturns0)
+    {
+        unsigned int port = CStringUtils::stringToPort("99999999999999999999999999999999999");
+
+        EXPECT_EQ(port, 0U) << "Tool large value shall return 0: ";
+    }
+
 
     TEST_F(StringUtils_stringToPort, TestAllNumDigits)
     {
