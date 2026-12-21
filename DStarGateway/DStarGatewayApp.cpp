@@ -88,7 +88,7 @@ int main(int argc, char *argv[])
 	CDStarGatewayConfig * config = new CDStarGatewayConfig(std::string((argv[1])));
 	if(!config->load()) {
 		CLog::logFatal("Invalid configuration, aborting");
-		return false;
+		return 1;
 	}
 
 	TDaemon daemon;
