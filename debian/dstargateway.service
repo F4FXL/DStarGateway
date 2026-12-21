@@ -1,6 +1,6 @@
 [Unit]
 Description=D-STAR Gateway Daemon
-After=network.target,network-online.target
+After=network.target network-online.target
 Wants=network-online.target
 
 [Service]

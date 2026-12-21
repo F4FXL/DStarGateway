@@ -141,7 +141,7 @@ bool CAMBEFileReader::readIndex()
 				unsigned long start  = std::stoul(strt);
 				unsigned long length = std::stoul(leng);
 
-				if (start >= m_ambeLength || (start + length) >= m_ambeLength)
+				if (start >= m_ambeLength || (start + length) > m_ambeLength)
 					CLog::logInfo("The start or end for *%s* is out of range, start: %lu, end: %lu\n", name.c_str(), start, start + length);
 				else
 					m_index[name] = new CIndexRecord(name, start + SILENCE_LENGTH, length);
@@ -157,7 +157,7 @@ bool CAMBEFileReader::readIndex()
 bool CAMBEFileReader::lookup(const std::string &id, std::vector<CAMBEData *>& data)
 {
 	if(m_index.count(id) == 0U) {
-		CLog::logError("Cannot find the AMBE index for *%s*", id.c_str());
+		CLog::logDebug("Cannot find the AMBE index for *%s*", id.c_str());
 		return false;
 	}
 

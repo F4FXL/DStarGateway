@@ -54,6 +54,8 @@
 #include "Defs.h"
 #include "Log.h"
 #include "StringUtils.h"
+#include "HostsFilesManager.h"
+#include "HostsFileDownloader.h"
 
 const std::string LOOPBACK_ADDRESS("127.0.0.1");
 
@@ -88,13 +90,13 @@ m_dplusMaxDongles(0U),
 m_dplusLogin(),
 m_dcsEnabled(true),
 m_xlxEnabled(true),
-m_xlxHostsFileName(),
 m_ccsEnabled(true),
 m_ccsHost(),
 m_infoEnabled(true),
 m_echoEnabled(true),
 m_dtmfEnabled(true),
 m_logEnabled(false),
+m_logIRCDDB(false),
 m_ddModeEnabled(false),
 m_lastStatus(IS_DISABLED),
 m_statusTimer1(1000U, 1U),		// 1 second
@@ -137,6 +139,10 @@ CDStarGatewayThread::~CDStarGatewayThread()
 
 void* CDStarGatewayThread::Entry()
 {
+	CHostsFilesManager::setCache(&m_cache);
+	CHostsFilesManager::setDownloadCallback(CHostsFileDownloader::download);
+	CHostsFilesManager::UpdateHosts(); 
+
 	// Truncate the old Links.log file
 	std::string fullName = m_logDir + "/" + LINKS_BASE_NAME + ".log";
 	if (!m_name.empty()) {
@@ -217,9 +223,6 @@ void* CDStarGatewayThread::Entry()
 			headerLogger = NULL;
 		}
 	}
-
-	loadGateways();
-	loadAllReflectors();
 
 	CG2Handler::setG2ProtocolHandlerPool(m_g2HandlerPool);
 	CG2Handler::setHeaderLogger(headerLogger);
@@ -406,16 +409,16 @@ void* CDStarGatewayThread::Entry()
 	}
 	catch (std::exception& e) {
 		std::string message(e.what());
-		CLog::logFatal("Exception raised in the main thread - \"%s\"", message.c_str());
+		CLog::logFatal("Exception raised in the DStar Gateway thread - \"%s\"", message.c_str());
 		throw;
 	}
 	catch (...) {
-		CLog::logFatal("Unknown exception raised in the main thread");
+		CLog::logFatal("Unknown exception raised in the DStar Gateway thread");
 		throw;
 	}
 #endif
 
-	CLog::logInfo("Stopping the ircDDB Gateway thread");
+	CLog::logInfo("Stopping the DStar Gateway thread");
 
 	// Unlink from all reflectors
 	CDExtraHandler::unlink();
@@ -518,7 +521,7 @@ void CDStarGatewayThread::addRepeater(const std::string& callsign, const std::st
 	CRepeaterHandler::add(callsign, band, address, port, hwType, reflector, atStartup, reconnect, dratsEnabled, frequency, offset, range, latitude, longitude, agl, description1, description2, url, handler, band1, band2, band3);
 
 	std::string repeater = callsign;
-	repeater.resize(LONG_CALLSIGN_LENGTH - 1U);
+	repeater.resize(LONG_CALLSIGN_LENGTH - 1U, ' ');
 	repeater += band;
 
 	// Add a fixed address and protocol for the local repeaters
@@ -599,10 +602,9 @@ void CDStarGatewayThread::setDCS(bool enabled)
 	m_dcsEnabled = enabled;
 }
 
-void CDStarGatewayThread::setXLX(bool enabled, const std::string& xlxHostsFileName)
+void CDStarGatewayThread::setXLX(bool enabled)
 {
 	m_xlxEnabled 	 = enabled;
-	m_xlxHostsFileName = xlxHostsFileName;
 }
 
 #ifdef USE_CCS
@@ -632,9 +634,10 @@ void CDStarGatewayThread::setCCS(bool enabled, const std::string& host)
 }
 #endif
 
-void CDStarGatewayThread::setLog(bool enabled)
+void CDStarGatewayThread::setLog(bool enabled, bool logIRCDDBTraffic)
 {
 	m_logEnabled = enabled;
+	m_logIRCDDB = logIRCDDBTraffic;
 }
 
 void CDStarGatewayThread::setAPRSWriters(CAPRSHandler* outgoingWriter, CAPRSHandler* incomingWriter)
@@ -745,11 +748,13 @@ void CDStarGatewayThread::processIrcDDB()
 					if (!res)
 						break;
 
-					if (!address.empty()) {
-						CLog::logDebug("USER: %s %s %s %s", user.c_str(), repeater.c_str(), gateway.c_str(), address.c_str());
+					if(m_logIRCDDB) {
+						if (!address.empty()) {
+						CLog::logInfo("USER: %s %s %s %s", user.c_str(), repeater.c_str(), gateway.c_str(), address.c_str());
 						m_cache.updateUser(user, repeater, gateway, address, timestamp, DP_DEXTRA, false, false);
-					} else {
-						CLog::logDebug("USER: %s NOT FOUND", user.c_str());
+						} else {
+							CLog::logInfo("USER: %s NOT FOUND", user.c_str());
+						}
 					}
 				}
 				break;
@@ -761,11 +766,13 @@ void CDStarGatewayThread::processIrcDDB()
 						break;
 
 					CRepeaterHandler::resolveRepeater(repeater, gateway, address, DP_DEXTRA);
-					if (!address.empty()) {
-						CLog::logDebug("REPEATER: %s %s %s", repeater.c_str(), gateway.c_str(), address.c_str());
-						m_cache.updateRepeater(repeater, gateway, address, DP_DEXTRA, false, false);
-					} else {
-						CLog::logDebug("REPEATER: %s NOT FOUND", repeater.c_str());
+					if(m_logIRCDDB) {
+						if (!address.empty()) {
+							CLog::logInfo("REPEATER: %s %s %s", repeater.c_str(), gateway.c_str(), address.c_str());
+							m_cache.updateRepeater(repeater, gateway, address, DP_DEXTRA, false, false);
+						} else {
+							CLog::logInfo("REPEATER: %s NOT FOUND", repeater.c_str());
+						}
 					}
 				}
 				break;
@@ -778,11 +785,14 @@ void CDStarGatewayThread::processIrcDDB()
 
 					CDExtraHandler::gatewayUpdate(gateway, address);
 					CDPlusHandler::gatewayUpdate(gateway, address);
-					if (!address.empty()) {
-						CLog::logDebug("GATEWAY: %s %s", gateway.c_str(), address.c_str());
-						m_cache.updateGateway(gateway, address, DP_DEXTRA, false, false);
-					} else {
-						CLog::logDebug("GATEWAY: %s NOT FOUND", gateway.c_str());
+
+					if(m_logIRCDDB) {
+						if (!address.empty()) {
+							CLog::logInfo("GATEWAY: %s %s", gateway.c_str(), address.c_str());
+							m_cache.updateGateway(gateway, address, DP_DEXTRA, false, false);
+						} else {
+							CLog::logInfo("GATEWAY: %s NOT FOUND", gateway.c_str());
+						}
 					}
 				}
 				break;
@@ -1139,81 +1149,6 @@ void CDStarGatewayThread::processDD()
 
 		delete data;
 	}
-}
-
-void CDStarGatewayThread::loadGateways()
-{
-	std::string fileName = m_dataDir + "/" + GATEWAY_HOSTS_FILE_NAME;
-	loadReflectors(fileName, DP_DEXTRA);
-}
-
-void CDStarGatewayThread::loadAllReflectors()
-{
-	if (m_xlxEnabled) {
-		loadReflectors(m_xlxHostsFileName, DP_DCS);
-	}
-	
-	if (m_dplusEnabled) {
-		std::string fileName = m_dataDir + "/" + DPLUS_HOSTS_FILE_NAME;
-		loadReflectors(fileName, DP_DPLUS);
-	}
-
-	if (m_dextraEnabled) {
-		std::string fileName = m_dataDir + "/" + DEXTRA_HOSTS_FILE_NAME;
-		loadReflectors(fileName, DP_DEXTRA);
-	}
-
-	if (m_dcsEnabled) {
-		std::string fileName = m_dataDir + "/" + DCS_HOSTS_FILE_NAME;
-		loadReflectors(fileName, DP_DCS);
-	}
-}
-
-void CDStarGatewayThread::loadReflectors(std::string hostFileName, DSTAR_PROTOCOL proto)
-{
-	unsigned int count = 0U;
-
-	CHostFile hostFile(hostFileName, false);
-	for (unsigned int i = 0U; i < hostFile.getCount(); i++) {
-		std::string reflector = hostFile.getName(i);
-		in_addr address    = CUDPReaderWriter::lookup(hostFile.getAddress(i));
-		bool lock          = hostFile.getLock(i);
-
-		if (address.s_addr != INADDR_NONE) {
-			unsigned char* ucp = (unsigned char*)&address;
-
-			std::string addrText;
-			addrText = CStringUtils::string_format("%u.%u.%u.%u", ucp[0U] & 0xFFU, ucp[1U] & 0xFFU, ucp[2U] & 0xFFU, ucp[3U] & 0xFFU);
-
-			if (lock)
-				CLog::logInfo("Locking %s to %s", reflector.c_str(), addrText.c_str());
-
-			reflector.resize(LONG_CALLSIGN_LENGTH - 1U, ' ');
-			reflector += "G";
-			m_cache.updateGateway(reflector, addrText, proto, lock, true);
-
-			count++;
-		}
-	}
-
-	std::string protoString;
-	switch (proto)
-	{
-	case DP_DEXTRA:
-		protoString =  "DExtra";
-		break;
-	case DP_DCS:
-		protoString = "DCS";
-		break;
-	case DP_DPLUS:
-		protoString = "DPlus";
-		break;
-	default:
-		// ???
-		break;
-	}
-
-	CLog::logInfo("Loaded %u of %u %s hosts from %s", count, hostFile.getCount(), protoString.c_str() , hostFileName.c_str());
 }
 
 void CDStarGatewayThread::writeStatus()

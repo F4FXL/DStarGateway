@@ -25,6 +25,7 @@
 const std::string DEXTRA_HOSTS_FILE_NAME("DExtra_Hosts.txt");
 const std::string DCS_HOSTS_FILE_NAME("DCS_Hosts.txt");
 const std::string DPLUS_HOSTS_FILE_NAME("DPlus_Hosts.txt");
+const std::string XLX_HOSTS_FILE_NAME("XLX_Hosts.txt");
 const std::string GATEWAY_HOSTS_FILE_NAME("Gateway_Hosts.txt");
 
 const std::string LINKS_BASE_NAME("Links");
@@ -49,6 +50,24 @@ enum RECONNECT {
 	RECONNECT_180MINS
 };
 
+inline const char* reconnectToString(RECONNECT r) {
+    switch (r) {
+        case RECONNECT_NEVER:     return "never";
+        case RECONNECT_FIXED:     return "fixed";
+        case RECONNECT_5MINS:     return "5 minutes";
+        case RECONNECT_10MINS:    return "10 minutes";
+        case RECONNECT_15MINS:    return "15 minutes";
+        case RECONNECT_20MINS:    return "20 minutes";
+        case RECONNECT_25MINS:    return "25 minutes";
+        case RECONNECT_30MINS:    return "30 minutes";
+        case RECONNECT_60MINS:    return "60 minutes";
+        case RECONNECT_90MINS:    return "90 minutes";
+        case RECONNECT_120MINS:   return "120 minutes";
+        case RECONNECT_180MINS:   return "180 minutes";
+        default:                  return "unknown";
+    }
+}
+
 enum DIRECTION {
 	DIR_INCOMING,
 	DIR_OUTGOING
@@ -72,6 +91,7 @@ enum TEXT_LANG {
 	TL_DEUTSCH,
 	TL_DANSK,
 	TL_FRANCAIS,
+	TL_FRANCAIS_2,
 	TL_ITALIANO,
 	TL_POLSKI,
 	TL_ENGLISH_US,

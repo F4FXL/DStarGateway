@@ -41,7 +41,6 @@
 #include "Version.h"
 #include "GitVersion.h"
 #include "RepeaterProtocolHandlerFactory.h"
-#include "XLXHostsFileDownloader.h"
 #include "Log.h"
 #include "LogFileTarget.h"
 #include "LogConsoleTarget.h"
@@ -50,6 +49,7 @@
 #include "Daemon.h"
 #include "APRSISHandlerThread.h"
 #include "DummyAPRSHandlerThread.h"
+#include "HostsFilesManager.h"
 
 CDStarGatewayApp * CDStarGatewayApp::g_app = nullptr;
 const std::string BANNER_1 = CStringUtils::string_format("%s Copyright (C) %s\n", FULL_PRODUCT_NAME.c_str(), VENDOR_NAME.c_str());
@@ -68,8 +68,9 @@ int main(int argc, char *argv[])
 	signal(SIGILL, CDStarGatewayApp::sigHandlerFatal);
 	signal(SIGFPE, CDStarGatewayApp::sigHandlerFatal);
 	signal(SIGABRT, CDStarGatewayApp::sigHandlerFatal);
-	signal(SIGTERM, CDStarGatewayApp::sigHandler);
-	signal(SIGINT, CDStarGatewayApp::sigHandler);
+	signal(SIGTERM, CDStarGatewayApp::sigHandlerExit);
+	signal(SIGINT, CDStarGatewayApp::sigHandlerExit);
+	signal(SIGUSR1, CDStarGatewayApp::sigHandlerUSR);
 
 	setbuf(stdout, NULL);
 	if (2 != argc) {
@@ -87,7 +88,7 @@ int main(int argc, char *argv[])
 	CDStarGatewayConfig * config = new CDStarGatewayConfig(std::string((argv[1])));
 	if(!config->load()) {
 		CLog::logFatal("Invalid configuration, aborting");
-		return false;
+		return 1;
 	}
 
 	TDaemon daemon;
@@ -117,6 +118,7 @@ int main(int argc, char *argv[])
 	TLog logConf;
 	config->getLog(logConf);
 	CLog::finalise();
+	CLog::getRepeatThreshold() = logConf.repeatThreshold;
 	if(logConf.displayLevel	!= LOG_NONE && !daemon.daemon) CLog::addTarget(new CLogConsoleTarget(logConf.displayLevel));
 	if(logConf.fileLevel		!= LOG_NONE) CLog::addTarget(new CLogFileTarget(logConf.fileLevel, logConf.logDir, logConf.fileRoot, logConf.fileRotate));
 
@@ -169,6 +171,7 @@ void CDStarGatewayApp::run()
 
 bool CDStarGatewayApp::createThread()
 {
+	CLog::logTrace("Entering CDStarGatewayApp::createThread - Thread ID %s", THREAD_ID_STR(std::this_thread::get_id()));
 	// Log
 	TLog log;
 	m_config->getLog(log);
@@ -256,6 +259,7 @@ bool CDStarGatewayApp::createThread()
 	bool atLeastOneRepeater = false;
 	CRepeaterProtocolHandlerFactory repeaterProtocolFactory;
 	for(unsigned int i = 0U; i < m_config->getRepeaterCount(); i++) {
+		CLog::logTrace("Adding repeaters - CDStarGatewayApp::createThread - Rpt Idx %i - Thread ID %s", i, THREAD_ID_STR(std::this_thread::get_id()));
 		TRepeater rptrConfig;
 		m_config->getRepeater(i, rptrConfig);
 		auto  repeaterProtocolHandler = repeaterProtocolFactory.getRepeaterProtocolHandler(rptrConfig.hwType, gatewayConfig, rptrConfig.address, rptrConfig.port);
@@ -293,6 +297,8 @@ bool CDStarGatewayApp::createThread()
 		if(!ddEnabled) ddEnabled = rptrConfig.band.length() > 1U;
 	}
 
+	CLog::logTrace("Repeaters Added - CDStarGatewayApp::createThread - Thread ID %s", THREAD_ID_STR(std::this_thread::get_id()));
+
 	if(!atLeastOneRepeater) {
 		CLog::logError("Error: no repeaters are enabled or opening network communication to repeater failed");
 		return false;
@@ -305,45 +311,61 @@ bool CDStarGatewayApp::createThread()
 	auto ircddbVersionInfo = "linux_" + PRODUCT_NAME + "-" + VERSION;
 	std::vector<CIRCDDB *> clients;
 	for(unsigned int i=0; i < m_config->getIrcDDBCount(); i++) {
+		CLog::logTrace("Adding Ircddb - CDStarGatewayApp::createThread - Ircddb  Idx %i - Thread ID %s", i, THREAD_ID_STR(std::this_thread::get_id()));
 		TircDDB ircDDBConfig;
 		m_config->getIrcDDB(i, ircDDBConfig);
 		CLog::logInfo("ircDDB Network %d set to %s user: %s, Quadnet %d", i + 1,ircDDBConfig.hostname.c_str(), ircDDBConfig.username.c_str(), ircDDBConfig.isQuadNet);
 		CIRCDDB * ircDDB = new CIRCDDBClient(ircDDBConfig.hostname, 9007U, ircDDBConfig.username, ircDDBConfig.password, ircddbVersionInfo, gatewayConfig.address, ircDDBConfig.isQuadNet);
 		clients.push_back(ircDDB);
 	}
+	CLog::logTrace("Added Ircddb - CDStarGatewayApp::createThread - Ircddb  Count %i - Thread ID %s", clients.size(), THREAD_ID_STR(std::this_thread::get_id()));
 	if(clients.size() > 0U) {
 		CIRCDDBMultiClient* multiClient = new CIRCDDBMultiClient(clients);
 		bool res = multiClient->open();
 		if (!res) {
-			CLog::logInfo("Cannot initialise the ircDDB protocol handler\n");
+			CLog::logError("Cannot initialise the ircDDB protocol handler\n");
 			return false;
 		}
 		m_thread->setIRC(multiClient);
 	}
 
+	CLog::logTrace("Setting Up Dextra CDStarGatewayApp::createThread - Thread ID %s", THREAD_ID_STR(std::this_thread::get_id()));
 	// Setup Dextra
 	TDextra dextraConfig;
 	m_config->getDExtra(dextraConfig);
-	CLog::logInfo("DExtra enabled: %d, max. dongles: %u", int(dextraConfig.enabled), dextraConfig.maxDongles);
+	CLog::logInfo("DExtra enabled: %d, max. dongles: %u, url: %s", int(dextraConfig.enabled), dextraConfig.maxDongles, dextraConfig.hostfileUrl.c_str());
 	m_thread->setDExtra(dextraConfig.enabled, dextraConfig.maxDongles);
 
+	CLog::logTrace("Setting Up DCS CDStarGatewayApp::createThread - Thread ID %s", THREAD_ID_STR(std::this_thread::get_id()));
 	// Setup DCS
 	TDCS dcsConfig;
 	m_config->getDCS(dcsConfig);
-	CLog::logInfo("DCS enabled: %d", int(dcsConfig.enabled));
+	CLog::logInfo("DCS enabled: %d, url: %s", int(dcsConfig.enabled), dcsConfig.hostfileUrl.c_str());
 	m_thread->setDCS(dcsConfig.enabled);
 
+	CLog::logTrace("Setting Up DPlus CDStarGatewayApp::createThread - Thread ID %s", THREAD_ID_STR(std::this_thread::get_id()));
 	// Setup DPlus
 	TDplus dplusConfig;
 	m_config->getDPlus(dplusConfig);
-	CLog::logInfo("D-Plus enabled: %d, max. dongles: %u, login: %s", int(dplusConfig.enabled), dplusConfig.maxDongles, dplusConfig.login.c_str());
+	CLog::logInfo("D-Plus enabled: %d, max. dongles: %u, login: %s, url: %s", int(dplusConfig.enabled), dplusConfig.maxDongles, dplusConfig.login.c_str(), dplusConfig.hostfileUrl.c_str());
 	m_thread->setDPlus(dplusConfig.enabled, dplusConfig.maxDongles, dplusConfig.login);
 
+	CLog::logTrace("Setting Up XLX CDStarGatewayApp::createThread - Thread ID %s", THREAD_ID_STR(std::this_thread::get_id()));
 	// Setup XLX
 	TXLX xlxConfig;
 	m_config->getXLX(xlxConfig);
-	CLog::logInfo("XLX enabled: %d, Hosts file url: %s", int(xlxConfig.enabled), xlxConfig.url.c_str());
-	m_thread->setXLX(xlxConfig.enabled, xlxConfig.enabled ? CXLXHostsFileDownloader::download(xlxConfig.url) : "");
+	CLog::logInfo("XLX enabled: %d, Hosts file url: %s", int(xlxConfig.enabled), xlxConfig.hostfileUrl.c_str());
+	m_thread->setXLX(xlxConfig.enabled);
+
+	// Setup hostsfiles
+	THostsFiles hostsFilesConfig;
+	m_config->getHostsFiles(hostsFilesConfig);
+	CHostsFilesManager::setHostFilesDirectories(hostsFilesConfig.downloadedHostFiles, hostsFilesConfig.customHostsFiles);
+	CHostsFilesManager::setDownloadTimeout(3600 * hostsFilesConfig.downloadTimeout);
+	CHostsFilesManager::setDextra(dextraConfig.enabled, dextraConfig.hostfileUrl);
+	CHostsFilesManager::setDCS   (dcsConfig.enabled,    dcsConfig.hostfileUrl);
+	CHostsFilesManager::setDPlus (dplusConfig.enabled,  dplusConfig.hostfileUrl);
+	CHostsFilesManager::setXLX   (xlxConfig.enabled, 	xlxConfig.hostfileUrl);
 
 	// Setup Remote
 	TRemote remoteConfig;
@@ -358,12 +380,12 @@ bool CDStarGatewayApp::createThread()
 	m_thread->setInfoEnabled(true);
 	m_thread->setEchoEnabled(true);
 	m_thread->setDTMFEnabled(true);
-	m_thread->setLog(true);
+	m_thread->setLog(true, log.logIRCDDBTraffic);
 
 	return true;
 }
 
-void CDStarGatewayApp::sigHandler(int sig)
+void CDStarGatewayApp::sigHandlerExit(int sig)
 {
 	CLog::logInfo("Caught signal : %s, shutting down gateway", strsignal(sig));
 
@@ -383,6 +405,15 @@ void CDStarGatewayApp::sigHandlerFatal(int sig)
 	fprintf(stderr, "Stack Trace : \n%s\n", stackTrace.str().c_str());
 #endif
 	exit(3);
+}
+
+void CDStarGatewayApp::sigHandlerUSR(int sig)
+{
+	if(sig == SIGUSR1) {
+		CLog::logInfo("Caught signal : %s, updating host files", strsignal(sig));
+
+		CHostsFilesManager::UpdateHostsAsync(); // call and forget
+	}
 }
 
 void CDStarGatewayApp::terminateHandler()
