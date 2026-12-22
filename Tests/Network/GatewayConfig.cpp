@@ -28,6 +28,7 @@ protected:
 	char path[64] = "/tmp/dstargateway-test-XXXXXX";
 	TGateway gateway{};
 	TNetwork network{};
+	std::vector<TRepeater> repeaters;
 
 	void SetUp() override
 	{
@@ -38,11 +39,12 @@ protected:
 
 	void TearDown() override { ::unlink(path); }
 
-	bool load(const std::string& settings)
+	bool load(const std::string& settings,
+	          const std::string& modules = "[Repeater_1]\nenabled=true\ntype=hb\n")
 	{
 		std::ofstream file(path);
 		file << "[Gateway]\ncallsign=F5ZEE\n" << settings
-		     << "\n[Repeater_1]\nenabled=true\ntype=hb\n";
+		     << '\n' << modules;
 		file.close();
 		if (!file) {
 			ADD_FAILURE() << "Cannot write test configuration";
@@ -53,9 +55,85 @@ protected:
 			return false;
 		config.getGateway(gateway);
 		config.getNetwork(network);
+		repeaters.resize(config.getRepeaterCount());
+		for (unsigned int i = 0; i < repeaters.size(); ++i)
+			config.getRepeater(i, repeaters[i]);
 		return true;
 	}
 };
+
+TEST_F(GatewayNetwork, RepeaterIPv4Defaults)
+{
+	ASSERT_TRUE(load("hbAddress=\nicomAddress=",
+		"[Repeater_1]\nenabled=true\ntype=hb\naddress=\n"
+		"[Repeater_2]\nenabled=true\ntype=icom\n"));
+	ASSERT_EQ(repeaters.size(), 2U);
+	EXPECT_EQ(gateway.hbAddress, "127.0.0.1");
+	EXPECT_EQ(gateway.icomAddress, "127.0.0.1");
+	EXPECT_EQ(repeaters[0].address, "127.0.0.1");
+	EXPECT_EQ(repeaters[1].address, "127.0.0.1");
+}
+
+TEST_F(GatewayNetwork, LocalIPv6DefaultsAreIndependentOfGatewayMode)
+{
+	ASSERT_TRUE(load("ipMode=ipv4\nhbAddress=::1\nicomAddress=::",
+		"[Repeater_1]\nenabled=true\ntype=hb\n"
+		"[Repeater_2]\nenabled=true\ntype=icom\naddress=\n"));
+	ASSERT_EQ(repeaters.size(), 2U);
+	EXPECT_EQ(repeaters[0].address, "::1");
+	EXPECT_EQ(repeaters[1].address, "::1");
+}
+
+TEST_F(GatewayNetwork, LongIPv6LiteralsForBothControllers)
+{
+	const std::string local = "2001:0db8:0123:4567:89ab:cdef:0123:4567";
+	const std::string peer = "2001:0db8:0123:4567:89ab:cdef:0123:4568";
+	for (const std::string type : {"hb", "icom"}) {
+		ASSERT_TRUE(load(type + "Address=" + local,
+			"[Repeater_1]\nenabled=true\ntype=" + type + "\naddress=" + peer));
+		ASSERT_EQ(repeaters.size(), 1U);
+		EXPECT_EQ(type == "hb" ? gateway.hbAddress : gateway.icomAddress, local);
+		EXPECT_EQ(repeaters.front().address, peer);
+	}
+}
+
+TEST_F(GatewayNetwork, DifferentControllersCanUseDifferentFamilies)
+{
+	ASSERT_TRUE(load("ipMode=dual\nhbAddress=::1\nicomAddress=172.16.0.20",
+		"[Repeater_1]\nenabled=true\ntype=hb\naddress=::1\n"
+		"[Repeater_2]\nenabled=true\ntype=icom\naddress=172.16.0.21\n"));
+	ASSERT_EQ(repeaters.size(), 2U);
+	EXPECT_EQ(repeaters[0].address, "::1");
+	EXPECT_EQ(repeaters[1].address, "172.16.0.21");
+}
+
+TEST_F(GatewayNetwork, RejectMismatchedRepeaterFamilies)
+{
+	for (const std::string type : {"hb", "icom"}) {
+		const std::string module = "[Repeater_1]\nenabled=true\ntype=" + type + "\naddress=";
+		EXPECT_FALSE(load(type + "Address=::1", module + "127.0.0.1"));
+		EXPECT_FALSE(load(type + "Address=127.0.0.1", module + "::1"));
+	}
+}
+
+TEST_F(GatewayNetwork, RejectInvalidControllerAndDestinationLiterals)
+{
+	for (const std::string type : {"hb", "icom"}) {
+		const std::string module = "[Repeater_1]\nenabled=true\ntype=" + type + "\naddress=";
+		EXPECT_FALSE(load(type + "Address=2001:::1", module + "127.0.0.1"));
+		EXPECT_FALSE(load("", module + "192.0.2.999"));
+		EXPECT_FALSE(load("", module + "[::1]"));
+	}
+}
+
+TEST_F(GatewayNetwork, CheckEveryEnabledModuleSharingASocket)
+{
+	const std::string modules = "[Repeater_1]\nenabled=true\ntype=hb\nband=B\naddress=::1\n"
+	                            "[Repeater_2]\ntype=hb\nband=C\naddress=127.0.0.1\nenabled=";
+	EXPECT_FALSE(load("hbAddress=::1", modules + "true"));
+	ASSERT_TRUE(load("hbAddress=::1", modules + "false"));
+	EXPECT_EQ(repeaters.size(), 1U);
+}
 
 TEST_F(GatewayNetwork, DefaultsToIPv4)
 {

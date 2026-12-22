@@ -28,6 +28,22 @@
 #include "DStarDefines.h"
 #include "Log.h"
 
+namespace {
+bool readIPAddress(const CConfig& cfg, const std::string& section, const std::string& key,
+                   std::string& value, const std::string& defaultValue)
+{
+	if (!cfg.getValue(section, key, value, 0U, 255U, defaultValue))
+		return false;
+
+	if (!CIPAddress(value).isValid()) {
+		CLog::logError("Configuration error: %s.%s requires an IPv4 or IPv6 literal, got '%s'",
+			section.c_str(), key.c_str(), value.c_str());
+		return false;
+	}
+	return true;
+}
+}
+
 CDStarGatewayConfig::CDStarGatewayConfig(const std::string &pathname)
 : m_fileName(pathname)
 {
@@ -231,6 +247,7 @@ bool CDStarGatewayConfig::loadHostsFiles(const CConfig & cfg)
 
 bool CDStarGatewayConfig::loadRepeaters(const CConfig & cfg)
 {
+	bool validAddresses = true;
 	m_repeaters.clear();
 	for(unsigned int i = 0; i < 4; i++) {
 		std::string section = CStringUtils::string_format("repeater_%d", i+ 1);
@@ -243,7 +260,6 @@ bool CDStarGatewayConfig::loadRepeaters(const CConfig & cfg)
 		TRepeater * repeater = new TRepeater;
 		ret = cfg.getValue(section, "band", repeater->band, 1, 2, "B") && ret;
 		ret = cfg.getValue(section, "callsign", repeater->callsign, 0, LONG_CALLSIGN_LENGTH - 1, m_gateway.callsign);
-		ret = cfg.getValue(section, "address", repeater->address, 0, 15, "127.0.0.1") && ret;
 		ret = cfg.getValue(section, "port", repeater->port, 1U, 65535U, 20011U) && ret;
 
 		std::string hwType;
@@ -251,6 +267,26 @@ bool CDStarGatewayConfig::loadRepeaters(const CConfig & cfg)
 		if(ret) {
 			if(hwType == "hb") 			repeater->hwType = HW_HOMEBREW;
 			else if(hwType == "icom")	repeater->hwType = HW_ICOM;
+		}
+
+		// All modules of a given controller type share one local UDP socket.
+		if (ret) {
+			const bool hb = repeater->hwType == HW_HOMEBREW;
+			const std::string& local = hb ? m_gateway.hbAddress : m_gateway.icomAddress;
+			const CIPAddress bindAddress(local);
+			const char* loopback = bindAddress.isIPv6() ? "::1" : "127.0.0.1";
+			if (!readIPAddress(cfg, section, "address", repeater->address, loopback)) {
+				validAddresses = false;
+				ret = false;
+			} else if (bindAddress.isValid() && CIPAddress(repeater->address).isIPv6() != bindAddress.isIPv6()) {
+				CLog::logError("Configuration error: %s.address (%s) and Gateway.%s (%s) must use the same IP family",
+					section.c_str(), repeater->address.c_str(), hb ? "hbAddress" : "icomAddress", local.c_str());
+				validAddresses = false;
+				ret = false;
+			} else if (bindAddress.isIPv6()) {
+				CLog::logWarning("%s: IPv6 configuration accepted, but the %s repeater handler still requires IPv4",
+					section.c_str(), hb ? "Homebrew" : "Icom");
+			}
 		}
 
 		ret = cfg.getValue(section, "reflector", repeater->reflector, 0, LONG_CALLSIGN_LENGTH, "") && ret;
@@ -293,6 +329,9 @@ bool CDStarGatewayConfig::loadRepeaters(const CConfig & cfg)
 			delete repeater;
 		}
 	}
+
+	if (!validAddresses)
+		return false;
 
 	if(m_repeaters.size() == 0U) {
 		CLog::logError("Configuration error: no repeaters configured !");
@@ -369,9 +408,9 @@ bool CDStarGatewayConfig::loadNetwork(const CConfig & cfg)
 bool CDStarGatewayConfig::loadGateway(const CConfig & cfg)
 {
 	bool ret = cfg.getValue("gateway", "callsign", m_gateway.callsign, 3, 8, "");
-	ret = cfg.getValue("gateway", "hbAddress", m_gateway.hbAddress, 0, 20, "127.0.0.1") && ret;
+	ret = readIPAddress(cfg, "gateway", "hbAddress", m_gateway.hbAddress, "127.0.0.1") && ret;
 	ret = cfg.getValue("gateway", "hbPort", m_gateway.hbPort, 1U, 65535U, 20010U) && ret;
-	ret = cfg.getValue("gateway", "icomAddress", m_gateway.icomAddress, 0, 20, "127.0.0.1") && ret;
+	ret = readIPAddress(cfg, "gateway", "icomAddress", m_gateway.icomAddress, "127.0.0.1") && ret;
 	ret = cfg.getValue("gateway", "icomPort", m_gateway.icomPort, 1U, 65535U, 20000U) && ret;
 	ret = cfg.getValue("gateway", "latitude", m_gateway.latitude, -90.0, 90.0, 0.0) && ret;
 	ret = cfg.getValue("gateway", "longitude", m_gateway.longitude, -180.0, 180.0, 0.0) && ret;
