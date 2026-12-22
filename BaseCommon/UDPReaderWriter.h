@@ -44,6 +44,10 @@ public:
 
 	// The legacy single-address constructor treats an empty address as 0.0.0.0.
 	bool open();
+	// Keep IPv4 only when the requested IPv6 address or family is unavailable.
+	bool openWithIPv4Fallback();
+	bool isIPv4Open() const;
+	bool isIPv6Open() const;
 	// Bind both families on the same port, or leave both closed.
 	bool openDualStack(const CIPAddress& localIPv6);
 	void close();
@@ -56,11 +60,13 @@ public:
 	// Compatibility API for handlers still using POSIX addresses.
 	static in_addr lookup(const std::string& hostName);
 	int read(unsigned char* buffer, unsigned int length, struct sockaddr_storage& addr);
+	// IPv4-only decoder: consumes and ignores IPv6 datagrams.
 	int read(unsigned char* buffer, unsigned int length, in_addr& address, unsigned int& port);
 	bool write(const unsigned char* buffer, unsigned int length, const in_addr& address, unsigned int port);
 	bool write(const unsigned char* buffer, unsigned int length, const struct sockaddr_storage& addr);
 
 private:
+	bool openSockets(const CIPAddress& secondary, bool allowFallback);
 	class CImpl;
 	std::unique_ptr<CImpl> m_impl;
 };

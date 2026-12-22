@@ -1,6 +1,6 @@
 /*
  *   Copyright (C) 2010-2015,2018 by Jonathan Naylor G4KLX
- *	 Copyright (c) 2021 by Geoffrey F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -71,6 +71,7 @@ m_stopped(true),
 m_gatewayType(GT_REPEATER),
 m_gatewayCallsign(),
 m_gatewayAddress(),
+m_gatewayAddress6(),
 m_icomRepeaterHandler(nullptr),
 m_hbRepeaterHandler(nullptr),
 m_dummyRepeaterHandler(nullptr),
@@ -162,7 +163,7 @@ void* CDStarGatewayThread::Entry()
 #endif
 
 	std::string dextraAddress = m_dextraEnabled ? m_gatewayAddress : LOOPBACK_ADDRESS;
-	m_dextraPool = new CDExtraProtocolHandlerPool(DEXTRA_PORT, dextraAddress);
+	m_dextraPool = new CDExtraProtocolHandlerPool(DEXTRA_PORT, dextraAddress, m_dextraEnabled ? m_gatewayAddress6 : "");
 	// Allocate the incoming port
 	CDExtraProtocolHandler* dextraHandler = m_dextraPool->getIncomingHandler();
 	if(dextraHandler != NULL) {
@@ -174,7 +175,7 @@ void* CDStarGatewayThread::Entry()
 	}
 
 	std::string dplusAddress = m_dplusEnabled ? m_gatewayAddress : LOOPBACK_ADDRESS;
-	m_dplusPool = new CDPlusProtocolHandlerPool(DPLUS_PORT, dplusAddress);
+	m_dplusPool = new CDPlusProtocolHandlerPool(DPLUS_PORT, dplusAddress, m_dplusEnabled ? m_gatewayAddress6 : "");
 	CDPlusProtocolHandler* dplusHandler = m_dplusPool->getIncomingHandler();
 	if(dplusHandler != NULL) {
 		CDPlusHandler::setDPlusProtocolIncoming(dplusHandler);
@@ -184,7 +185,7 @@ void* CDStarGatewayThread::Entry()
 	}
 
 	std::string dcsAddress = m_dcsEnabled ? m_gatewayAddress : LOOPBACK_ADDRESS;
-	m_dcsPool = new CDCSProtocolHandlerPool(DCS_PORT, dcsAddress);
+	m_dcsPool = new CDCSProtocolHandlerPool(DCS_PORT, dcsAddress, m_dcsEnabled ? m_gatewayAddress6 : "");
 	CDCSProtocolHandler* dcsHandler = m_dcsPool->getIncomingHandler();
 	if(dcsHandler != NULL) {
 		CDCSHandler::setDCSProtocolIncoming(dcsHandler);
@@ -193,16 +194,16 @@ void* CDStarGatewayThread::Entry()
 		CLog::logError("Failed to allocate incoming DCS handler\n");
 	}
 
-	m_g2HandlerPool = new CG2ProtocolHandlerPool(G2_DV_PORT, m_gatewayAddress);
-	bool ret = m_g2HandlerPool->open();
-	if (!ret) {
-		CLog::logError("Could not open the G2 protocol handler");
-		delete m_g2HandlerPool;
-		m_g2HandlerPool = NULL;
+	m_g2HandlerPool = new CG2ProtocolHandlerPool(G2_DV_PORT, m_gatewayAddress, m_gatewayAddress6);
+	// Retry a failed bind instead of waiting indefinitely on a null pool.
+	while (!m_killed && !m_g2HandlerPool->open()) {
+		CLog::logError("Could not open the G2 protocol handler, retrying in 5 seconds");
+		for (unsigned int i = 0U; i < 10U && !m_killed; ++i)
+			std::this_thread::sleep_for(std::chrono::milliseconds(500));
 	}
 
 	// Wait here until we have the essentials to run
-	while (!m_killed && (m_dextraPool == NULL || m_dplusPool == NULL || m_dcsPool == NULL || m_g2HandlerPool == NULL || (m_icomRepeaterHandler == NULL && m_hbRepeaterHandler == NULL && m_dummyRepeaterHandler == NULL) || m_gatewayCallsign.empty()))
+	while (!m_killed && (m_dextraPool == NULL || m_dplusPool == NULL || m_dcsPool == NULL || (m_icomRepeaterHandler == NULL && m_hbRepeaterHandler == NULL && m_dummyRepeaterHandler == NULL) || m_gatewayCallsign.empty()))
 		::std::this_thread::sleep_for(std::chrono::milliseconds(500UL));		// 1/2 sec
 
 	if (m_killed)
@@ -217,7 +218,7 @@ void* CDStarGatewayThread::Entry()
 		m_statusTimer1.start();
 
 		headerLogger = new CHeaderLogger(m_logDir, m_name);
-		ret = headerLogger->open();
+		bool ret = headerLogger->open();
 		if (!ret) {
 			delete headerLogger;
 			headerLogger = NULL;
@@ -505,7 +506,7 @@ void CDStarGatewayThread::kill()
 	m_killed = true;
 }
 
-void CDStarGatewayThread::setGateway(GATEWAY_TYPE gatewayType, const std::string& gatewayCallsign, const std::string& gatewayAddress)
+void CDStarGatewayThread::setGateway(GATEWAY_TYPE gatewayType, const std::string& gatewayCallsign, const std::string& gatewayAddress, const std::string& gatewayAddress6)
 {
 	if (!m_stopped)
 		return;
@@ -513,6 +514,7 @@ void CDStarGatewayThread::setGateway(GATEWAY_TYPE gatewayType, const std::string
 	m_gatewayType     = gatewayType;
 	m_gatewayCallsign = gatewayCallsign;
 	m_gatewayAddress  = gatewayAddress;
+	m_gatewayAddress6 = gatewayAddress6;
 }
 
 

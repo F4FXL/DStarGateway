@@ -1,5 +1,6 @@
 /*
  *   Copyright (C) 2010,2011,2013 by Jonathan Naylor G4KLX
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -39,7 +40,7 @@ enum DPLUS_TYPE {
 
 class CDPlusProtocolHandler {
 public:
-	CDPlusProtocolHandler(unsigned int port, const std::string& addr = "");
+	CDPlusProtocolHandler(unsigned int port, const std::string& addr = "0.0.0.0", const std::string& addr6 = "");
 	~CDPlusProtocolHandler();
 
 	bool open();

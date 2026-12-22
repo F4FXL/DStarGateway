@@ -1,5 +1,5 @@
 /*
- *   Copyright (c) 2021-2022 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -23,10 +23,10 @@
 
 const unsigned int G2_BUFFER_LENGTH = 255U;
 
-CG2ProtocolHandlerPool::CG2ProtocolHandlerPool(unsigned short port, const std::string& address) :
+CG2ProtocolHandlerPool::CG2ProtocolHandlerPool(unsigned short port, const std::string& address, const std::string& address6) :
 m_address(address),
 m_basePort(port),
-m_socket(address, port)
+m_socket(address.empty() && address6.empty() ? "0.0.0.0" : address, address6, port)
 {
     assert(port > 0U);
     m_index = m_pool.end();
@@ -39,8 +39,7 @@ CG2ProtocolHandlerPool::~CG2ProtocolHandlerPool()
 
 bool CG2ProtocolHandlerPool::open()
 {
-    bool res = m_socket.open();
-    return res;
+    return m_socket.openWithIPv4Fallback();
 }
 
 void CG2ProtocolHandlerPool::close()
@@ -96,7 +95,8 @@ bool CG2ProtocolHandlerPool::readPackets()
 
 	// No more data?
 	int length = m_socket.read(buffer, G2_BUFFER_LENGTH, addr);
-    if(length <= 0) return false;
+    // Do not create an IPv4 G2 session from an IPv6 sender.
+    if(length <= 0 || addr.ss_family != AF_INET) return false;
 
 	if(length == 1 && buffer[0] == 0U) {
 		CLog::logDebug("G2 Nat traversal packet received");

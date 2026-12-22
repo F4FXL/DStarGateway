@@ -33,7 +33,7 @@ public:
 	CImpl(const std::string& address, unsigned int port) :
 		local(address.empty() ? "0.0.0.0" : address), requestedPort(port) {}
 
-	bool bindSocket(const CIPAddress& address, uint16_t port)
+	error_code bindSocket(const CIPAddress& address, uint16_t port)
 	{
 		udp::endpoint endpoint(CAsioAddress::toNative(address), port);
 		auto& socket = address.isIPv6() ? v6 : v4;
@@ -47,14 +47,16 @@ public:
 			socket.bind(endpoint, ec);
 		if (!ec)
 			socket.non_blocking(true, ec);
-		if (!ec)
-			boundPort = socket.local_endpoint(ec).port();
-		if (ec) {
-			CLog::logError("Cannot open UDP socket on %s: %s",
-				CIPEndpoint(address, port).toString().c_str(), ec.message().c_str());
-			return false;
+		if (!ec) {
+			const auto localEndpoint = socket.local_endpoint(ec);
+			if (!ec)
+				boundPort = localEndpoint.port();
 		}
-		return true;
+		if (ec) {
+			error_code ignored;
+			socket.close(ignored);
+		}
+		return ec;
 	}
 
 	int receive(unsigned char* buffer, unsigned int length, udp::endpoint& sender, bool ipv4Only)
@@ -126,27 +128,62 @@ CUDPReaderWriter::~CUDPReaderWriter() = default;
 
 bool CUDPReaderWriter::open()
 {
+	return openSockets(m_impl->secondary, false);
+}
+
+bool CUDPReaderWriter::openWithIPv4Fallback()
+{
+	return openSockets(m_impl->secondary, true);
+}
+
+bool CUDPReaderWriter::isIPv4Open() const { return m_impl->v4.is_open(); }
+bool CUDPReaderWriter::isIPv6Open() const { return m_impl->v6.is_open(); }
+
+bool CUDPReaderWriter::openDualStack(const CIPAddress& localIPv6)
+{
+	if (!m_impl->local.isIPv4() || !localIPv6.isIPv6()) {
+		close();
+		return false;
+	}
+	return openSockets(localIPv6, false);
+}
+
+bool CUDPReaderWriter::openSockets(const CIPAddress& secondary, bool allowFallback)
+{
 	close();
 	if (!m_impl->local.isValid() || m_impl->requestedPort > UINT16_MAX) {
 		CLog::logError("Invalid local UDP address or port");
 		return false;
 	}
-	if (m_impl->bindSocket(m_impl->local, m_impl->requestedPort) &&
-	    (!m_impl->secondary.isValid() || m_impl->bindSocket(m_impl->secondary, m_impl->boundPort)))
-		return true;
-	close();
-	return false;
-}
 
-bool CUDPReaderWriter::openDualStack(const CIPAddress& localIPv6)
-{
-	close();
-	if (m_impl->local.isIPv4() && localIPv6.isIPv6() && m_impl->requestedPort <= UINT16_MAX &&
-	    m_impl->bindSocket(m_impl->local, m_impl->requestedPort) &&
-	    m_impl->bindSocket(localIPv6, m_impl->boundPort))
-		return true;
-	close();
-	return false;
+	auto ec = m_impl->bindSocket(m_impl->local, m_impl->requestedPort);
+	if (ec) {
+		CLog::logError("Cannot open UDP socket on %s: %s",
+			CIPEndpoint(m_impl->local, m_impl->requestedPort).toString().c_str(), ec.message().c_str());
+		close();
+		return false;
+	}
+
+	const auto port = m_impl->boundPort;
+	if (secondary.isValid()) {
+		ec = m_impl->bindSocket(secondary, port);
+		if (ec) {
+			const auto endpoint = CIPEndpoint(secondary, port).toString();
+			if (allowFallback && (ec == boost::system::errc::address_family_not_supported ||
+			                      ec == boost::system::errc::protocol_not_supported ||
+			                      ec == boost::system::errc::address_not_available)) {
+				CLog::logWarning("UDP %s unavailable (%s), keeping IPv4 only on port %u",
+					endpoint.c_str(), ec.message().c_str(), port);
+				return true;
+			}
+			CLog::logError("Cannot open UDP socket on %s: %s", endpoint.c_str(), ec.message().c_str());
+			close();
+			return false;
+		}
+		CLog::logInfo("UDP listening on %s and %s", CIPEndpoint(m_impl->local, port).toString().c_str(),
+			CIPEndpoint(secondary, port).toString().c_str());
+	}
+	return true;
 }
 
 void CUDPReaderWriter::close()
@@ -204,7 +241,14 @@ int CUDPReaderWriter::read(unsigned char* buffer, unsigned int length, sockaddr_
 int CUDPReaderWriter::read(unsigned char* buffer, unsigned int length, in_addr& address, unsigned int& port)
 {
 	udp::endpoint peer;
-	int size = m_impl->receive(buffer, length, peer, true);
+	// Legacy decoders can only represent IPv4 senders. Drain at most one
+	// IPv6 packet per call and still check IPv4 in the same polling cycle.
+	int size = m_impl->receive(buffer, length, peer, false);
+	if (size > 0 && peer.address().is_v6()) {
+		if (!isIPv4Open())
+			return 0;
+		size = m_impl->receive(buffer, length, peer, true);
+	}
 	if (size > 0) {
 		address.s_addr = htonl(peer.address().to_v4().to_uint());
 		port = peer.port();

@@ -1,5 +1,5 @@
 /*
- *   Copyright (c) 2021-2022 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -64,7 +64,7 @@ struct sockaddr_storage_map {
 class CG2ProtocolHandlerPool
 {
 public:
-    CG2ProtocolHandlerPool(unsigned short g2Port, const std::string& address = "");
+    CG2ProtocolHandlerPool(unsigned short g2Port, const std::string& address = "0.0.0.0", const std::string& address6 = "");
     ~CG2ProtocolHandlerPool();
 
     bool open();

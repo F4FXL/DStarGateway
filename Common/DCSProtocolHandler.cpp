@@ -1,7 +1,7 @@
 /*
  *   Copyright (C) 2012,2013 by Jonathan Naylor G4KLX
  *   Copyright (c) 2017 by Thomas A. Early N7TAE
- *   Copyright (c) 2021 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -25,8 +25,8 @@
 
 const unsigned int BUFFER_LENGTH = 2000U;
 
-CDCSProtocolHandler::CDCSProtocolHandler(unsigned int port, const std::string& addr) :
-m_socket(addr, port),
+CDCSProtocolHandler::CDCSProtocolHandler(unsigned int port, const std::string& addr, const std::string& addr6) :
+m_socket(addr.empty() && addr6.empty() ? "0.0.0.0" : addr, addr6, port),
 m_type(DC_NONE),
 m_buffer(NULL),
 m_length(0U),
@@ -44,7 +44,7 @@ CDCSProtocolHandler::~CDCSProtocolHandler()
 
 bool CDCSProtocolHandler::open()
 {
-	return m_socket.open();
+	return m_socket.openWithIPv4Fallback();
 }
 
 unsigned int CDCSProtocolHandler::getPort() const

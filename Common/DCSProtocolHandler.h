@@ -1,7 +1,7 @@
 /*
  *   Copyright (C) 2012,2013 by Jonathan Naylor G4KLX
  *   Copyright (c) 2017 by Thomas A. Early N7TAE
- *   Copyright (c) 2021 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -38,7 +38,7 @@ enum DCS_TYPE {
 
 class CDCSProtocolHandler {
 public:
-	CDCSProtocolHandler(unsigned int port, const std::string& addr = std::string(""));
+	CDCSProtocolHandler(unsigned int port, const std::string& addr = "0.0.0.0", const std::string& addr6 = "");
 	~CDCSProtocolHandler();
 
 	bool open();

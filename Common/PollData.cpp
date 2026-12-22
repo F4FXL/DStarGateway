@@ -1,7 +1,7 @@
 /*
  *   Copyright (C) 2010,2012,2013 by Jonathan Naylor G4KLX
  *   Copyright (c) 2017 by Thomas A. Early N7TAE
- *   Copyright (c) 2021 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -103,7 +103,11 @@ bool CPollData::setDCSData(const unsigned char* data, unsigned int length, const
 	assert(data != NULL);
 	assert(yourPort > 0U);
 
-	std::string sdata((const char *)data);
+	if (length != 17U && length != 22U)
+		return false;
+
+	// Byte 8 can be NUL between the two fixed-width callsigns.
+	const std::string sdata(reinterpret_cast<const char*>(data), length);
 
 	switch (length) {
 		case 17U:
