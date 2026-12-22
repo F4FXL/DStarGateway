@@ -1,3 +1,5 @@
+<!-- Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA -->
+
 [![F4FXL](https://circleci.com/gh/F4FXL/DStarGateway.svg?style=svg)](https://app.circleci.com/pipelines/github/F4FXL/DStarGateway?filter=all)
 - [1. Introduction](#1-introduction)
 - [2. Current State](#2-current-state)

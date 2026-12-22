@@ -1,0 +1,189 @@
+From b4417c14bcc6defb295ed40dc649a2cb839a8537 Mon Sep 17 00:00:00 2001
+From: Codex <codex@openai.com>
+Date: Tue, 22 Dec 2026 08:51:55 +0000
+Subject: [PATCH] #35 Add GPL headers and update copyright notices for the UDP
+ migration
+
+---
+ BaseCommon/AsioAddress.h       | 19 ++++++++++++++++++-
+ BaseCommon/IPAddress.cpp       | 19 ++++++++++++++++++-
+ BaseCommon/IPAddress.h         | 19 ++++++++++++++++++-
+ BaseCommon/IPEndpoint.h        | 19 ++++++++++++++++++-
+ BaseCommon/UDPReaderWriter.cpp |  1 +
+ BaseCommon/UDPReaderWriter.h   |  2 +-
+ README.md                      |  2 ++
+ Tests/Network/UDP.cpp          | 19 ++++++++++++++++++-
+ 8 files changed, 94 insertions(+), 6 deletions(-)
+
+diff --git a/BaseCommon/AsioAddress.h b/BaseCommon/AsioAddress.h
+index 0a80381..4f94ac1 100644
+--- a/BaseCommon/AsioAddress.h
++++ b/BaseCommon/AsioAddress.h
+@@ -1,4 +1,21 @@
+-// SPDX-License-Identifier: GPL-2.0-or-later
++/*
++ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
++ *
++ *   This program is free software; you can redistribute it and/or modify
++ *   it under the terms of the GNU General Public License as published by
++ *   the Free Software Foundation; either version 2 of the License, or
++ *   (at your option) any later version.
++ *
++ *   This program is distributed in the hope that it will be useful,
++ *   but WITHOUT ANY WARRANTY; without even the implied warranty of
++ *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ *   GNU General Public License for more details.
++ *
++ *   You should have received a copy of the GNU General Public License
++ *   along with this program; if not, write to the Free Software
++ *   Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
++ */
++
+ #pragma once
+ 
+ // Private bridge for BaseCommon implementation files only.
+diff --git a/BaseCommon/IPAddress.cpp b/BaseCommon/IPAddress.cpp
+index 32dc4b2..7bf2d9f 100644
+--- a/BaseCommon/IPAddress.cpp
++++ b/BaseCommon/IPAddress.cpp
+@@ -1,4 +1,21 @@
+-// SPDX-License-Identifier: GPL-2.0-or-later
++/*
++ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
++ *
++ *   This program is free software; you can redistribute it and/or modify
++ *   it under the terms of the GNU General Public License as published by
++ *   the Free Software Foundation; either version 2 of the License, or
++ *   (at your option) any later version.
++ *
++ *   This program is distributed in the hope that it will be useful,
++ *   but WITHOUT ANY WARRANTY; without even the implied warranty of
++ *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ *   GNU General Public License for more details.
++ *
++ *   You should have received a copy of the GNU General Public License
++ *   along with this program; if not, write to the Free Software
++ *   Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
++ */
++
+ #include "AsioAddress.h"
+ #include <boost/asio/ip/udp.hpp>
+ #include <algorithm>
+diff --git a/BaseCommon/IPAddress.h b/BaseCommon/IPAddress.h
+index a488720..cb7150b 100644
+--- a/BaseCommon/IPAddress.h
++++ b/BaseCommon/IPAddress.h
+@@ -1,4 +1,21 @@
+-// SPDX-License-Identifier: GPL-2.0-or-later
++/*
++ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
++ *
++ *   This program is free software; you can redistribute it and/or modify
++ *   it under the terms of the GNU General Public License as published by
++ *   the Free Software Foundation; either version 2 of the License, or
++ *   (at your option) any later version.
++ *
++ *   This program is distributed in the hope that it will be useful,
++ *   but WITHOUT ANY WARRANTY; without even the implied warranty of
++ *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ *   GNU General Public License for more details.
++ *
++ *   You should have received a copy of the GNU General Public License
++ *   along with this program; if not, write to the Free Software
++ *   Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
++ */
++
+ #pragma once
+ 
+ #include <array>
+diff --git a/BaseCommon/IPEndpoint.h b/BaseCommon/IPEndpoint.h
+index cb697cf..6cc8807 100644
+--- a/BaseCommon/IPEndpoint.h
++++ b/BaseCommon/IPEndpoint.h
+@@ -1,4 +1,21 @@
+-// SPDX-License-Identifier: GPL-2.0-or-later
++/*
++ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
++ *
++ *   This program is free software; you can redistribute it and/or modify
++ *   it under the terms of the GNU General Public License as published by
++ *   the Free Software Foundation; either version 2 of the License, or
++ *   (at your option) any later version.
++ *
++ *   This program is distributed in the hope that it will be useful,
++ *   but WITHOUT ANY WARRANTY; without even the implied warranty of
++ *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ *   GNU General Public License for more details.
++ *
++ *   You should have received a copy of the GNU General Public License
++ *   along with this program; if not, write to the Free Software
++ *   Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
++ */
++
+ #pragma once
+ 
+ #include "IPAddress.h"
+diff --git a/BaseCommon/UDPReaderWriter.cpp b/BaseCommon/UDPReaderWriter.cpp
+index 4af2ab3..a0ef1ae 100644
+--- a/BaseCommon/UDPReaderWriter.cpp
++++ b/BaseCommon/UDPReaderWriter.cpp
+@@ -1,5 +1,6 @@
+ /*
+  *   Copyright (C) 2006-2014 by Jonathan Naylor G4KLX
++ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
+  *
+  *   This program is free software; you can redistribute it and/or modify
+  *   it under the terms of the GNU General Public License as published by
+diff --git a/BaseCommon/UDPReaderWriter.h b/BaseCommon/UDPReaderWriter.h
+index bc18352..25f94e7 100644
+--- a/BaseCommon/UDPReaderWriter.h
++++ b/BaseCommon/UDPReaderWriter.h
+@@ -1,7 +1,7 @@
+ /*
+  *   Copyright (C) 2009-2011,2013 by Jonathan Naylor G4KLX
+  *   Copyright (c) 2017 by Thomas A. Early N7TAE
+- *   Copyright (c) 2021 by Geoffrey Merck F4FXL / KC3FRA
++ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
+  *
+  *   This program is free software; you can redistribute it and/or modify
+  *   it under the terms of the GNU General Public License as published by
+diff --git a/README.md b/README.md
+index 35a7f33..a4464fd 100644
+--- a/README.md
++++ b/README.md
+@@ -1,3 +1,5 @@
++<!-- Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA -->
++
+ [![F4FXL](https://circleci.com/gh/F4FXL/DStarGateway.svg?style=svg)](https://app.circleci.com/pipelines/github/F4FXL/DStarGateway?filter=all)
+ - [1. Introduction](#1-introduction)
+ - [2. Current State](#2-current-state)
+diff --git a/Tests/Network/UDP.cpp b/Tests/Network/UDP.cpp
+index 0450a29..7769b91 100644
+--- a/Tests/Network/UDP.cpp
++++ b/Tests/Network/UDP.cpp
+@@ -1,4 +1,21 @@
+-// SPDX-License-Identifier: GPL-2.0-or-later
++/*
++ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
++ *
++ *   This program is free software; you can redistribute it and/or modify
++ *   it under the terms of the GNU General Public License as published by
++ *   the Free Software Foundation; either version 2 of the License, or
++ *   (at your option) any later version.
++ *
++ *   This program is distributed in the hope that it will be useful,
++ *   but WITHOUT ANY WARRANTY; without even the implied warranty of
++ *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ *   GNU General Public License for more details.
++ *
++ *   You should have received a copy of the GNU General Public License
++ *   along with this program; if not, write to the Free Software
++ *   Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
++ */
++
+ #include <gtest/gtest.h>
+ #include "UDPReaderWriter.h"
+ #include <chrono>
+-- 
+2.56.1
+
