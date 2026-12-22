@@ -27,7 +27,7 @@
 const unsigned int BUFFER_LENGTH = 1000U;
 
 CDExtraProtocolHandler::CDExtraProtocolHandler(unsigned int port, const std::string& addr, const std::string& addr6) :
-m_socket(addr.empty() && addr6.empty() ? "0.0.0.0" : addr, addr6, port),
+m_socket(addr, addr6, port),
 m_type(DE_NONE),
 m_buffer(NULL),
 m_length(0U),
@@ -63,7 +63,7 @@ bool CDExtraProtocolHandler::writeHeader(const CHeaderData& header)
 #endif
 
 	for (unsigned int i = 0U; i < 5U; i++) {
-		bool res = m_socket.write(buffer, length, header.getYourAddress(), header.getYourPort());
+		bool res = m_socket.write(buffer, length, header.getDestination());
 		if (!res)
 			return false;
 	}
@@ -80,7 +80,7 @@ bool CDExtraProtocolHandler::writeAMBE(const CAMBEData& data)
 	CUtils::dump("Sending Data", buffer, length);
 #endif
 
-	return m_socket.write(buffer, length, data.getYourAddress(), data.getYourPort());
+	return m_socket.write(buffer, length, data.getDestination());
 }
 
 bool CDExtraProtocolHandler::writePoll(const CPollData& poll)

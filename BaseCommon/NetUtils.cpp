@@ -1,5 +1,5 @@
 /*
- *   Copyright (c) 2022 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *   Copyright (C) 2009-2011,2013,2015,2016,2020 by Jonathan Naylor G4KLX
  *
  *   This program is free software; you can redistribute it and/or modify
@@ -21,6 +21,23 @@
 #include <cstring>
 
 #include "NetUtils.h"
+#include "AsioAddress.h"
+
+CIPEndpoint CNetUtils::fromIPv4(const in_addr& address, unsigned int port)
+{
+    if (port > UINT16_MAX)
+        return {};
+    return CIPEndpoint(CAsioAddress::fromNative(boost::asio::ip::address_v4(ntohl(address.s_addr))), port);
+}
+
+in_addr CNetUtils::toIPv4(const CIPAddress& address)
+{
+    if (!address.isValid())
+        return in_addr{};
+    if (!address.isIPv4())
+        return in_addr{INADDR_NONE};
+    return in_addr{htonl(CAsioAddress::toNative(address).to_v4().to_uint())};
+}
 
 bool CNetUtils::lookupV4(const std::string& hostname, sockaddr_storage& addr)
 {

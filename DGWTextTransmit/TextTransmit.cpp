@@ -1,6 +1,6 @@
 /*
  *   Copyright (C) 2014 by Jonathan Naylor G4KLX
- *   Copyright (C) 2022 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -189,7 +189,7 @@ bool CTextTransmit::sendHeader(const CHeaderData& header)
 	unsigned int length = header.getG2Data(buffer, 60U, true);
 
 	for (unsigned int i = 0U; i < 2U; i++) {
-		bool res = m_socket.write(buffer, length, header.getYourAddress(), header.getYourPort());
+		bool res = m_socket.write(buffer, length, header.getDestination());
 		if (!res)
 			return false;
 	}
@@ -202,5 +202,5 @@ bool CTextTransmit::sendData(const CAMBEData& data)
 	unsigned char buffer[40U];
 	unsigned int length = data.getG2Data(buffer, 40U);
 
-return m_socket.write(buffer, length, data.getYourAddressAndPort());
+	return m_socket.write(buffer, length, data.getDestination());
 }

@@ -1,5 +1,5 @@
 /*
- *   Copyright (c) 2022 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *   Copyright (C) 2009-2011,2013,2015,2016,2020 by Jonathan Naylor G4KLX
  *
  *   This program is free software; you can redistribute it and/or modify
@@ -19,6 +19,7 @@
 
 #pragma once
 
+#include "IPEndpoint.h"
 #include <string>
 #include <netdb.h>
 #include <sys/socket.h>
@@ -36,6 +37,10 @@ enum IPMATCHTYPE {
 class CNetUtils
 {
 public:
+    // Temporary bridge for legacy IPv4 handlers. Ports are in host byte order.
+    static CIPEndpoint fromIPv4(const in_addr& address, unsigned int port);
+    static in_addr toIPv4(const CIPAddress& address);
+
     static bool lookupV6(const std::string& hostname, sockaddr_storage& addr);
     static bool lookupV4(const std::string& hostname, sockaddr_storage& addr);
     static bool lookup(const std::string& hostname, sockaddr_storage& addr);

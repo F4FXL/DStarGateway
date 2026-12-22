@@ -1,6 +1,6 @@
 /*
  *   Copyright (C) 2010-2013 by Jonathan Naylor G4KLX
- *   Copyright (C) 2021 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -60,7 +60,7 @@ bool CHBRepeaterProtocolHandler::writeHeader(CHeaderData& header)
 	CUtils::dump("Sending Header", buffer, length);
 	return true;
 #else
-	return m_socket.write(buffer, length, header.getYourAddress(), header.getYourPort());
+	return m_socket.write(buffer, length, header.getDestination());
 #endif
 }
 
@@ -73,7 +73,7 @@ bool CHBRepeaterProtocolHandler::writeAMBE(CAMBEData& data)
 	CUtils::dump("Sending Data", buffer, length);
 	return true;
 #else
-	return m_socket.write(buffer, length, data.getYourAddressAndPort());
+	return m_socket.write(buffer, length, data.getDestination());
 #endif
 }
 

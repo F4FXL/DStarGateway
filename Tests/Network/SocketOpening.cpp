@@ -151,6 +151,26 @@ TEST_F(SocketOpeningIPv6, ConflictRollsBackBothFamilies)
 	EXPECT_TRUE(socket.isIPv6Open());
 }
 
+TEST_F(SocketOpeningIPv6, G2SendsAMBEToIPv6Endpoint)
+{
+	CG2ProtocolHandlerPool pool(port, "", "::1");
+	ASSERT_TRUE(pool.open());
+	CUDPReaderWriter receiver("::1", 0);
+	ASSERT_TRUE(receiver.open());
+	CAMBEData frame;
+	unsigned char payload[DV_FRAME_LENGTH_BYTES] = {0x42};
+	frame.setData(payload, sizeof(payload));
+	frame.setDestination(CIPEndpoint(CIPAddress("::1"), receiver.getPort()));
+	EXPECT_TRUE(pool.writeAMBE(frame));
+
+	unsigned char raw[40] = {};
+	CIPEndpoint sender;
+	EXPECT_EQ(receiver.read(raw, sizeof(raw), sender), 27);
+	EXPECT_EQ(sender, CIPEndpoint(CIPAddress("::1"), port));
+	EXPECT_EQ(raw[15], 0x42);
+	pool.close();
+}
+
 TEST_F(SocketOpeningIPv6, DCSKeepsIPv4PollAfterIPv6Packet)
 {
 	CDCSProtocolHandlerPool pool(port, "127.0.0.1", "::1");

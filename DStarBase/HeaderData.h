@@ -1,7 +1,7 @@
 /*
  *   Copyright (C) 2010-2014 by Jonathan Naylor G4KLX
  *   Copyright (c) 2017 by Thomas A. Early N7TAE
- *   Copyright (c) 2021 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -23,6 +23,7 @@
 #include <string>
 
 #include <netinet/in.h>
+#include "IPEndpoint.h"
 
 class CHeaderData {
 public:
@@ -33,6 +34,15 @@ public:
 				unsigned char flag2 = 0x00, unsigned char flag3 = 0x00);
 	~CHeaderData();
 
+	bool setIcomRepeaterData(const unsigned char* data, unsigned int length, bool check, const CIPEndpoint& sender);
+	bool setHBRepeaterData(const unsigned char* data, unsigned int length, bool check, const CIPEndpoint& sender);
+	bool setG2Data(const unsigned char* data, unsigned int length, bool check, const CIPEndpoint& sender);
+	bool setDExtraData(const unsigned char* data, unsigned int length, bool check, const CIPEndpoint& sender, unsigned int myPort);
+	bool setDPlusData(const unsigned char* data, unsigned int length, bool check, const CIPEndpoint& sender, unsigned int myPort);
+	void setDCSData(const unsigned char* data, unsigned int length, const CIPEndpoint& sender, unsigned int myPort);
+	void setCCSData(const unsigned char* data, unsigned int length, const CIPEndpoint& sender, unsigned int myPort);
+
+	// Compatibility overloads for IPv4 handlers.
 	bool setIcomRepeaterData(const unsigned char* data, unsigned int length, bool check, const in_addr& yourAddress, unsigned int yourPort);
 	bool setHBRepeaterData(const unsigned char* data, unsigned int length, bool check, const in_addr& yourAddress, unsigned int yourPort);
 	bool setG2Data(const unsigned char* data, unsigned int length, bool check, const in_addr& yourAddress, unsigned int yourPort);
@@ -87,6 +97,10 @@ public:
 	void setCQCQCQ();
 
 	void setRepeaters(const std::string& rpt1, const std::string& rpt2);
+	void setDestination(const CIPEndpoint& destination) { m_destination = destination; }
+	const CIPEndpoint& getDestination() const { return m_destination; }
+
+	// IPv4 compatibility. Use getDestination() for family-independent access.
 	void setDestination(const in_addr& address, unsigned int port);
 
 	bool setData(const unsigned char* data, unsigned int length, bool check);
@@ -94,7 +108,6 @@ public:
 
 	in_addr      getYourAddress() const;
 	unsigned int getYourPort() const;
-	struct sockaddr_storage getDestination() const;
 	unsigned int getMyPort() const;
 
 	unsigned int getErrors() const;
@@ -119,8 +132,7 @@ private:
 	unsigned char* m_yourCall;
 	unsigned char* m_rptCall1;
 	unsigned char* m_rptCall2;
-	in_addr        m_yourAddress;
-	unsigned int   m_yourPort;
+	CIPEndpoint    m_destination;
 	unsigned int   m_myPort;
 	unsigned int   m_errors;
 };

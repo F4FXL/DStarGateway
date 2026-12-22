@@ -1,6 +1,6 @@
 /*
  *   Copyright (C) 2012,2013 by Jonathan Naylor G4KLX
- *	 Copyright (C) 2022 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -1236,7 +1236,7 @@ bool CTimeServerThread::sendHeader(CUDPReaderWriter& socket, const CHeaderData &
 	return true;
 #else
 	for (unsigned int i = 0U; i < 5U; i++) {
-		bool res = socket.write(buffer, length, header.getYourAddress(), header.getYourPort());
+		bool res = socket.write(buffer, length, header.getDestination());
 		if (!res)
 			return false;
 	}
@@ -1254,6 +1254,6 @@ bool CTimeServerThread::sendData(CUDPReaderWriter& socket, const CAMBEData& data
 	CUtils::dump(("Sending Data"), buffer, length);
 	return true;
 #else
-	return socket.write(buffer, length, data.getYourAddressAndPort());
+	return socket.write(buffer, length, data.getDestination());
 #endif
 }

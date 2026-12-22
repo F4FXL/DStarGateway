@@ -1,6 +1,7 @@
 /*
  *   Copyright (C) 2010,2011 by Jonathan Naylor G4KLX
  *   Copyright (c) 2017-2018 by Thomas A. Early N7TAE
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -19,14 +20,11 @@
 
 #pragma once
 
-#include <unordered_map>
-#include <sys/socket.h>
-
 #include "UDPReaderWriter.h"
 #include "DStarDefines.h"
 #include "HeaderData.h"
 #include "AMBEData.h"
-#include "NetUtils.h"
+#include "IPEndpoint.h"
 #include "Timer.h"
 
 enum G2_TYPE {
@@ -37,7 +35,7 @@ enum G2_TYPE {
 
 class CG2ProtocolHandler {
 public:
-	CG2ProtocolHandler(CUDPReaderWriter* socket, const struct sockaddr_storage& destination, unsigned int bufferSize);
+	CG2ProtocolHandler(CUDPReaderWriter* socket, const CIPEndpoint& destination, unsigned int bufferSize);
 	~CG2ProtocolHandler();
 
 	bool open();
@@ -48,7 +46,7 @@ public:
 	CHeaderData* readHeader();
 	CAMBEData*   readAMBE();
 
-	struct sockaddr_storage getDestination() { return m_address; }
+	const CIPEndpoint& getDestination() const { return m_address; }
 	G2_TYPE getType() { return m_type; }
 
 	bool setBuffer(unsigned char * buffer, int length);
@@ -61,7 +59,7 @@ private:
 	G2_TYPE          m_type;
 	unsigned char*   m_buffer;
 	unsigned int     m_length;
-	struct sockaddr_storage m_address;
+	CIPEndpoint m_address;
 	CTimer m_inactivityTimer;
 	unsigned int m_id;
 
