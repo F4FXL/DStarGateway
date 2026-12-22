@@ -64,7 +64,7 @@ public:
 
 	static void add(const std::string& callsign, const std::string& band, const std::string& address, unsigned int port, HW_TYPE hwType, const std::string& reflector, bool atStartup, RECONNECT reconnect, bool dratsEnabled, double frequency, double offset, double range, double latitude, double longitude, double agl, const std::string& description1, const std::string& description2, const std::string& url, IRepeaterProtocolHandler* handler, unsigned char band1, unsigned char band2, unsigned char band3);
 
-	static void setLocalAddress(const std::string& address);
+	static void setLocalAddress(const std::string& address4, const std::string& address6 = "");
 	static void setG2HandlerPool(CG2ProtocolHandlerPool* handler);
 	static void setIRC(CIRCDDB* irc);
 	static void setCache(CCacheManager* cache);
@@ -154,7 +154,8 @@ private:
 	static unsigned int       m_maxRepeaters;
 	static CRepeaterHandler** m_repeaters;
 
-	static std::string  m_localAddress;
+	static std::string  m_localAddress4;
+	static std::string  m_localAddress6;
 	static CG2ProtocolHandlerPool* m_g2HandlerPool;
 	static CCacheManager* m_cache;
 	static std::string  m_gateway;

@@ -31,6 +31,8 @@
 #include <cstring>
 #include <mutex>
 #include <unistd.h>
+#include <sys/socket.h>
+#include <netinet/in.h>
 
 namespace asio = boost::asio;
 using asio::ip::tcp;
@@ -122,9 +124,17 @@ CTCPReaderWriterClient()
 CTCPReaderWriterClient::CTCPReaderWriterClient(int fd) :
 CTCPReaderWriterClient()
 {
-	// CTCPReaderWriterServer currently accepts IPv4 sockets.
+	if (fd < 0)
+		return;
+	sockaddr_storage local{};
+	socklen_t size = sizeof(local);
+	if (::getsockname(fd, reinterpret_cast<sockaddr*>(&local), &size) != 0 ||
+	    (local.ss_family != AF_INET && local.ss_family != AF_INET6)) {
+		::close(fd);
+		return;
+	}
 	error_code ec;
-	m_impl->socket.assign(tcp::v4(), fd, ec);
+	m_impl->socket.assign(local.ss_family == AF_INET6 ? tcp::v6() : tcp::v4(), fd, ec);
 	if (ec)
 		::close(fd);
 }

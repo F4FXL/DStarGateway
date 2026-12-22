@@ -45,7 +45,8 @@ const unsigned char DX_MULTICAST_ADDRESS[] = {0x01U, 0x00U, 0x5EU, 0x00U, 0x00U,
 unsigned int              CRepeaterHandler::m_maxRepeaters = 0U;
 CRepeaterHandler**        CRepeaterHandler::m_repeaters = NULL;
 
-std::string                  CRepeaterHandler::m_localAddress;
+std::string                  CRepeaterHandler::m_localAddress4("0.0.0.0");
+std::string                  CRepeaterHandler::m_localAddress6;
 CG2ProtocolHandlerPool*       CRepeaterHandler::m_g2HandlerPool = NULL;
 CIRCDDB*                  CRepeaterHandler::m_irc = NULL;
 CCacheManager*            CRepeaterHandler::m_cache = NULL;
@@ -194,7 +195,7 @@ m_heardTimer(1000U, 0U, 100U)		// 100ms
 
 
 	if (dratsEnabled) {
-		m_drats = new CDRATSServer(m_localAddress, port, callsign, this);
+		m_drats = new CDRATSServer(m_localAddress4, m_localAddress6, port, callsign, this);
 		bool ret = m_drats->open();
 		if (!ret) {
 			delete m_drats;
@@ -205,6 +206,7 @@ m_heardTimer(1000U, 0U, 100U)		// 100ms
 
 CRepeaterHandler::~CRepeaterHandler()
 {
+	delete m_drats;
 	delete m_echo;
 	delete m_infoAudio;
 #ifdef USE_ANNOUNCE
@@ -212,9 +214,6 @@ CRepeaterHandler::~CRepeaterHandler()
 	delete m_wxAudio;
 #endif
 	delete m_version;
-
-	if (m_drats != NULL)
-		m_drats->close();
 }
 
 void CRepeaterHandler::initialise(unsigned int maxRepeaters)
@@ -327,9 +326,10 @@ void CRepeaterHandler::setAPRSHandlers(CAPRSHandler* outgoingAprsHandler, CAPRSH
 	m_incomingAprsHandler = incomingAprsHandler;
 }
 
-void CRepeaterHandler::setLocalAddress(const std::string& address)
+void CRepeaterHandler::setLocalAddress(const std::string& address4, const std::string& address6)
 {
-	m_localAddress = address;
+	m_localAddress4 = address4;
+	m_localAddress6 = address6;
 }
 
 void CRepeaterHandler::setRestrictList(CCallsignList* list)

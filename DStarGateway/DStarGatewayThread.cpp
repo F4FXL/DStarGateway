@@ -256,7 +256,6 @@ void* CDStarGatewayThread::Entry()
 	CDCSHandler::setGatewayType(m_gatewayType);
 	CDCSHandler::setHeaderLogger(headerLogger);
 
-	CRepeaterHandler::setLocalAddress(m_gatewayAddress);
 	CRepeaterHandler::setG2HandlerPool(m_g2HandlerPool);
 
 	if (m_irc != NULL)
@@ -532,6 +531,8 @@ void CDStarGatewayThread::setGateway(GATEWAY_TYPE gatewayType, const std::string
 	m_gatewayCallsign = gatewayCallsign;
 	m_gatewayAddress  = gatewayAddress;
 	m_gatewayAddress6 = gatewayAddress6;
+	// D-RATS listeners open in the repeater constructor, before Entry().
+	CRepeaterHandler::setLocalAddress(m_gatewayAddress, m_gatewayAddress6);
 	m_preferIPv6      = preferIPv6;
 }
 
