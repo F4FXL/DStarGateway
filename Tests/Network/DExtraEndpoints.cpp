@@ -51,10 +51,10 @@ protected:
 	void checkLink(const std::string& host)
 	{
 		CUDPReaderWriter remote(host, 0), probe(host, 0);
-		ASSERT_TRUE(remote.open());
-		ASSERT_TRUE(probe.open());
+		ASSERT_TRUE(remote.open()) << "The simulated reflector should bind to " << host;
+		ASSERT_TRUE(probe.open()) << "The port probe should open on " << host;
 		const unsigned int port = probe.getPort();
-		ASSERT_GT(port, 1U);
+		ASSERT_GT(port, 1U) << "The probe should leave room for a valid pool base port.";
 		probe.close();
 		const CIPAddress ip(host);
 		const CIPEndpoint peer(ip, remote.getPort());
@@ -63,41 +63,44 @@ protected:
 		Callback callback;
 		unsigned int local = 0U;
 		CDExtraHandler::link(&callback, "F5ZEE  B", "XRF999 A", peer, local);
-		ASSERT_EQ(local, port);
+		ASSERT_EQ(local, port) << "The outgoing handler should use the first port above the pool base.";
 		const CIPEndpoint target(ip, local);
 		unsigned char raw[100] = {};
 		CIPEndpoint sender;
-		ASSERT_EQ(remote.read(raw, sizeof(raw), sender), 11);
-		EXPECT_EQ(sender, target);
+		ASSERT_EQ(remote.read(raw, sizeof(raw), sender), 11)
+			<< "The initial DExtra link request should contain 11 bytes.";
+		EXPECT_EQ(sender, target) << "The request should originate from the outgoing DExtra socket.";
 
 		CConnectData ack("F5ZEE  B", "XRF999 A", CT_ACK, target);
 		auto size = ack.getDExtraData(raw, sizeof(raw));
 		CConnectData wrong;
-		ASSERT_TRUE(wrong.setDExtraData(raw, size, peer, local - 1U));
+		ASSERT_TRUE(wrong.setDExtraData(raw, size, peer, local - 1U))
+			<< "The decoder should accept a reply tagged with a different local port.";
 		CDExtraHandler::process(wrong);
-		ASSERT_TRUE(wrong.setDExtraData(raw, size, CIPEndpoint(ip, peer.getPort() == 1U ? 2U : 1U), local));
+		ASSERT_TRUE(wrong.setDExtraData(raw, size, CIPEndpoint(ip, peer.getPort() == 1U ? 2U : 1U), local))
+			<< "The decoder should accept a reply tagged with a different remote port.";
 		CDExtraHandler::process(wrong);
-		EXPECT_EQ(callback.links, 0U);
+		EXPECT_EQ(callback.links, 0U) << "An ACK on either wrong port must not establish a link.";
 
-		ASSERT_TRUE(remote.write(raw, size, target));
-		ASSERT_EQ(pool->read(), DE_CONNECT);
+		ASSERT_TRUE(remote.write(raw, size, target)) << "The reflector should return the valid ACK.";
+		ASSERT_EQ(pool->read(), DE_CONNECT) << "The pool should classify the ACK as a connection packet.";
 		std::unique_ptr<CConnectData> reply(pool->readConnect());
-		ASSERT_TRUE(reply);
-		EXPECT_EQ(reply->getDestination(), peer);
+		ASSERT_TRUE(reply) << "The DExtra ACK should decode successfully.";
+		EXPECT_EQ(reply->getDestination(), peer) << "The ACK should identify the simulated reflector.";
 		CDExtraHandler::process(*reply);
-		ASSERT_EQ(callback.links, 1U);
+		ASSERT_EQ(callback.links, 1U) << "A matching ACK should establish exactly one DExtra link.";
 
 		CHeaderData header;
 		header.setId(42U);
 		header.setRepeaters("F5ZEE  B", "XRF999 A");
 		size = header.getDExtraData(raw, sizeof(raw), true);
-		ASSERT_TRUE(remote.write(raw, size, target));
-		ASSERT_EQ(pool->read(), DE_HEADER);
+		ASSERT_TRUE(remote.write(raw, size, target)) << "The reflector should send the voice header.";
+		ASSERT_EQ(pool->read(), DE_HEADER) << "The pool should classify the packet as a header.";
 		std::unique_ptr<CHeaderData> received(pool->readHeader());
-		ASSERT_TRUE(received);
-		EXPECT_EQ(received->getDestination(), peer);
+		ASSERT_TRUE(received) << "The voice header should decode successfully.";
+		EXPECT_EQ(received->getDestination(), peer) << "The header should retain the reflector endpoint.";
 		CDExtraHandler::process(*received);
-		EXPECT_EQ(callback.headers, 1U);
+		EXPECT_EQ(callback.headers, 1U) << "The callback should receive the voice header once.";
 
 		CAMBEData data;
 		data.setId(42U);
@@ -105,13 +108,13 @@ protected:
 		unsigned char payload[DV_FRAME_LENGTH_BYTES] = {};
 		data.setData(payload, sizeof(payload));
 		size = data.getDExtraData(raw, sizeof(raw));
-		ASSERT_TRUE(remote.write(raw, size, target));
-		ASSERT_EQ(pool->read(), DE_AMBE);
+		ASSERT_TRUE(remote.write(raw, size, target)) << "The reflector should send an AMBE frame.";
+		ASSERT_EQ(pool->read(), DE_AMBE) << "The pool should classify the packet as AMBE.";
 		std::unique_ptr<CAMBEData> audio(pool->readAMBE());
-		ASSERT_TRUE(audio);
-		EXPECT_EQ(audio->getDestination(), peer);
+		ASSERT_TRUE(audio) << "The voice frame should decode successfully.";
+		EXPECT_EQ(audio->getDestination(), peer) << "The AMBE frame should retain the reflector endpoint.";
 		CDExtraHandler::process(*audio);
-		EXPECT_EQ(callback.audio, 1U);
+		EXPECT_EQ(callback.audio, 1U) << "The callback should receive one voice frame.";
 	}
 };
 
@@ -128,7 +131,7 @@ protected:
 		int fd = ::socket(AF_INET6, SOCK_DGRAM, 0);
 		if (fd < 0 && (errno == EAFNOSUPPORT || errno == EPROTONOSUPPORT))
 			GTEST_SKIP() << "IPv6 unavailable";
-		ASSERT_GE(fd, 0);
+		ASSERT_GE(fd, 0) << "The OS should create an IPv6 UDP probe socket.";
 		sockaddr_in6 addr{};
 		addr.sin6_family = AF_INET6;
 		addr.sin6_addr = in6addr_loopback;
@@ -137,7 +140,7 @@ protected:
 		::close(fd);
 		if (result < 0 && error == EADDRNOTAVAIL)
 			GTEST_SKIP() << "IPv6 loopback unavailable";
-		ASSERT_EQ(result, 0);
+		ASSERT_EQ(result, 0) << "The OS should bind the probe to ::1.";
 	}
 };
 
@@ -149,33 +152,36 @@ TEST_F(DExtraIPv6, IPv6Link)
 TEST_F(DExtraIPv6, DualStackDonglesAndNat)
 {
 	CDExtraProtocolHandler incoming(0U, "127.0.0.1", "::1");
-	ASSERT_TRUE(incoming.open());
+	ASSERT_TRUE(incoming.open()) << "The listener should bind both loopback families.";
 	CDExtraHandler::setDExtraProtocolIncoming(&incoming);
 	CUDPReaderWriter remote("127.0.0.1", "::1", 0U);
-	ASSERT_TRUE(remote.open());
+	ASSERT_TRUE(remote.open()) << "The simulated dongle should open both families on one port.";
 	for (const char* host : {"127.0.0.1", "::1"}) {
 		const CIPEndpoint target(CIPAddress(host), incoming.getPort());
 		const CIPEndpoint peer(CIPAddress(host), remote.getPort());
 		unsigned char raw[32] = {};
 		CIPEndpoint sender;
 		incoming.traverseNat(host, peer.getPort());
-		ASSERT_EQ(remote.read(raw, sizeof(raw), sender), 1);
-		EXPECT_EQ(sender, target);
-		EXPECT_EQ(raw[0], 0U);
+		ASSERT_EQ(remote.read(raw, sizeof(raw), sender), 1) << "A NAT probe should contain exactly one byte.";
+		EXPECT_EQ(sender, target) << "The NAT probe should originate from the listening endpoint on " << host;
+		EXPECT_EQ(raw[0], 0U) << "The NAT probe payload should be zero.";
 
 		const unsigned char request[] = "F4FXL   \x01";
-		ASSERT_TRUE(remote.write(request, 9U, target));
-		ASSERT_EQ(incoming.read(), DE_POLL);
+		ASSERT_TRUE(remote.write(request, 9U, target)) << "The dongle should send its nine-byte poll over " << host;
+		ASSERT_EQ(incoming.read(), DE_POLL) << "DExtra should recognize the dongle poll on " << host;
 		std::unique_ptr<CPollData> poll(incoming.readPoll());
-		ASSERT_TRUE(poll);
-		EXPECT_EQ(poll->getDestination(), peer);
+		ASSERT_TRUE(poll) << "The dongle poll should decode successfully.";
+		EXPECT_EQ(poll->getDestination(), peer) << "The decoded poll should identify the dongle on " << host;
 		CDExtraHandler::process(*poll);
-		ASSERT_EQ(remote.read(raw, sizeof(raw), sender), 9);
-		EXPECT_EQ(sender, target);
+		ASSERT_EQ(remote.read(raw, sizeof(raw), sender), 9)
+			<< "A new dongle should receive a nine-byte poll reply.";
+		EXPECT_EQ(sender, target) << "The reply should originate from the DExtra listener.";
 		CDExtraHandler::process(*poll);
-		EXPECT_EQ(remote.read(raw, sizeof(raw), sender), 0);
+		EXPECT_EQ(remote.read(raw, sizeof(raw), sender), 0)
+			<< "A repeated poll should refresh the link without a second welcome reply.";
 	}
-	EXPECT_EQ(CDExtraHandler::getDongles(), "X:F4FXL     X:F4FXL     ");
+	EXPECT_EQ(CDExtraHandler::getDongles(), "X:F4FXL     X:F4FXL     ")
+		<< "IPv4 and IPv6 dongles with the same callsign should have separate entries.";
 }
 
 TEST_F(DExtraEndpoints, UnsupportedFamilyDoesNotReservePort)
@@ -185,10 +191,11 @@ TEST_F(DExtraEndpoints, UnsupportedFamilyDoesNotReservePort)
 	Callback callback;
 	unsigned int port = 1U;
 	CDExtraHandler::link(&callback, "F5ZEE  B", "XRF999 A", CIPEndpoint(CIPAddress("::1"), DEXTRA_PORT), port);
-	EXPECT_EQ(port, 0U);
+	EXPECT_EQ(port, 0U) << "An IPv4-only pool should refuse an IPv6 peer and report port zero.";
 	auto* handler = pool->getHandler();
-	ASSERT_NE(handler, nullptr);
-	EXPECT_EQ(handler->getPort(), DEXTRA_PORT + 1U);
+	ASSERT_NE(handler, nullptr) << "The pool should remain usable after rejecting IPv6.";
+	EXPECT_EQ(handler->getPort(), DEXTRA_PORT + 1U)
+		<< "A rejected link should leave the first outgoing port available.";
 	pool->release(handler);
 }
 }

@@ -33,11 +33,11 @@ namespace DCSProtocolHandlerPoolTests
         auto handler1 = pool.getIncomingHandler();
         auto handler2 = pool.getIncomingHandler();
 
-        ASSERT_NE(handler1, nullptr);
-        ASSERT_NE(handler2, nullptr);
-        ASSERT_EQ(handler1, handler2);
-        EXPECT_EQ(handler1->getPort(), DCS_PORT);
-        EXPECT_EQ(handler2->getPort(), DCS_PORT);
+        ASSERT_NE(handler1, nullptr) << "The DCS pool should provide a listening socket.";
+        ASSERT_NE(handler2, nullptr) << "A second request should still return a handler.";
+        ASSERT_EQ(handler1, handler2) << "Both requests should share the same listening handler.";
+        EXPECT_EQ(handler1->getPort(), DCS_PORT) << "The listener should use the configured DCS port.";
+        EXPECT_EQ(handler2->getPort(), DCS_PORT) << "Reusing the listener should preserve the bound port.";
 
         pool.release(handler1);
     }
