@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include <netinet/in.h>
+#include "IPEndpoint.h"
 #include <string>
 
 #include "UDPReaderWriter.h"
@@ -44,6 +44,7 @@ public:
 	bool open();
 
 	unsigned int getPort() const;
+	bool supports(const CIPAddress& address) const;
 
 	bool writeData(const CAMBEData& data);
 	bool writeConnect(const CConnectData& connect);
@@ -61,9 +62,7 @@ private:
 	DCS_TYPE         m_type;
 	unsigned char*   m_buffer;
 	unsigned int     m_length;
-	in_addr          m_yourAddress;
-	unsigned int     m_yourPort;
-	unsigned int     m_myPort;
+	CIPEndpoint      m_sender;
 
 	bool readPackets();
 };

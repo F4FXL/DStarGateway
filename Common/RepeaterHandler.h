@@ -312,6 +312,7 @@ private:
 
 	void linkInt(const std::string& callsign);
 	void linkDPlus(const CIPEndpoint& peer, bool announce);
+	void linkDCS(const CIPEndpoint& peer, LINK_STATUS status, bool announce);
 	void linkDExtra(const CIPEndpoint& peer, bool announce);
 
 	void suspendLinks();

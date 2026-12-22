@@ -1,6 +1,6 @@
 /*
  *   Copyright (C) 2012,2013,2015 by Jonathan Naylor G4KLX
- *   Copyright (C) 2021 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -20,7 +20,7 @@
 #ifndef	DCSHandler_H
 #define	DCSHandler_H
 
-#include <netinet/in.h>
+#include "IPEndpoint.h"
 #include <string>
 #include <iostream>
 #include <fstream>
@@ -38,6 +38,8 @@
 
 #define GET_DISP_REFLECTOR(refl) (refl->m_isXlx ? refl->m_xlxReflector : refl->m_reflector)
 
+class CRemoteRepeaterData;
+
 enum DCS_STATE {
 	DCS_LINKING,
 	DCS_LINKED,
@@ -53,7 +55,7 @@ public:
 	static void setHeaderLogger(CHeaderLogger* logger);
 	static void setGatewayType(GATEWAY_TYPE type);
 
-	static void link(IReflectorCallback* handler, const std::string& repeater, const std::string& reflector, const in_addr& address);
+	static bool link(IReflectorCallback* handler, const std::string& repeater, const std::string& reflector, const CIPEndpoint& peer);
 	static void unlink(IReflectorCallback* handler, const std::string& reflector = "", bool exclude = true);
 	static void unlink();
 
@@ -80,9 +82,10 @@ public:
 	static std::string getIncoming(const std::string& callsign);
 
 protected:
-	CDCSHandler(IReflectorCallback* handler, const std::string& reflector, const std::string& repeater, CDCSProtocolHandler* protoHandler, const in_addr& address, unsigned int port, DIRECTION direction);
+	CDCSHandler(IReflectorCallback* handler, const std::string& reflector, const std::string& repeater, CDCSProtocolHandler* protoHandler, const CIPEndpoint& peer, DIRECTION direction);
 	~CDCSHandler();
 
+	bool matches(const CIPEndpoint& peer, unsigned int localPort) const;
 	void processInt(CAMBEData& data);
 	bool processInt(CConnectData& connect, CD_TYPE type);
 
@@ -112,9 +115,7 @@ private:
 	bool                 m_isXlx;	
 	std::string             m_repeater;
 	CDCSProtocolHandler* m_handler;
-	in_addr              m_yourAddress;
-	unsigned int         m_yourPort;
-	unsigned int         m_myPort;
+	CIPEndpoint          m_peer;
 	DIRECTION            m_direction;
 	DCS_STATE            m_linkState;
 	IReflectorCallback*  m_destination;

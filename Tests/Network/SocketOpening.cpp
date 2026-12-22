@@ -258,7 +258,7 @@ TEST_F(SocketOpeningIPv6, DCSSendsControlFramesToIPv6Endpoint)
 	handler.close();
 }
 
-TEST_F(SocketOpeningIPv6, DCSKeepsIPv4PollAfterIPv6Packet)
+TEST_F(SocketOpeningIPv6, DCSReceivesIPv6AndIPv4Polls)
 {
 	CDCSProtocolHandlerPool pool(port, "127.0.0.1", "::1");
 	ASSERT_NE(pool.getIncomingHandler(), nullptr);
@@ -268,15 +268,16 @@ TEST_F(SocketOpeningIPv6, DCSKeepsIPv4PollAfterIPv6Packet)
 	std::array<unsigned char, 22> poll{};
 	auto length = outgoing.getDCSData(poll.data(), poll.size());
 	ASSERT_EQ(length, 17U);
-	ASSERT_TRUE(client.write(poll.data(), length, CIPEndpoint(CIPAddress("::1"), port)));
-	EXPECT_EQ(pool.read(), DC_NONE);
-	ASSERT_TRUE(client.write(poll.data(), length, CIPEndpoint(CIPAddress("127.0.0.1"), port)));
-	ASSERT_EQ(pool.read(), DC_POLL);
-	std::unique_ptr<CPollData> packet(pool.readPoll());
-	ASSERT_NE(packet, nullptr);
-	EXPECT_EQ(packet->getData1(), outgoing.getData1());
-	EXPECT_EQ(packet->getData2(), outgoing.getData2());
-	EXPECT_EQ(packet->getYourPort(), client.getPort());
-	EXPECT_EQ(ntohl(packet->getYourAddress().s_addr), INADDR_LOOPBACK);
+	for (const char* host : {"::1", "127.0.0.1"}) {
+		const CIPAddress ip(host);
+		ASSERT_TRUE(client.write(poll.data(), length, CIPEndpoint(ip, port)));
+		ASSERT_EQ(pool.read(), DC_POLL);
+		std::unique_ptr<CPollData> packet(pool.readPoll());
+		ASSERT_NE(packet, nullptr);
+		EXPECT_EQ(packet->getData1(), outgoing.getData1());
+		EXPECT_EQ(packet->getData2(), outgoing.getData2());
+		EXPECT_EQ(packet->getDestination(), CIPEndpoint(ip, client.getPort()));
+		EXPECT_EQ(packet->getMyPort(), port);
+	}
 }
 }

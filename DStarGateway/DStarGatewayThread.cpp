@@ -437,7 +437,7 @@ void* CDStarGatewayThread::Entry()
 		server->stop();
 #endif
 
-	// Outgoing DExtra links release their sockets back to the pool.
+	// Outgoing reflector links release their sockets back to the pool.
 	CDExtraHandler::finalise();
 	m_dextraPool->close();
 	delete m_dextraPool;
@@ -446,6 +446,7 @@ void* CDStarGatewayThread::Entry()
 	m_dplusPool->close();
 	delete m_dplusPool;
 
+	CDCSHandler::finalise();
 	m_dcsPool->close();
 	delete m_dcsPool;
 
@@ -489,7 +490,6 @@ void* CDStarGatewayThread::Entry()
 
 	CHeaderData::finalise();
 	CG2Handler::finalise();
-	CDCSHandler::finalise();
 	CRepeaterHandler::finalise();
 #ifdef USE_STARNET
 	CStarNetHandler::finalise();

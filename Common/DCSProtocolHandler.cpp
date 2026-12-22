@@ -30,9 +30,7 @@ m_socket(addr, addr6, port),
 m_type(DC_NONE),
 m_buffer(NULL),
 m_length(0U),
-m_yourAddress(),
-m_yourPort(0U),
-m_myPort(port)
+m_sender()
 {
 	m_buffer = new unsigned char[BUFFER_LENGTH];
 }
@@ -49,7 +47,12 @@ bool CDCSProtocolHandler::open()
 
 unsigned int CDCSProtocolHandler::getPort() const
 {
-	return m_myPort;
+	return m_socket.getPort();
+}
+
+bool CDCSProtocolHandler::supports(const CIPAddress& address) const
+{
+	return (address.isIPv4() && m_socket.isIPv4Open()) || (address.isIPv6() && m_socket.isIPv6Open());
 }
 
 bool CDCSProtocolHandler::writeData(const CAMBEData& data)
@@ -104,11 +107,13 @@ bool CDCSProtocolHandler::readPackets()
 	m_type = DC_NONE;
 
 	// No more data?
-	int length = m_socket.read(m_buffer, BUFFER_LENGTH, m_yourAddress, m_yourPort);
+	int length = m_socket.read(m_buffer, BUFFER_LENGTH, m_sender);
 	if (length <= 0)
 		return false;
 
 	m_length = length;
+	if (m_length < 14U || m_sender.getPort() == 0U)
+		return true;
 
 	if (m_buffer[0] == '0' && m_buffer[1] == '0' && m_buffer[2] == '0' && m_buffer[3] == '1') {
 		if (m_length == 100U) {
@@ -149,7 +154,7 @@ CAMBEData* CDCSProtocolHandler::readData()
 
 	CAMBEData* data = new CAMBEData;
 
-	bool res = data->setDCSData(m_buffer, m_length, m_yourAddress, m_yourPort, m_myPort);
+	bool res = data->setDCSData(m_buffer, m_length, m_sender, getPort());
 	if (!res) {
 		delete data;
 		return NULL;
@@ -165,7 +170,7 @@ CPollData* CDCSProtocolHandler::readPoll()
 
 	CPollData* poll = new CPollData;
 
-	bool res = poll->setDCSData(m_buffer, m_length, m_yourAddress, m_yourPort, m_myPort);
+	bool res = poll->setDCSData(m_buffer, m_length, m_sender, getPort());
 	if (!res) {
 		delete poll;
 		return NULL;
@@ -181,7 +186,7 @@ CConnectData* CDCSProtocolHandler::readConnect()
 
 	CConnectData* connect = new CConnectData;
 
-	bool res = connect->setDCSData(m_buffer, m_length, m_yourAddress, m_yourPort, m_myPort);
+	bool res = connect->setDCSData(m_buffer, m_length, m_sender, getPort());
 	if (!res) {
 		delete connect;
 		return NULL;

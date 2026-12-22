@@ -1290,7 +1290,6 @@ void CRepeaterHandler::resolveRepeaterInt(const std::string& repeater, const std
 
 		if (!address.empty()) {
 			// Repeater found
-			in_addr addr;
 			switch (protocol) {
 				case DP_DPLUS:
 					if (m_dplusEnabled) {
@@ -1309,9 +1308,7 @@ void CRepeaterHandler::resolveRepeaterInt(const std::string& repeater, const std
 				case DP_DCS:
 					if (m_dcsEnabled) {
 						m_linkGateway = gateway;
-						addr.s_addr = ::inet_addr(address.c_str());
-						CDCSHandler::link(this, m_rptCallsign, m_linkRepeater, addr);
-						m_linkStatus = LS_LINKING_DCS;
+						linkDCS(CIPEndpoint(CIPAddress(address), DCS_PORT), LS_LINKING_DCS, false);
 					} else {
 						CLog::logInfo("Require DCS for linking to %s, but DCS is disabled", repeater.c_str());
 						m_linkStatus = LS_NONE;
@@ -1324,9 +1321,7 @@ void CRepeaterHandler::resolveRepeaterInt(const std::string& repeater, const std
 
 				case DP_LOOPBACK:
 					m_linkGateway = gateway;
-					addr.s_addr = ::inet_addr(address.c_str());
-					CDCSHandler::link(this, m_rptCallsign, m_linkRepeater, addr);
-					m_linkStatus = LS_LINKING_LOOPBACK;
+					linkDCS(CIPEndpoint(CIPAddress(address), DCS_PORT), LS_LINKING_LOOPBACK, false);
 					break;
 
 				default:
@@ -2226,6 +2221,24 @@ void CRepeaterHandler::linkDPlus(const CIPEndpoint& peer, bool announce)
 	}
 }
 
+void CRepeaterHandler::linkDCS(const CIPEndpoint& peer, LINK_STATUS status, bool announce)
+{
+	if (!CDCSHandler::link(this, m_rptCallsign, m_linkRepeater, peer)) {
+		m_linkStatus = LS_NONE;
+		m_linkRepeater.clear();
+		m_linkGateway.clear();
+		writeNotLinked();
+		triggerInfo();
+		return;
+	}
+
+	m_linkStatus = status;
+	if (announce) {
+		writeLinkingTo(m_linkRepeater);
+		triggerInfo();
+	}
+}
+
 void CRepeaterHandler::linkInt(const std::string& callsign)
 {
 	// Find the repeater to link to
@@ -2257,10 +2270,7 @@ void CRepeaterHandler::linkInt(const std::string& callsign)
 
 			case DP_DCS:
 				if (m_dcsEnabled) {
-					m_linkStatus = LS_LINKING_DCS;
-					CDCSHandler::link(this, m_rptCallsign, m_linkRepeater, data->getAddress());
-					writeLinkingTo(m_linkRepeater);
-					triggerInfo();
+					linkDCS(CNetUtils::fromIPv4(data->getAddress(), DCS_PORT), LS_LINKING_DCS, true);
 				} else {
 					CLog::logInfo("Require DCS for linking to %s, but DCS is disabled", callsign.c_str());
 					m_linkStatus = LS_NONE;
@@ -2270,10 +2280,7 @@ void CRepeaterHandler::linkInt(const std::string& callsign)
 				break;
 
 			case DP_LOOPBACK:
-				m_linkStatus = LS_LINKING_LOOPBACK;
-				CDCSHandler::link(this, m_rptCallsign, m_linkRepeater, data->getAddress());
-				writeLinkingTo(m_linkRepeater);
-				triggerInfo();
+				linkDCS(CNetUtils::fromIPv4(data->getAddress(), DCS_PORT), LS_LINKING_LOOPBACK, true);
 				break;
 
 			default:
@@ -2423,10 +2430,7 @@ void CRepeaterHandler::startupInt()
 
 				case DP_DCS:
 					if (m_dcsEnabled) {
-						m_linkStatus = LS_LINKING_DCS;
-						CDCSHandler::link(this, m_rptCallsign, m_linkRepeater, data->getAddress());
-						writeLinkingTo(m_linkRepeater);
-						triggerInfo();
+						linkDCS(CNetUtils::fromIPv4(data->getAddress(), DCS_PORT), LS_LINKING_DCS, true);
 					} else {
 						CLog::logInfo("Require DCS for linking to %s, but DCS is disabled", m_linkRepeater.c_str());
 						m_linkStatus = LS_NONE;
@@ -2436,10 +2440,7 @@ void CRepeaterHandler::startupInt()
 					break;
 
 				case DP_LOOPBACK:
-					m_linkStatus = LS_LINKING_LOOPBACK;
-					CDCSHandler::link(this, m_rptCallsign, m_linkRepeater, data->getAddress());
-					writeLinkingTo(m_linkRepeater);
-					triggerInfo();
+					linkDCS(CNetUtils::fromIPv4(data->getAddress(), DCS_PORT), LS_LINKING_LOOPBACK, true);
 					break;
 
 				default:

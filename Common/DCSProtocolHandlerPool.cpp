@@ -92,7 +92,7 @@ void CDCSProtocolHandlerPool::release(CDCSProtocolHandler *handler)
 		}
 	}
 	// we should never get here!
-	CLog::logInfo("ERROR: could not find DCS ProtocolHander (port=%u) to release!\n", handler->getPort());
+	CLog::logError("Cannot release a DCS handler that is not in the pool");
 }
 
 DCS_TYPE CDCSProtocolHandlerPool::read()
