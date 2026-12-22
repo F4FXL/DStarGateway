@@ -1,0 +1,706 @@
+From d8c8ec59fc905f7b2ba5f8afe42ac189dd302098 Mon Sep 17 00:00:00 2001
+From: Codex <codex@openai.com>
+Date: Tue, 22 Dec 2026 08:35:43 +0000
+Subject: [PATCH] #35 Add IP address and endpoint types and isolate dual-stack
+ UDP behind Boost.Asio
+
+---
+ BaseCommon/AsioAddress.h       |  12 ++
+ BaseCommon/IPAddress.cpp       |  73 +++++++++
+ BaseCommon/IPAddress.h         |  35 +++++
+ BaseCommon/IPEndpoint.h        |  31 ++++
+ BaseCommon/UDPReaderWriter.cpp | 277 ++++++++++++++++++---------------
+ BaseCommon/UDPReaderWriter.h   |  26 ++--
+ README.md                      |   2 +
+ Tests/Network/UDP.cpp          | 112 +++++++++++++
+ 8 files changed, 431 insertions(+), 137 deletions(-)
+ create mode 100644 BaseCommon/AsioAddress.h
+ create mode 100644 BaseCommon/IPAddress.cpp
+ create mode 100644 BaseCommon/IPAddress.h
+ create mode 100644 BaseCommon/IPEndpoint.h
+ create mode 100644 Tests/Network/UDP.cpp
+
+diff --git a/BaseCommon/AsioAddress.h b/BaseCommon/AsioAddress.h
+new file mode 100644
+index 0000000..0a80381
+--- /dev/null
++++ b/BaseCommon/AsioAddress.h
+@@ -0,0 +1,12 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++#pragma once
++
++// Private bridge for BaseCommon implementation files only.
++#include "IPAddress.h"
++#include <boost/asio/ip/address.hpp>
++
++class CAsioAddress {
++public:
++	static CIPAddress fromNative(const boost::asio::ip::address& address);
++	static boost::asio::ip::address toNative(const CIPAddress& address);
++};
+diff --git a/BaseCommon/IPAddress.cpp b/BaseCommon/IPAddress.cpp
+new file mode 100644
+index 0000000..32dc4b2
+--- /dev/null
++++ b/BaseCommon/IPAddress.cpp
+@@ -0,0 +1,73 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++#include "AsioAddress.h"
++#include <boost/asio/ip/udp.hpp>
++#include <algorithm>
++#include <cassert>
++
++namespace ip = boost::asio::ip;
++
++CIPAddress CAsioAddress::fromNative(const ip::address& address)
++{
++	CIPAddress result;
++	if (address.is_v4()) {
++		result.m_family = CIPAddress::Family::IPv4;
++		auto bytes = address.to_v4().to_bytes();
++		std::copy(bytes.begin(), bytes.end(), result.m_bytes.begin());
++	} else {
++		result.m_family = CIPAddress::Family::IPv6;
++		result.m_bytes = address.to_v6().to_bytes();
++		result.m_scope = address.to_v6().scope_id();
++	}
++	return result;
++}
++
++ip::address CAsioAddress::toNative(const CIPAddress& address)
++{
++	assert(address.isValid());
++	if (address.isIPv6())
++		return ip::address_v6(address.m_bytes, address.m_scope);
++	ip::address_v4::bytes_type bytes;
++	std::copy_n(address.m_bytes.begin(), bytes.size(), bytes.begin());
++	return ip::address_v4(bytes);
++}
++
++CIPAddress::CIPAddress(const std::string& literal)
++{
++	boost::system::error_code ec;
++	auto addr = ip::make_address(literal, ec);
++	if (!ec)
++		*this = CAsioAddress::fromNative(addr);
++}
++
++bool CIPAddress::isLoopback() const
++{
++	return isValid() && CAsioAddress::toNative(*this).is_loopback();
++}
++
++std::string CIPAddress::toString() const
++{
++	return isValid() ? CAsioAddress::toNative(*this).to_string() : std::string();
++}
++
++std::vector<CIPAddress> CIPAddress::resolve(const std::string& host)
++{
++	if (host.empty())
++		return {};
++	CIPAddress literal(host);
++	if (literal.isValid())
++		return {literal};
++
++	boost::asio::io_context context;
++	ip::udp::resolver resolver(context);
++	boost::system::error_code ec;
++	auto results = resolver.resolve(host, "0", ip::resolver_base::numeric_service, ec);
++	std::vector<CIPAddress> addresses;
++	if (!ec) {
++		for (const auto& entry : results) {
++			auto addr = CAsioAddress::fromNative(entry.endpoint().address());
++			if (std::find(addresses.begin(), addresses.end(), addr) == addresses.end())
++				addresses.push_back(addr);
++		}
++	}
++	return addresses;
++}
+diff --git a/BaseCommon/IPAddress.h b/BaseCommon/IPAddress.h
+new file mode 100644
+index 0000000..a488720
+--- /dev/null
++++ b/BaseCommon/IPAddress.h
+@@ -0,0 +1,35 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++#pragma once
++
++#include <array>
++#include <cstdint>
++#include <string>
++#include <vector>
++
++class CIPAddress {
++public:
++	CIPAddress() = default;
++	// Numeric literals only. An invalid literal produces an invalid address.
++	explicit CIPAddress(const std::string& literal);
++
++	// Synchronous DNS lookup. Keep all distinct candidates in resolver order.
++	static std::vector<CIPAddress> resolve(const std::string& host);
++
++	bool isIPv4() const { return m_family == Family::IPv4; }
++	bool isIPv6() const { return m_family == Family::IPv6; }
++	bool isValid() const { return m_family != Family::Invalid; }
++	bool isLoopback() const;
++	std::string toString() const;
++
++	bool operator==(const CIPAddress& other) const {
++		return m_family == other.m_family && m_bytes == other.m_bytes && m_scope == other.m_scope;
++	}
++	bool operator!=(const CIPAddress& other) const { return !(*this == other); }
++
++private:
++	friend class CAsioAddress;
++	enum class Family : uint8_t { Invalid, IPv4, IPv6 };
++	std::array<uint8_t, 16> m_bytes{};
++	uint32_t m_scope{0U};
++	Family m_family{Family::Invalid};
++};
+diff --git a/BaseCommon/IPEndpoint.h b/BaseCommon/IPEndpoint.h
+new file mode 100644
+index 0000000..cb697cf
+--- /dev/null
++++ b/BaseCommon/IPEndpoint.h
+@@ -0,0 +1,31 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++#pragma once
++
++#include "IPAddress.h"
++
++class CIPEndpoint {
++public:
++	CIPEndpoint() = default;
++	CIPEndpoint(const CIPAddress& address, uint16_t port) :
++		m_address(address), m_port(port) {}
++
++	const CIPAddress& getAddress() const { return m_address; }
++	uint16_t getPort() const { return m_port; }
++	void setPort(uint16_t port) { m_port = port; }
++
++	std::string toString() const {
++		if (!m_address.isValid())
++			return {};
++		auto host = m_address.toString();
++		return (m_address.isIPv6() ? "[" + host + "]" : host) + ":" + std::to_string(m_port);
++	}
++
++	bool operator==(const CIPEndpoint& other) const {
++		return m_port == other.m_port && m_address == other.m_address;
++	}
++	bool operator!=(const CIPEndpoint& other) const { return !(*this == other); }
++
++private:
++	CIPAddress m_address;
++	uint16_t m_port{0U}; // Host byte order
++};
+diff --git a/BaseCommon/UDPReaderWriter.cpp b/BaseCommon/UDPReaderWriter.cpp
+index 7047eeb..4af2ab3 100644
+--- a/BaseCommon/UDPReaderWriter.cpp
++++ b/BaseCommon/UDPReaderWriter.cpp
+@@ -16,171 +16,194 @@
+  *   Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
+  */
+ 
+-#include <cerrno>
+-#include <cstring>
+-#include <string.h>
+ #include "UDPReaderWriter.h"
++#include "AsioAddress.h"
+ #include "Log.h"
+-#include "NetUtils.h"
+-
+-CUDPReaderWriter::CUDPReaderWriter(const std::string& address, unsigned int port) :
+-m_address(address),
+-m_port(port),
+-m_addr(),
+-m_fd(-1)
+-{
+-}
+ 
+-CUDPReaderWriter::CUDPReaderWriter() :
+-m_address(),
+-m_port(0U),
+-m_addr(),
+-m_fd(-1)
+-{
+-}
++#include <boost/asio/ip/udp.hpp>
++#include <boost/asio/ip/v6_only.hpp>
++#include <cstring>
+ 
+-CUDPReaderWriter::~CUDPReaderWriter()
+-{
+-}
++using boost::asio::ip::udp;
++using boost::system::error_code;
++
++class CUDPReaderWriter::CImpl {
++public:
++	CImpl(const std::string& address, unsigned int port) :
++		local(address.empty() ? "0.0.0.0" : address), requestedPort(port) {}
++
++	bool bindSocket(const CIPAddress& address, uint16_t port)
++	{
++		udp::endpoint endpoint(CAsioAddress::toNative(address), port);
++		auto& socket = address.isIPv6() ? v6 : v4;
++		error_code ec;
++		socket.open(endpoint.protocol(), ec);
++		if (!ec && address.isIPv6())
++			socket.set_option(boost::asio::ip::v6_only(true), ec);
++		if (!ec && port != 0U)
++			socket.set_option(udp::socket::reuse_address(true), ec);
++		if (!ec)
++			socket.bind(endpoint, ec);
++		if (!ec)
++			socket.non_blocking(true, ec);
++		if (!ec)
++			boundPort = socket.local_endpoint(ec).port();
++		if (ec) {
++			CLog::logError("Cannot open UDP socket on %s: %s",
++				CIPEndpoint(address, port).toString().c_str(), ec.message().c_str());
++			return false;
++		}
++		return true;
++	}
+ 
+-in_addr CUDPReaderWriter::lookup(const std::string& hostname)
+-{
+-	in_addr addr;
+-	in_addr_t address = ::inet_addr(hostname.c_str());
+-	if (address != in_addr_t(-1)) {
+-		addr.s_addr = address;
+-		return addr;
++	int receive(unsigned char* buffer, unsigned int length, udp::endpoint& sender, bool ipv4Only)
++	{
++		if (!v4.is_open() && (ipv4Only || !v6.is_open()))
++			return -1;
++		// Alternate the first socket after each packet to avoid starvation.
++		for (unsigned int i = 0; i < (ipv4Only ? 1U : 2U); ++i) {
++			bool useV6 = !ipv4Only && (v6First != (i != 0U));
++			auto& socket = useV6 ? v6 : v4;
++			if (!socket.is_open())
++				continue;
++			error_code ec;
++			auto size = socket.receive_from(boost::asio::buffer(buffer, length), sender, 0, ec);
++			if (ec == boost::asio::error::would_block || ec == boost::asio::error::try_again)
++				continue;
++			if (ec) {
++				CLog::logError("UDP receive on port %u failed: %s", boundPort, ec.message().c_str());
++				return -1;
++			}
++			v6First = !useV6;
++			return size == 0U ? -1 : static_cast<int>(size);
++		}
++		return 0;
+ 	}
+ 
+-	struct hostent* hp = ::gethostbyname(hostname.c_str());
+-	if (hp != NULL) {
+-		::memcpy(&addr, hp->h_addr_list[0], sizeof(struct in_addr));
+-		return addr;
++	bool send(const unsigned char* buffer, unsigned int length, const udp::endpoint& endpoint)
++	{
++		auto& socket = endpoint.address().is_v6() ? v6 : v4;
++		error_code ec;
++		auto size = socket.send_to(boost::asio::buffer(buffer, length), endpoint, 0, ec);
++		if (ec)
++			CLog::logError("UDP send on port %u failed: %s", boundPort, ec.message().c_str());
++		return !ec && size == length;
+ 	}
+ 
+-	CLog::logWarning("Cannot find address for host %s\n", hostname.c_str());
++	boost::asio::io_context context;
++	udp::socket v4{context};
++	udp::socket v6{context};
++	CIPAddress local;
++	unsigned int requestedPort;
++	unsigned int boundPort{0U};
++	bool v6First{false};
++};
+ 
+-	addr.s_addr = INADDR_NONE;
+-	return addr;
++CUDPReaderWriter::CUDPReaderWriter(const std::string& address, unsigned int port) :
++	m_impl(std::make_unique<CImpl>(address, port))
++{
+ }
+ 
++CUDPReaderWriter::CUDPReaderWriter() : CUDPReaderWriter("", 0U) {}
++CUDPReaderWriter::~CUDPReaderWriter() = default;
++
+ bool CUDPReaderWriter::open()
+ {
+-	m_fd = ::socket(PF_INET, SOCK_DGRAM, 0);
+-	if (m_fd < 0) {
+-		CLog::logError("Cannot create the UDP socket, err: %s\n", strerror(errno));
++	close();
++	if (!m_impl->local.isValid() || m_impl->requestedPort > UINT16_MAX) {
++		CLog::logError("Invalid local UDP address or port");
+ 		return false;
+ 	}
+-
+-	if (m_port > 0U) {
+-		sockaddr_in addr;
+-		::memset(&addr, 0x00, sizeof(sockaddr_in));
+-		addr.sin_family      = AF_INET;
+-		addr.sin_port        = htons(m_port);
+-		addr.sin_addr.s_addr = htonl(INADDR_ANY);
+-
+-		if (m_address.size()) {
+-			addr.sin_addr.s_addr = ::inet_addr(m_address.c_str());
+-			if (addr.sin_addr.s_addr == INADDR_NONE) {
+-				CLog::logError("The address is invalid - %s\n", m_address.c_str());
+-				return false;
+-			}
+-		}
+-
+-		int reuse = 1;
+-		if (::setsockopt(m_fd, SOL_SOCKET, SO_REUSEADDR, (char *)&reuse, sizeof(reuse)) == -1) {
+-			CLog::logError("Cannot set the UDP socket option (port: %u), err: %s\n", m_port, strerror(errno));
+-			return false;
+-		}
+-
+-		if (::bind(m_fd, (sockaddr*)&addr, sizeof(sockaddr_in)) == -1) {
+-			CLog::logError("Cannot bind the UDP address (port: %u), err: %s\n", m_port, strerror(errno));
+-			return false;
+-		}
+-	}
+-
+-	return true;
++	if (m_impl->bindSocket(m_impl->local, m_impl->requestedPort))
++		return true;
++	close();
++	return false;
+ }
+ 
+-int CUDPReaderWriter::read(unsigned char* buffer, unsigned int length, struct sockaddr_storage& addr)
++bool CUDPReaderWriter::openDualStack(const CIPAddress& localIPv6)
+ {
+-	// Check that the readfrom() won't block
+-	fd_set readFds;
+-	FD_ZERO(&readFds);
+-	FD_SET(m_fd, &readFds);
+-
+-	// Return immediately
+-	timeval tv;
+-	tv.tv_sec  = 0L;
+-	tv.tv_usec = 0L;
+-
+-	int ret = ::select(m_fd + 1, &readFds, NULL, NULL, &tv);
+-	if (ret < 0) {
+-		CLog::logError("Error returned from UDP select (port: %u), err: %s\n", m_port, strerror(errno));
+-		return -1;
+-	}
++	if (m_impl->local.isIPv4() && localIPv6.isIPv6() && open() &&
++	    m_impl->bindSocket(localIPv6, m_impl->boundPort))
++		return true;
++	close();
++	return false;
++}
+ 
+-	if (ret == 0)
+-		return 0;
++void CUDPReaderWriter::close()
++{
++	error_code ec;
++	m_impl->v4.close(ec);
++	m_impl->v6.close(ec);
++	m_impl->boundPort = 0U;
++	m_impl->v6First = false;
++}
+ 
+-	socklen_t size = sizeof(addr);
++unsigned int CUDPReaderWriter::getPort() const
++{
++	return m_impl->boundPort ? m_impl->boundPort : m_impl->requestedPort;
++}
+ 
+-	ssize_t len = ::recvfrom(m_fd, (char*)buffer, length, 0, (sockaddr *)&addr, &size);
+-	if (len <= 0) {
+-		CLog::logError("Error returned from recvfrom (port: %u), err: %s\n", m_port, strerror(errno));
+-		return -1;
+-	}
++int CUDPReaderWriter::read(unsigned char* buffer, unsigned int length, CIPEndpoint& sender)
++{
++	udp::endpoint peer;
++	int size = m_impl->receive(buffer, length, peer, false);
++	if (size > 0)
++		sender = CIPEndpoint(CAsioAddress::fromNative(peer.address()), peer.port());
++	return size;
++}
+ 
+-	return len;
++bool CUDPReaderWriter::write(const unsigned char* buffer, unsigned int length, const CIPEndpoint& destination)
++{
++	if (!destination.getAddress().isValid())
++		return false;
++	return m_impl->send(buffer, length, udp::endpoint(
++		CAsioAddress::toNative(destination.getAddress()), destination.getPort()));
+ }
+ 
+-int CUDPReaderWriter::read(unsigned char* buffer, unsigned int length, in_addr& address, unsigned int& port)
++in_addr CUDPReaderWriter::lookup(const std::string& hostname)
+ {
+-	struct sockaddr_storage addr;
+-	auto res = read(buffer, length, addr);
+-	
+-	if(res >= 0 && addr.ss_family == AF_INET) {
+-		address = TOIPV4(addr)->sin_addr;
+-		port    = ntohs(TOIPV4(addr)->sin_port);
++	for (const auto& address : CIPAddress::resolve(hostname)) {
++		if (address.isIPv4())
++			return in_addr{htonl(CAsioAddress::toNative(address).to_v4().to_uint())};
+ 	}
+-
+-	return res;
++	CLog::logWarning("Cannot find IPv4 address for host %s", hostname.c_str());
++	return in_addr{INADDR_NONE};
+ }
+ 
+-bool CUDPReaderWriter::write(const unsigned char* buffer, unsigned int length, const in_addr& address, unsigned int port)
++int CUDPReaderWriter::read(unsigned char* buffer, unsigned int length, sockaddr_storage& addr)
+ {
+-	struct sockaddr_storage addr;
+-	::memset(&addr, 0, sizeof(sockaddr_storage));
+-
+-	addr.ss_family = AF_INET;
+-	TOIPV4(addr)->sin_addr = address;
+-	TOIPV4(addr)->sin_port = htons(port);
+-
+-	return write(buffer, length, addr);
++	udp::endpoint peer;
++	int size = m_impl->receive(buffer, length, peer, false);
++	if (size > 0) {
++		addr = {};
++		std::memcpy(&addr, peer.data(), peer.size());
++	}
++	return size;
+ }
+ 
+-bool CUDPReaderWriter::write(const unsigned char* buffer, unsigned int length, const struct sockaddr_storage& addr)
++int CUDPReaderWriter::read(unsigned char* buffer, unsigned int length, in_addr& address, unsigned int& port)
+ {
+-	ssize_t ret = ::sendto(m_fd, (char *)buffer, length, 0, (sockaddr *)&addr, sizeof(addr));
+-	if (ret < 0) {
+-		CLog::logError("Error returned from sendto (port: %u), err: %s\n", m_port, strerror(errno));
+-		return false;
++	udp::endpoint peer;
++	int size = m_impl->receive(buffer, length, peer, true);
++	if (size > 0) {
++		address.s_addr = htonl(peer.address().to_v4().to_uint());
++		port = peer.port();
+ 	}
+-
+-	if (ret != ssize_t(length))
+-		return false;
+-
+-	return true;
++	return size;
+ }
+ 
+-
+-
+-void CUDPReaderWriter::close()
++bool CUDPReaderWriter::write(const unsigned char* buffer, unsigned int length, const in_addr& address, unsigned int port)
+ {
+-	::close(m_fd);
++	if (port > UINT16_MAX)
++		return false;
++	return m_impl->send(buffer, length, udp::endpoint(boost::asio::ip::address_v4(ntohl(address.s_addr)), port));
+ }
+ 
+-unsigned int CUDPReaderWriter::getPort() const
++bool CUDPReaderWriter::write(const unsigned char* buffer, unsigned int length, const sockaddr_storage& addr)
+ {
+-	return m_port;
++	if (addr.ss_family != AF_INET && addr.ss_family != AF_INET6)
++		return false;
++	udp::endpoint peer(addr.ss_family == AF_INET6 ? udp::v6() : udp::v4(), 0);
++	std::memcpy(peer.data(), &addr, peer.size());
++	return m_impl->send(buffer, length, peer);
+ }
+diff --git a/BaseCommon/UDPReaderWriter.h b/BaseCommon/UDPReaderWriter.h
+index 0cddfac..bc18352 100644
+--- a/BaseCommon/UDPReaderWriter.h
++++ b/BaseCommon/UDPReaderWriter.h
+@@ -31,28 +31,34 @@
+ #include <errno.h>
+ 
+ 
++#include <memory>
++#include "IPEndpoint.h"
++
+ class CUDPReaderWriter {
+ public:
+ 	CUDPReaderWriter(const std::string& address, unsigned int port);
+ 	CUDPReaderWriter();
+ 	~CUDPReaderWriter();
+ 
+-	static in_addr lookup(const std::string& hostName);
+-
++	// open() binds only the configured family. Empty address means IPv4 wildcard.
+ 	bool open();
++	// Bind both families on the same port, or leave both closed.
++	bool openDualStack(const CIPAddress& localIPv6);
++	void close();
++	unsigned int getPort() const;
++
++	// Non-blocking: positive byte count, zero when idle, -1 on error.
++	int read(unsigned char* buffer, unsigned int length, CIPEndpoint& sender);
++	bool write(const unsigned char* buffer, unsigned int length, const CIPEndpoint& destination);
+ 
++	// Compatibility API for handlers still using POSIX addresses.
++	static in_addr lookup(const std::string& hostName);
+ 	int read(unsigned char* buffer, unsigned int length, struct sockaddr_storage& addr);
+ 	int read(unsigned char* buffer, unsigned int length, in_addr& address, unsigned int& port);
+ 	bool write(const unsigned char* buffer, unsigned int length, const in_addr& address, unsigned int port);
+ 	bool write(const unsigned char* buffer, unsigned int length, const struct sockaddr_storage& addr);
+ 
+-	void close();
+-
+-	unsigned int getPort() const;
+-
+ private:
+-	std::string       m_address;
+-	unsigned short m_port;
+-	in_addr        m_addr;
+-	int            m_fd;
++	class CImpl;
++	std::unique_ptr<CImpl> m_impl;
+ };
+diff --git a/README.md b/README.md
+index f85d389..35a7f33 100644
+--- a/README.md
++++ b/README.md
+@@ -93,6 +93,8 @@ Before first time building you need to install dependencies and prerequisites
+ ```
+ sudo apt install build-essential libcurl4-openssl-dev libboost-dev bind9-host
+ ```
++Use Boost 1.69 or newer for header-only Boost.Asio and Boost.System.
++
+ If you are going to build with gpsd support, also install libgps-dev
+ ```
+ sudo apt install libgps-dev
+diff --git a/Tests/Network/UDP.cpp b/Tests/Network/UDP.cpp
+new file mode 100644
+index 0000000..0450a29
+--- /dev/null
++++ b/Tests/Network/UDP.cpp
+@@ -0,0 +1,112 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++#include <gtest/gtest.h>
++#include "UDPReaderWriter.h"
++#include <chrono>
++#include <unistd.h>
++#include <thread>
++
++namespace {
++const CIPAddress v4("127.0.0.1");
++const CIPAddress v6("::1");
++
++template<class Read> int waitPacket(Read read)
++{
++	for (int i = 0; i < 500; ++i) {
++		int result = read();
++		if (result != 0)
++			return result;
++		std::this_thread::sleep_for(std::chrono::milliseconds(1));
++	}
++	return 0;
++}
++
++TEST(Network, Addresses)
++{
++	EXPECT_TRUE(v4.isIPv4());
++	EXPECT_TRUE(v6.isIPv6());
++	EXPECT_TRUE(v4.isLoopback());
++	EXPECT_TRUE(v6.isLoopback());
++	EXPECT_FALSE(CIPAddress("bad").isValid());
++	EXPECT_NE(CIPAddress("fe80::1%1"), CIPAddress("fe80::1%2"));
++	EXPECT_EQ(CIPAddress("0:0:0:0:0:0:0:1"), v6);
++	EXPECT_EQ(CIPEndpoint(v4, 30051).toString(), "127.0.0.1:30051");
++	EXPECT_EQ(CIPEndpoint(v6, 30051).toString(), "[::1]:30051");
++	EXPECT_NE(CIPEndpoint(v6, 1), CIPEndpoint(v6, 2));
++	EXPECT_EQ(CIPAddress::resolve("::1"), std::vector<CIPAddress>{v6});
++	EXPECT_TRUE(CIPAddress::resolve("").empty());
++	EXPECT_FALSE(CIPAddress::resolve("localhost").empty());
++}
++
++TEST(Network, IPv4Compatibility)
++{
++	CUDPReaderWriter socket("127.0.0.1", 0);
++	ASSERT_TRUE(socket.open());
++	in_addr address = CUDPReaderWriter::lookup("127.0.0.1");
++	unsigned int port = 42;
++	unsigned char byte = 17;
++	EXPECT_EQ(socket.read(&byte, 1, address, port), 0);
++	EXPECT_EQ(port, 42U);
++	ASSERT_TRUE(socket.write(&byte, 1, address, socket.getPort()));
++	sockaddr_storage sender{};
++	ASSERT_EQ(waitPacket([&]{ return socket.read(&byte, 1, sender); }), 1);
++	EXPECT_EQ(sender.ss_family, AF_INET);
++	ASSERT_TRUE(socket.write(&byte, 1, sender));
++	ASSERT_EQ(waitPacket([&]{ return socket.read(&byte, 1, address, port); }), 1);
++	EXPECT_EQ(ntohl(address.s_addr), INADDR_LOOPBACK);
++	EXPECT_EQ(port, socket.getPort());
++	EXPECT_EQ(byte, 17);
++}
++
++TEST(Network, DualStack)
++{
++	// Check OS support independently so a regression in open() fails this test.
++	int fd = ::socket(AF_INET6, SOCK_DGRAM, 0);
++	if (fd < 0 && (errno == EAFNOSUPPORT || errno == EPROTONOSUPPORT))
++		GTEST_SKIP() << "IPv6 unavailable";
++	ASSERT_GE(fd, 0);
++	sockaddr_in6 local{};
++	local.sin6_family = AF_INET6;
++	local.sin6_addr = in6addr_loopback;
++	int status = ::bind(fd, reinterpret_cast<sockaddr*>(&local), sizeof(local));
++	int bindError = errno;
++	::close(fd);
++	if (status < 0 && bindError == EADDRNOTAVAIL)
++		GTEST_SKIP() << "IPv6 loopback unavailable";
++	ASSERT_EQ(status, 0);
++	CUDPReaderWriter client("::1", 0);
++	ASSERT_TRUE(client.open());
++	CUDPReaderWriter server("127.0.0.1", 0);
++	ASSERT_TRUE(server.openDualStack(v6));
++	auto port = server.getPort();
++	ASSERT_NE(port, 0U);
++	unsigned char byte = 8;
++	ASSERT_TRUE(client.write(&byte, 1, CIPEndpoint(v6, port)));
++	ASSERT_TRUE(server.write(&byte, 1, CIPEndpoint(v4, port)));
++	ASSERT_TRUE(server.write(&byte, 1, CIPEndpoint(v4, port)));
++	CIPEndpoint sender;
++	ASSERT_EQ(waitPacket([&]{ return server.read(&byte, 1, sender); }), 1);
++	EXPECT_EQ(sender, CIPEndpoint(v4, port));
++	ASSERT_EQ(waitPacket([&]{ return server.read(&byte, 1, sender); }), 1);
++	ASSERT_EQ(sender, CIPEndpoint(v6, client.getPort()));
++	ASSERT_TRUE(server.write(&byte, 1, sender));
++	ASSERT_EQ(waitPacket([&]{ return client.read(&byte, 1, sender); }), 1);
++	EXPECT_EQ(sender, CIPEndpoint(v6, port));
++	EXPECT_EQ(byte, 8);
++}
++
++TEST(Network, FailedOpenAndReopen)
++{
++	EXPECT_FALSE(CUDPReaderWriter("invalid", 0).open());
++	EXPECT_FALSE(CUDPReaderWriter("", 65536).open());
++	CUDPReaderWriter socket("127.0.0.1", 0);
++	ASSERT_TRUE(socket.open());
++	EXPECT_FALSE(socket.openDualStack(v4));
++	EXPECT_EQ(socket.getPort(), 0U);
++	ASSERT_TRUE(socket.open());
++	unsigned char byte = 1;
++	EXPECT_FALSE(socket.write(&byte, 1, CIPEndpoint()));
++	socket.close();
++	socket.close();
++	EXPECT_TRUE(socket.open());
++}
++}
+-- 
+2.56.1
+
