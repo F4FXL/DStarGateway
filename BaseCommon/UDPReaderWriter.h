@@ -37,10 +37,12 @@
 class CUDPReaderWriter {
 public:
 	CUDPReaderWriter(const std::string& address, unsigned int port);
+	// An empty address disables that family. At least one address is required.
+	CUDPReaderWriter(const std::string& address4, const std::string& address6, unsigned int port);
 	CUDPReaderWriter();
 	~CUDPReaderWriter();
 
-	// open() binds only the configured family. Empty address means IPv4 wildcard.
+	// The legacy single-address constructor treats an empty address as 0.0.0.0.
 	bool open();
 	// Bind both families on the same port, or leave both closed.
 	bool openDualStack(const CIPAddress& localIPv6);

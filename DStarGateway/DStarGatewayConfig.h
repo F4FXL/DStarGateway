@@ -1,6 +1,6 @@
 /*
  *   Copyright (C) 2010,2011,2012,2014 by Jonathan Naylor G4KLX
- *   Copyright (c) 2021 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -25,6 +25,19 @@
 #include "Config.h"
 #include "LogSeverity.h"
 
+enum IP_MODE {
+	IPM_IPV4,
+	IPM_IPV6,
+	IPM_DUAL
+};
+
+typedef struct {
+	IP_MODE ipMode;
+	std::string address4;
+	std::string address6;
+	bool preferIPv6;
+} TNetwork;
+
 typedef struct {
 	bool daemon;
 	std::string pidFile;
@@ -34,7 +47,6 @@ typedef struct {
 typedef struct {
 	GATEWAY_TYPE type;
 	std::string callsign;
-	std::string address;
 	std::string hbAddress;
 	unsigned int hbPort;
 	std::string icomAddress;
@@ -159,6 +171,7 @@ public:
 	~CDStarGatewayConfig();
 
 	bool load();
+	void getNetwork(TNetwork & network) const;
 	void getGateway(TGateway & gateway) const;
 	void getIrcDDB(unsigned int ircddbIndex, TircDDB & ircddb) const;
 	unsigned int getIrcDDBCount() const;
@@ -182,6 +195,7 @@ public:
 
 private:
 	bool open(CConfig & cfg);
+	bool loadNetwork(const CConfig & cfg);
 	bool loadGateway(const CConfig & cfg);
 	bool loadIrcDDB(const CConfig & cfg);
 	bool loadRepeaters(const CConfig & cfg);
@@ -203,6 +217,7 @@ private:
 
 	std::string m_fileName;
 	TGateway m_gateway;
+	TNetwork m_network;
 	Tpaths m_paths;
 	THostsFiles m_hostsFiles;
 	TAPRS m_aprs;

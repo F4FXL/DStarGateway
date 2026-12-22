@@ -84,6 +84,8 @@ public:
 	bool send(const unsigned char* buffer, unsigned int length, const udp::endpoint& endpoint)
 	{
 		auto& socket = endpoint.address().is_v6() ? v6 : v4;
+		if (!socket.is_open())
+			return false;
 		error_code ec;
 		auto size = socket.send_to(boost::asio::buffer(buffer, length), endpoint, 0, ec);
 		if (ec)
@@ -95,6 +97,7 @@ public:
 	udp::socket v4{context};
 	udp::socket v6{context};
 	CIPAddress local;
+	CIPAddress secondary;
 	unsigned int requestedPort;
 	unsigned int boundPort{0U};
 	bool v6First{false};
@@ -103,6 +106,19 @@ public:
 CUDPReaderWriter::CUDPReaderWriter(const std::string& address, unsigned int port) :
 	m_impl(std::make_unique<CImpl>(address, port))
 {
+}
+
+CUDPReaderWriter::CUDPReaderWriter(const std::string& address4, const std::string& address6, unsigned int port) :
+	CUDPReaderWriter(address4.empty() ? address6 : address4, port)
+{
+	if ((!address4.empty() && !m_impl->local.isIPv4()) ||
+	    (address4.empty() && !m_impl->local.isIPv6())) {
+		m_impl->local = CIPAddress();
+	} else if (!address4.empty() && !address6.empty()) {
+		m_impl->secondary = CIPAddress(address6);
+		if (!m_impl->secondary.isIPv6())
+			m_impl->local = CIPAddress();
+	}
 }
 
 CUDPReaderWriter::CUDPReaderWriter() : CUDPReaderWriter("", 0U) {}
@@ -115,7 +131,8 @@ bool CUDPReaderWriter::open()
 		CLog::logError("Invalid local UDP address or port");
 		return false;
 	}
-	if (m_impl->bindSocket(m_impl->local, m_impl->requestedPort))
+	if (m_impl->bindSocket(m_impl->local, m_impl->requestedPort) &&
+	    (!m_impl->secondary.isValid() || m_impl->bindSocket(m_impl->secondary, m_impl->boundPort)))
 		return true;
 	close();
 	return false;
@@ -123,7 +140,9 @@ bool CUDPReaderWriter::open()
 
 bool CUDPReaderWriter::openDualStack(const CIPAddress& localIPv6)
 {
-	if (m_impl->local.isIPv4() && localIPv6.isIPv6() && open() &&
+	close();
+	if (m_impl->local.isIPv4() && localIPv6.isIPv6() && m_impl->requestedPort <= UINT16_MAX &&
+	    m_impl->bindSocket(m_impl->local, m_impl->requestedPort) &&
 	    m_impl->bindSocket(localIPv6, m_impl->boundPort))
 		return true;
 	close();

@@ -1,7 +1,7 @@
 /*
  *   Copyright (C) 2010,2011,2012 by Jonathan Naylor G4KLX
  *   Copyright (c) 2017 by Thomas A. Early N7TAE
- *   Copyright (c) 2021 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -24,6 +24,7 @@
 
 #include "Utils.h"
 #include "DStarGatewayConfig.h"
+#include "IPAddress.h"
 #include "DStarDefines.h"
 #include "Log.h"
 
@@ -42,6 +43,7 @@ bool CDStarGatewayConfig::load()
 	ret = open(cfg);
 	if(ret) {
 		ret = loadGateway(cfg) && ret;
+		ret = loadNetwork(cfg) && ret;
 		ret = loadIrcDDB(cfg) && ret;
 		ret = loadRepeaters(cfg) && ret;
 		ret = loadPaths(cfg) && ret;
@@ -327,10 +329,46 @@ bool CDStarGatewayConfig::loadIrcDDB(const CConfig & cfg)
 	return ret;
 }
 
+bool CDStarGatewayConfig::loadNetwork(const CConfig & cfg)
+{
+	std::string mode, legacy, address4, address6;
+	bool ret = cfg.getValue("gateway", "ipMode", mode, "ipv4", {"ipv4", "ipv6", "dual"});
+	ret = cfg.getValue("gateway", "address", legacy, 0, 255, "") && ret;
+	ret = cfg.getValue("gateway", "address4", address4, 0, 255, "") && ret;
+	ret = cfg.getValue("gateway", "address6", address6, 0, 255, "::") && ret;
+	ret = cfg.getValue("gateway", "preferIPv6", m_network.preferIPv6, false) && ret;
+	if (!ret)
+		return false;
+
+	if (mode == "dual")
+		m_network.ipMode = IPM_DUAL;
+	else if (mode == "ipv6")
+		m_network.ipMode = IPM_IPV6;
+	else
+		m_network.ipMode = IPM_IPV4;
+
+	if (address4.empty())
+		address4 = legacy.empty() ? "0.0.0.0" : legacy;
+	else if (!legacy.empty())
+		CLog::logWarning("Gateway.address4 overrides Gateway.address");
+
+	if (!CIPAddress(address4).isIPv4()) {
+		CLog::logError("Gateway.address4 (legacy address) requires an IPv4 literal: %s", address4.c_str());
+		return false;
+	}
+	if (!CIPAddress(address6).isIPv6()) {
+		CLog::logError("Gateway.address6 requires an IPv6 literal: %s", address6.c_str());
+		return false;
+	}
+	// Empty strings disable the corresponding family in the two-address UDP API.
+	m_network.address4 = m_network.ipMode == IPM_IPV6 ? "" : address4;
+	m_network.address6 = m_network.ipMode == IPM_IPV4 ? "" : address6;
+	return true;
+}
+
 bool CDStarGatewayConfig::loadGateway(const CConfig & cfg)
 {
 	bool ret = cfg.getValue("gateway", "callsign", m_gateway.callsign, 3, 8, "");
-	ret = cfg.getValue("gateway", "address", m_gateway.address, 0, 20, "0.0.0.0") && ret;
 	ret = cfg.getValue("gateway", "hbAddress", m_gateway.hbAddress, 0, 20, "127.0.0.1") && ret;
 	ret = cfg.getValue("gateway", "hbPort", m_gateway.hbPort, 1U, 65535U, 20010U) && ret;
 	ret = cfg.getValue("gateway", "icomAddress", m_gateway.icomAddress, 0, 20, "127.0.0.1") && ret;
@@ -422,6 +460,11 @@ CDStarGatewayConfig::~CDStarGatewayConfig()
 		delete m_ircDDB.back();
 		m_ircDDB.pop_back();
 	}
+}
+
+void CDStarGatewayConfig::getNetwork(TNetwork & network) const
+{
+	network = m_network;
 }
 
 void CDStarGatewayConfig::getGateway(TGateway & gateway) const

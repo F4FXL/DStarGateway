@@ -1,6 +1,6 @@
 /*
  *   Copyright (C) 2010,2011 by Jonathan Naylor G4KLX
- *   Copyright (c) 2021,2022 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -90,6 +90,17 @@ int main(int argc, char *argv[])
 		CLog::logFatal("Invalid configuration, aborting");
 		return 1;
 	}
+
+	// Do not start IPv4-only handlers under an IPv6-only policy.
+	TNetwork network;
+	config->getNetwork(network);
+	if (network.ipMode == IPM_IPV6) {
+		CLog::logFatal("Gateway.ipMode=ipv6 requires IPv6 support in the gateway protocol handlers");
+		delete config;
+		return 1;
+	}
+	if (network.ipMode == IPM_DUAL)
+		CLog::logWarning("Gateway.ipMode=dual: current gateway protocol handlers still use IPv4 only");
 
 	TDaemon daemon;
 	config->getDaemon(daemon);
@@ -184,7 +195,9 @@ bool CDStarGatewayApp::createThread()
 	// Setup the gateway
 	TGateway gatewayConfig;
 	m_config->getGateway(gatewayConfig);
-	m_thread->setGateway(gatewayConfig.type, gatewayConfig.callsign, gatewayConfig.address);
+	TNetwork network;
+	m_config->getNetwork(network);
+	m_thread->setGateway(gatewayConfig.type, gatewayConfig.callsign, network.address4);
 	m_thread->setLanguage(gatewayConfig.language);
 	m_thread->setLocation(gatewayConfig.latitude, gatewayConfig.longitude);
 
@@ -200,7 +213,7 @@ bool CDStarGatewayApp::createThread()
 	CAPRSHandler * outgoingAprsWriter = nullptr;
 	CAPRSHandler * incomingAprsWriter = nullptr;
 	if(aprsConfig.enabled && !aprsConfig.password.empty()) {
-		CAPRSISHandlerThread* aprsisthread = new CAPRSISHandlerThread(gatewayConfig.callsign, aprsConfig.password, gatewayConfig.address, aprsConfig.hostname, aprsConfig.port);
+		CAPRSISHandlerThread* aprsisthread = new CAPRSISHandlerThread(gatewayConfig.callsign, aprsConfig.password, network.address4, aprsConfig.hostname, aprsConfig.port);
 		outgoingAprsWriter = new CAPRSHandler((IAPRSHandlerBackend *)aprsisthread);
 
 		incomingAprsWriter = new CAPRSHandler((IAPRSHandlerBackend *)new CDummyAPRSHandlerBackend());
@@ -315,7 +328,7 @@ bool CDStarGatewayApp::createThread()
 		TircDDB ircDDBConfig;
 		m_config->getIrcDDB(i, ircDDBConfig);
 		CLog::logInfo("ircDDB Network %d set to %s user: %s, Quadnet %d", i + 1,ircDDBConfig.hostname.c_str(), ircDDBConfig.username.c_str(), ircDDBConfig.isQuadNet);
-		CIRCDDB * ircDDB = new CIRCDDBClient(ircDDBConfig.hostname, 9007U, ircDDBConfig.username, ircDDBConfig.password, ircddbVersionInfo, gatewayConfig.address, ircDDBConfig.isQuadNet);
+		CIRCDDB * ircDDB = new CIRCDDBClient(ircDDBConfig.hostname, 9007U, ircDDBConfig.username, ircDDBConfig.password, ircddbVersionInfo, network.address4, ircDDBConfig.isQuadNet);
 		clients.push_back(ircDDB);
 	}
 	CLog::logTrace("Added Ircddb - CDStarGatewayApp::createThread - Ircddb  Count %i - Thread ID %s", clients.size(), THREAD_ID_STR(std::this_thread::get_id()));
