@@ -31,28 +31,34 @@
 #include <errno.h>
 
 
+#include <memory>
+#include "IPEndpoint.h"
+
 class CUDPReaderWriter {
 public:
 	CUDPReaderWriter(const std::string& address, unsigned int port);
 	CUDPReaderWriter();
 	~CUDPReaderWriter();
 
-	static in_addr lookup(const std::string& hostName);
-
+	// open() binds only the configured family. Empty address means IPv4 wildcard.
 	bool open();
+	// Bind both families on the same port, or leave both closed.
+	bool openDualStack(const CIPAddress& localIPv6);
+	void close();
+	unsigned int getPort() const;
 
+	// Non-blocking: positive byte count, zero when idle, -1 on error.
+	int read(unsigned char* buffer, unsigned int length, CIPEndpoint& sender);
+	bool write(const unsigned char* buffer, unsigned int length, const CIPEndpoint& destination);
+
+	// Compatibility API for handlers still using POSIX addresses.
+	static in_addr lookup(const std::string& hostName);
 	int read(unsigned char* buffer, unsigned int length, struct sockaddr_storage& addr);
 	int read(unsigned char* buffer, unsigned int length, in_addr& address, unsigned int& port);
 	bool write(const unsigned char* buffer, unsigned int length, const in_addr& address, unsigned int port);
 	bool write(const unsigned char* buffer, unsigned int length, const struct sockaddr_storage& addr);
 
-	void close();
-
-	unsigned int getPort() const;
-
 private:
-	std::string       m_address;
-	unsigned short m_port;
-	in_addr        m_addr;
-	int            m_fd;
+	class CImpl;
+	std::unique_ptr<CImpl> m_impl;
 };

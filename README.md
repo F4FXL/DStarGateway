@@ -93,6 +93,8 @@ Before first time building you need to install dependencies and prerequisites
 ```
 sudo apt install build-essential libcurl4-openssl-dev libboost-dev bind9-host
 ```
+Use Boost 1.69 or newer for header-only Boost.Asio and Boost.System.
+
 If you are going to build with gpsd support, also install libgps-dev
 ```
 sudo apt install libgps-dev
