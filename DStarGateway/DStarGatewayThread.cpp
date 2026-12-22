@@ -753,7 +753,7 @@ void CDStarGatewayThread::processIrcDDB()
 						m_cache.updateUser(user, repeater, gateway, address, timestamp, DP_DEXTRA, false, false);
 					} else {
 						if(m_logIRCDDB) CLog::logInfo("USER: %s NOT FOUND", user.c_str());
-					}				
+					}
 				}
 				break;
 

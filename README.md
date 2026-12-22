@@ -159,7 +159,7 @@ The testing framwework used is Google Test.
 
 # 6. Version History
 ## 6.1. Version 1.1
-- [**Bugfix**] Fix disabling ircddb loggin also disables cache update ([#75](https://github.com/F4FXL/DStarGateway/issues/75))
+- [**Bugfix**] Fix disabling ircddb logging galso disables cache update ([#75](https://github.com/F4FXL/DStarGateway/issues/75))
 - [**Bugfix**] Fix crash on malformed NAT Traversal irc messag, thanks @V-i-x-x ([#74](https://github.com/F4FXL/DStarGateway/pull/74))
 ## 6.2. Version 1.0
 - [**Improvement**] Add portugues audio files, thanks @PY4Ei ([#73](https://github.com/F4FXL/DStarGateway/issues/73))
