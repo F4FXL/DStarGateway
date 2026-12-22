@@ -213,6 +213,9 @@ void* CDStarGatewayThread::Entry()
 			std::this_thread::sleep_for(std::chrono::milliseconds(500));
 	}
 
+	if (!m_gatewayAddress6.empty() && !m_g2HandlerPool->supports(CIPAddress("::1")))
+		m_cache.disableIPv6(DP_G2);
+
 	// Wait here until we have the essentials to run
 	while (!m_killed && (m_dextraPool == NULL || m_dplusPool == NULL || m_dcsPool == NULL || (m_icomRepeaterHandler == NULL && m_hbRepeaterHandler == NULL && m_dummyRepeaterHandler == NULL) || m_gatewayCallsign.empty()))
 		::std::this_thread::sleep_for(std::chrono::milliseconds(500UL));		// 1/2 sec
@@ -763,6 +766,7 @@ void CDStarGatewayThread::processIrcDDB()
 					if (!res)
 						break;
 
+					CRepeaterHandler::resolveUser(user, repeater, gateway, address);
 					if (!address.empty()) {
 						if(m_logIRCDDB) CLog::logInfo("USER: %s %s %s %s", user.c_str(), repeater.c_str(), gateway.c_str(), address.c_str());
 						m_cache.updateUser(user, repeater, gateway, address, timestamp, DP_DEXTRA, false, false);
@@ -814,7 +818,8 @@ void CDStarGatewayThread::processIrcDDB()
 
 					if(m_g2HandlerPool != nullptr) {
 						CLog::logInfo("%s wants to G2 route to us, punching UDP Holes through NAT", address.c_str());
-						m_g2HandlerPool->traverseNat(address);
+						if (!m_g2HandlerPool->traverseNat(m_cache.resolveG2(address)))
+							CLog::logWarning("Failed to send G2 NAT probe to %s", address.c_str());
 					}
 					else {
 						CLog::logInfo("%s wants to G2 route to us, but G2 is disabled", address.c_str());

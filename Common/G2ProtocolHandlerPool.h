@@ -30,6 +30,7 @@ public:
     ~CG2ProtocolHandlerPool();
 
     bool open();
+    bool supports(const CIPAddress& address) const;
     void close();
     G2_TYPE read();
     CAMBEData * readAMBE();
@@ -38,7 +39,7 @@ public:
     bool writeAMBE(const CAMBEData& data);
     bool writeHeader(const CHeaderData& header);
 
-    void traverseNat(const std::string& address);
+    bool traverseNat(const CIPAddress& destination);
 
     void clock(unsigned int ms);
 
@@ -48,5 +49,5 @@ private:
 
     CUDPReaderWriter m_socket;
     std::vector<CG2ProtocolHandler *> m_pool;
-	std::vector<CG2ProtocolHandler *>::iterator m_index;
+    CG2ProtocolHandler* m_current = nullptr;
 };

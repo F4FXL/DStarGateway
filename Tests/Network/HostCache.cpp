@@ -44,11 +44,17 @@ TEST(HostCache, FamilyPreferenceAndResolverOrder)
 	gateway.reset(cache.findGateway("XLX208 G"));
 	ASSERT_NE(gateway, nullptr) << "Changing the preference should retain the cached record.";
 	EXPECT_EQ(gateway->getAddress(), ipv6) << "The first AAAA record should win over the second.";
-	std::unique_ptr<CRepeaterData> g2(cache.findRepeater("XLX208 B", true));
-	ASSERT_NE(g2, nullptr) << "G2 should still find the A record.";
-	EXPECT_EQ(g2->getAddress(), ipv4) << "G2 should always use the IPv4 candidate.";
+	std::unique_ptr<CRepeaterData> g2(cache.findRepeater("XLX208 B", DP_G2));
+	ASSERT_NE(g2, nullptr) << "G2 should find a dual-stack route.";
+	EXPECT_EQ(g2->getAddress(), ipv6) << "G2 should honor the IPv6 preference.";
+	cache.disableIPv6(DP_G2);
+	g2.reset(cache.findRepeater("XLX208 B", DP_G2));
+	ASSERT_NE(g2, nullptr) << "An IPv4-only G2 socket should retain a route.";
+	EXPECT_EQ(g2->getAddress(), ipv4) << "G2 should fall back to the A record when its IPv6 bind fails.";
 	cache.setNetwork(false, true, false);
-	EXPECT_EQ(cache.findRepeater("XLX208 B", true), nullptr) << "G2 should have no route when IPv4 is disabled.";
+	g2.reset(cache.findRepeater("XLX208 B", DP_G2));
+	ASSERT_NE(g2, nullptr) << "An IPv6-only G2 route should be usable.";
+	EXPECT_EQ(g2->getAddress(), ipv6) << "G2 should select the AAAA record when IPv4 is disabled.";
 	EXPECT_FALSE(cache.updateHost("XLX208 G", {ipv4}, DP_DCS, false))
 		<< "An IPv4-only update should be ignored under IPv6-only policy.";
 	gateway.reset(cache.findGateway("XLX208 G"));
@@ -73,6 +79,17 @@ TEST(HostCache, SocketFallbackIsProtocolSpecific)
 		<< "DCS should reject an IPv6-only destination without an IPv6 socket.";
 }
 
+TEST(HostCache, G2NatTargetUsesTheAvailableSocket)
+{
+	CCacheManager cache;
+	cache.setNetwork(true, true, true);
+	EXPECT_EQ(cache.resolveG2("2001:db8::208"), ipv6) << "G2 should accept a numeric IPv6 prefix.";
+	EXPECT_TRUE(cache.resolveG2("localhost").isLoopback()) << "A hostname in the IRC prefix should resolve locally.";
+	cache.disableIPv6(DP_G2);
+	EXPECT_FALSE(cache.resolveG2("2001:db8::208").isValid()) << "An IPv6-only target should be dropped after bind failure.";
+	EXPECT_EQ(cache.resolveG2("localhost"), CIPAddress("127.0.0.1")) << "G2 should use the IPv4 loopback record after fallback.";
+}
+
 TEST(HostCache, ScopeAndLocksSurviveUpdates)
 {
 	CCacheManager cache;
@@ -89,13 +106,16 @@ TEST(HostCache, UserAndRepeaterRoutes)
 {
 	CCacheManager cache;
 	cache.setNetwork(true, true, true);
-	cache.updateUser("F4FXL   ", "F5ZEE  B", "F1ABC  G", "2001:db8::208", "2026-01-01", DP_DCS, false, false);
-	std::unique_ptr<CUserData> user(cache.findUser("F4FXL   "));
+	cache.disableIPv6(DP_DEXTRA);
+	cache.updateUser("F4FXL   ", "F5ZEE  B", "F1ABC  G", "2001:db8::208", "2026-01-01", DP_DEXTRA, false, false);
+	std::unique_ptr<CUserData> user(cache.findUser("F4FXL   ", DP_G2));
 	ASSERT_NE(user, nullptr) << "A user should resolve through a non-standard repeater to gateway mapping.";
 	EXPECT_EQ(user->getAddress(), ipv6) << "The user route should retain the IPv6 gateway address.";
-	EXPECT_EQ(cache.findUser("F4FXL   ", true), nullptr) << "An IPv6-only user route should be unavailable to G2.";
+	EXPECT_EQ(cache.findUser("F4FXL   "), nullptr) << "The DExtra socket restriction should apply only to DExtra.";
+	cache.disableIPv6(DP_G2);
+	EXPECT_EQ(cache.findUser("F4FXL   ", DP_G2), nullptr) << "An IPv6-only user route should be unavailable after a failed G2 IPv6 bind.";
 	cache.updateRepeater("F5ZEE  B", "F1ABC  G", "192.0.2.208", DP_DCS, false, false);
-	user.reset(cache.findUser("F4FXL   ", true));
+	user.reset(cache.findUser("F4FXL   ", DP_G2));
 	ASSERT_NE(user, nullptr) << "G2 should find a user after an IPv4 route becomes available.";
 	EXPECT_EQ(user->getAddress(), ipv4) << "The user should follow the updated repeater gateway.";
 }

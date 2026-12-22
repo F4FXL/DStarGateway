@@ -47,10 +47,18 @@ void CCacheManager::disableIPv6(DSTAR_PROTOCOL protocol)
 	m_ipv6Disabled.insert(protocol);
 }
 
-// Keep resolver order within each family. G2 still requires IPv4.
-CIPAddress CCacheManager::selectAddress(const std::vector<CIPAddress>& addresses, DSTAR_PROTOCOL protocol, bool ipv4Only) const
+CIPAddress CCacheManager::resolveG2(const std::string& host)
 {
-	const bool allow6 = m_ipv6 && !ipv4Only && !m_ipv6Disabled.count(protocol);
+	// An IRC prefix can carry either a literal or a hostname. Resolve outside the cache lock.
+	const auto candidates = CIPAddress::resolve(host);
+	std::lock_guard<std::mutex> lock(mux);
+	return selectAddress(candidates, DP_G2);
+}
+
+// Keep resolver order within each family.
+CIPAddress CCacheManager::selectAddress(const std::vector<CIPAddress>& addresses, DSTAR_PROTOCOL protocol) const
+{
+	const bool allow6 = m_ipv6 && !m_ipv6Disabled.count(protocol);
 	static const CIPAddress any4("0.0.0.0"), any6("::"), broadcast("255.255.255.255");
 	CIPAddress fallback;
 	for (const auto& address : addresses) {
@@ -68,7 +76,8 @@ CIPAddress CCacheManager::selectAddress(const std::vector<CIPAddress>& addresses
 
 bool CCacheManager::updateAddress(const std::string& gateway, const std::vector<CIPAddress>& addresses, DSTAR_PROTOCOL protocol, bool addrLock, bool protoLock)
 {
-	if (!selectAddress(addresses, protocol).isValid())
+	// Directory records can serve both G2 and reflector links. Filter by socket at lookup.
+	if (!selectAddress(addresses, DP_UNKNOWN).isValid())
 		return false;
 	m_gatewayCache.update(gateway, addresses, protocol, addrLock, protoLock);
 	return true;
@@ -78,12 +87,13 @@ bool CCacheManager::updateHost(const std::string& gateway, const std::vector<CIP
 {
 	std::lock_guard<std::mutex> lock(mux);
 	const auto* record = m_gatewayCache.find(gateway);
-	if (record != nullptr && record->isLocked())
+	if ((record != nullptr && record->isLocked()) || !selectAddress(addresses, protocol).isValid())
 		return false;
-	return updateAddress(gateway, addresses, protocol, addrLock, true);
+	m_gatewayCache.update(gateway, addresses, protocol, addrLock, true);
+	return true;
 }
 
-CUserData* CCacheManager::findUser(const std::string& user, bool ipv4Only)
+CUserData* CCacheManager::findUser(const std::string& user, DSTAR_PROTOCOL via)
 {
 	std::lock_guard<std::mutex> lock(mux);
 	const auto* ur = m_userCache.find(user);
@@ -102,7 +112,7 @@ CUserData* CCacheManager::findUser(const std::string& user, bool ipv4Only)
 	const auto* gr = m_gatewayCache.find(gateway);
 	if (gr == nullptr)
 		return nullptr;
-	const auto address = selectAddress(gr->getAddresses(), gr->getProtocol(), ipv4Only);
+	const auto address = selectAddress(gr->getAddresses(), via == DP_UNKNOWN ? gr->getProtocol() : via);
 	return address.isValid() ? new CUserData(user, ur->getRepeater(), gateway, address) : nullptr;
 }
 
@@ -116,7 +126,7 @@ CGatewayData* CCacheManager::findGateway(const std::string& gateway)
 	return address.isValid() ? new CGatewayData(gateway, address, gr->getProtocol()) : nullptr;
 }
 
-CRepeaterData* CCacheManager::findRepeater(const std::string& repeater, bool ipv4Only)
+CRepeaterData* CCacheManager::findRepeater(const std::string& repeater, DSTAR_PROTOCOL via)
 {
 	std::lock_guard<std::mutex> lock(mux);
 	const auto* rr = m_repeaterCache.find(repeater);
@@ -131,7 +141,7 @@ CRepeaterData* CCacheManager::findRepeater(const std::string& repeater, bool ipv
 	const auto* gr = m_gatewayCache.find(gateway);
 	if (gr == nullptr)
 		return nullptr;
-	const auto address = selectAddress(gr->getAddresses(), gr->getProtocol(), ipv4Only);
+	const auto address = selectAddress(gr->getAddresses(), via == DP_UNKNOWN ? gr->getProtocol() : via);
 	return address.isValid() ? new CRepeaterData(repeater, gateway, address, gr->getProtocol()) : nullptr;
 }
 

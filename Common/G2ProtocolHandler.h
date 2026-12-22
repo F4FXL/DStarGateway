@@ -49,6 +49,8 @@ public:
 	const CIPEndpoint& getDestination() const { return m_address; }
 	G2_TYPE getType() { return m_type; }
 
+	void markReceived() { m_received = true; m_inactivityTimer.start(); }
+	bool hasReceived() const { return m_received; }
 	bool setBuffer(unsigned char * buffer, int length);
 
 	void clock(unsigned int ms) { m_inactivityTimer.clock(ms); }
@@ -60,6 +62,7 @@ private:
 	unsigned char*   m_buffer;
 	unsigned int     m_length;
 	CIPEndpoint m_address;
+	bool m_received{false};
 	CTimer m_inactivityTimer;
 	unsigned int m_id;
 

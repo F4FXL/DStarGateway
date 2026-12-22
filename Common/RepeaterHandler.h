@@ -239,7 +239,7 @@ private:
 	std::string                  m_g2Repeater;
 	std::string                  m_g2Gateway;
 	CHeaderData*              m_g2Header;
-	in_addr                   m_g2Address;
+	CIPEndpoint               m_g2Destination;
 
 	// Link info
 	LINK_STATUS               m_linkStatus;

@@ -100,7 +100,7 @@ int main(int argc, char *argv[])
 		return 1;
 	}
 	if (network.ipMode == IPM_DUAL)
-		CLog::logInfo("Gateway.ipMode=dual: IPv6 enabled for DExtra, DPlus and DCS/XLX. G2 routing remains IPv4 only");
+		CLog::logInfo("Gateway.ipMode=dual: IPv6 enabled for DExtra, DPlus, DCS/XLX and G2");
 
 	TDaemon daemon;
 	config->getDaemon(daemon);

@@ -117,7 +117,7 @@ m_g2User(),
 m_g2Repeater(),
 m_g2Gateway(),
 m_g2Header(NULL),
-m_g2Address(),
+m_g2Destination(),
 m_linkStatus(LS_NONE),
 m_linkRepeater(),
 m_linkGateway(),
@@ -829,7 +829,7 @@ void CRepeaterHandler::processRepeater(CAMBEData& data)
 			break;
 
 		case G2_OK:
-			data.setDestination(m_g2Address, G2_DV_PORT);
+			data.setDestination(m_g2Destination);
 			m_g2HandlerPool->writeAMBE(data);
 
 			if (data.isEnd()) {
@@ -1220,7 +1220,7 @@ void CRepeaterHandler::resolveUserInt(const std::string& user, const std::string
 		m_queryTimer.stop();
 
 		const CIPAddress route(address);
-		if (route.isIPv4()) {
+		if (m_g2HandlerPool->supports(route)) {
 			// No point routing to self
 			if (repeater == m_rptCallsign) {
 				m_g2Status = G2_LOCAL;
@@ -1230,17 +1230,16 @@ void CRepeaterHandler::resolveUserInt(const std::string& user, const std::string
 			}
 
 			// User found, update the settings and send the header to the correct place
-			m_g2Address = CNetUtils::toIPv4(route);
+			m_g2Destination = CIPEndpoint(route, G2_DV_PORT);
 
 			m_g2Repeater = repeater;
 			m_g2Gateway  = gateway;
 
-			m_g2Header->setDestination(m_g2Address, G2_DV_PORT);
+			m_g2Header->setDestination(m_g2Destination);
 			m_g2Header->setRepeaters(m_g2Gateway, m_g2Repeater);
-			m_g2HandlerPool->writeHeader(*m_g2Header);
+			m_g2Status = m_g2HandlerPool->writeHeader(*m_g2Header) ? G2_OK : G2_LOCAL;
 
 			delete m_g2Header;
-			m_g2Status = G2_OK;
 			m_g2Header = NULL;
 		} else {
 			// User not found, remove G2 settings
@@ -1261,19 +1260,18 @@ void CRepeaterHandler::resolveRepeaterInt(const std::string& repeater, const std
 		m_queryTimer.stop();
 
 		const CIPAddress route(address);
-		if (route.isIPv4()) {
+		if (m_g2HandlerPool->supports(route)) {
 			// Repeater found, update the settings and send the header to the correct place
-			m_g2Address = CNetUtils::toIPv4(route);
+			m_g2Destination = CIPEndpoint(route, G2_DV_PORT);
 
 			m_g2Repeater = repeater;
 			m_g2Gateway  = gateway;
 
-			m_g2Header->setDestination(m_g2Address, G2_DV_PORT);
+			m_g2Header->setDestination(m_g2Destination);
 			m_g2Header->setRepeaters(m_g2Gateway, m_g2Repeater);
-			m_g2HandlerPool->writeHeader(*m_g2Header);
+			m_g2Status = m_g2HandlerPool->writeHeader(*m_g2Header) ? G2_OK : G2_LOCAL;
 
 			delete m_g2Header;
-			m_g2Status = G2_OK;
 			m_g2Header = NULL;
 		} else {
 			// Repeater not found, remove G2 settings
@@ -1966,9 +1964,8 @@ void CRepeaterHandler::g2CommandHandler(const std::string& callsign, const std::
 		m_g2Repeater = repeater;
 		m_g2User = "CQCQCQ  ";
 
-		CRepeaterData* data = m_cache->findRepeater(m_g2Repeater, true);
-		if( data != NULL && data->getRepeater() == m_rptCallsign) {
-			// No point NAT traversal to ourselves
+		CRepeaterData* data = m_cache->findRepeater(m_g2Repeater, DP_G2);
+		if (data != nullptr && data->getRepeater() != m_rptCallsign) {
 			m_irc->notifyRepeaterG2NatTraversal(m_g2Repeater);
 		}
 
@@ -1978,12 +1975,11 @@ void CRepeaterHandler::g2CommandHandler(const std::string& callsign, const std::
 			m_g2Header = new CHeaderData(header);
 			m_queryTimer.start();
 		} else {
-			m_g2Status = G2_OK;
-			m_g2Address = CNetUtils::toIPv4(data->getAddress());
+			m_g2Destination = CIPEndpoint(data->getAddress(), G2_DV_PORT);
 			m_g2Gateway = data->getGateway();
-			header.setDestination(m_g2Address, G2_DV_PORT);
+			header.setDestination(m_g2Destination);
 			header.setRepeaters(m_g2Gateway, m_g2Repeater);
-			m_g2HandlerPool->writeHeader(header);
+			m_g2Status = m_g2HandlerPool->writeHeader(header) ? G2_OK : G2_LOCAL;
 			delete data;
 		}
 	} else if (string_right(callsign, 1) != "L" && string_right(callsign, 1) != "U") {
@@ -2002,7 +1998,7 @@ void CRepeaterHandler::g2CommandHandler(const std::string& callsign, const std::
 
 		CLog::logInfo("%s is trying to G2 route to callsign %s", user.c_str(), callsign.c_str());
 
-		CUserData* data = m_cache->findUser(callsign, true);
+		CUserData* data = m_cache->findUser(callsign, DP_G2);
 
 		if (data == NULL) {
 			m_g2User   = callsign;
@@ -2018,15 +2014,14 @@ void CRepeaterHandler::g2CommandHandler(const std::string& callsign, const std::
 				return;
 			}
 
-			m_g2Status   = G2_OK;
 			m_g2User     = callsign;
-			m_g2Address  = CNetUtils::toIPv4(data->getAddress());
+			m_g2Destination  = CIPEndpoint(data->getAddress(), G2_DV_PORT);
 			m_g2Repeater = data->getRepeater();
 			m_irc->notifyRepeaterG2NatTraversal(m_g2Repeater);
 			m_g2Gateway  = data->getGateway();
-			header.setDestination(m_g2Address, G2_DV_PORT);
+			header.setDestination(m_g2Destination);
 			header.setRepeaters(m_g2Gateway, m_g2Repeater);
-			m_g2HandlerPool->writeHeader(header);
+			m_g2Status = m_g2HandlerPool->writeHeader(header) ? G2_OK : G2_LOCAL;
 
 			delete data;
 		}

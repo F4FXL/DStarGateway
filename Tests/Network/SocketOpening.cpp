@@ -23,6 +23,7 @@
 #include "G2ProtocolHandlerPool.h"
 #include <gtest/gtest.h>
 #include <array>
+#include <memory>
 #include <unistd.h>
 
 namespace {
@@ -157,6 +158,114 @@ TEST_F(SocketOpeningIPv6, ConflictRollsBackBothFamilies)
 		<< "Both families should reopen after the conflicting socket closes.";
 	EXPECT_TRUE(socket.isIPv4Open()) << "IPv4 should be active after retry.";
 	EXPECT_TRUE(socket.isIPv6Open()) << "IPv6 should be active after retry.";
+}
+
+TEST_F(SocketOpeningIPv6, G2ReceivesBothFamiliesWithTheSameStreamId)
+{
+	CG2ProtocolHandlerPool pool(port, "127.0.0.1", "::1");
+	ASSERT_TRUE(pool.open()) << "G2 should bind both loopback addresses on one port.";
+	CUDPReaderWriter v4("127.0.0.1", 0), v6("::1", 0);
+	ASSERT_TRUE(v4.open()) << "The IPv4 peer should get an ephemeral port.";
+	ASSERT_TRUE(v6.open()) << "The IPv6 peer should get an ephemeral port.";
+	const CIPEndpoint source4(CIPAddress("127.0.0.1"), v4.getPort());
+	const CIPEndpoint source6(CIPAddress("::1"), v6.getPort());
+	unsigned char raw[60] = {};
+	CHeaderData header;
+	header.setId(123U);
+	const unsigned int length = header.getG2Data(raw, sizeof(raw), true);
+	for (const auto& peer : {source6, source4}) {
+		auto& sender = peer == source6 ? v6 : v4;
+		const CIPEndpoint target(peer.getAddress(), port);
+		ASSERT_TRUE(sender.write(raw, 15U, target)) << "The truncated header should reach the G2 socket.";
+		ASSERT_TRUE(sender.write(raw, length, target)) << "The complete G2 header should reach the same socket.";
+		ASSERT_EQ(pool.read(), GT_HEADER) << "G2 should skip the truncated header and decode the complete one.";
+		std::unique_ptr<CHeaderData> received(pool.readHeader());
+		ASSERT_NE(received, nullptr) << "A complete DSVT header should decode.";
+		EXPECT_EQ(received->getDestination(), peer) << "The header should retain the source address and port.";
+		EXPECT_EQ(received->getId(), 123U) << "Both families should preserve stream ID 123.";
+	}
+
+	CAMBEData frame;
+	frame.setId(123U);
+	frame.setSeq(1U);
+	const unsigned int size = frame.getG2Data(raw, sizeof(raw));
+	for (const auto& peer : {source4, source6}) {
+		auto& sender = peer == source6 ? v6 : v4;
+		ASSERT_TRUE(sender.write(raw, size, CIPEndpoint(peer.getAddress(), port)))
+			<< "Each peer should be able to send a voice frame.";
+		ASSERT_EQ(pool.read(), GT_AMBE) << "Both address families should deliver AMBE frames.";
+		std::unique_ptr<CAMBEData> received(pool.readAMBE());
+		ASSERT_NE(received, nullptr) << "The voice frame should decode.";
+		EXPECT_EQ(received->getDestination(), peer) << "The two senders should remain distinct despite identical IDs.";
+		EXPECT_EQ(received->getId(), 123U) << "Voice data should retain the header stream ID.";
+	}
+}
+
+TEST_F(SocketOpeningIPv6, G2LearnsIPv6NatPortAndHonorsExplicitPorts)
+{
+	CG2ProtocolHandlerPool pool(port, "", "::1");
+	ASSERT_TRUE(pool.open()) << "G2 should bind an IPv6-only socket.";
+	CUDPReaderWriter first("::1", 0), second("::1", 0);
+	ASSERT_TRUE(first.open()) << "The first IPv6 peer should bind.";
+	ASSERT_TRUE(second.open()) << "The second IPv6 peer should use a different port.";
+	if (first.getPort() == G2_DV_PORT || second.getPort() == G2_DV_PORT)
+		GTEST_SKIP() << "The NAT test needs two non-standard source ports.";
+	const CIPAddress loopback("::1");
+	const CIPEndpoint target(loopback, port);
+	unsigned char raw[60] = {};
+	ASSERT_TRUE(first.write(raw, 1U, target)) << "The first peer should send a one-byte NAT probe.";
+	EXPECT_EQ(pool.read(), GT_NONE) << "A NAT probe should not be decoded as a voice frame.";
+
+	CAMBEData frame;
+	frame.setDestination(CIPEndpoint(loopback, G2_DV_PORT));
+	ASSERT_TRUE(pool.writeAMBE(frame)) << "G2 should reuse the port learned from the NAT probe.";
+	CIPEndpoint sender;
+	ASSERT_EQ(first.read(raw, sizeof(raw), sender), 27) << "The mapped port should receive the G2 voice frame.";
+	EXPECT_EQ(sender, target) << "The reply should originate from the listening port.";
+	frame.setDestination(CIPEndpoint(loopback, second.getPort()));
+	ASSERT_TRUE(pool.writeAMBE(frame)) << "An explicit second port should take precedence over the learned port.";
+	ASSERT_EQ(second.read(raw, sizeof(raw), sender), 27) << "The second peer should receive its own frame.";
+	EXPECT_FALSE(pool.supports(CIPAddress("127.0.0.1"))) << "An IPv6-only G2 pool should reject IPv4 routes.";
+	EXPECT_FALSE(pool.supports(CIPAddress("::"))) << "The wildcard bind address should not be a G2 destination.";
+	frame.setDestination(CIPEndpoint(loopback, 0U));
+	EXPECT_FALSE(pool.writeAMBE(frame)) << "G2 should reject a destination with port zero.";
+}
+
+TEST_F(SocketOpeningIPv6, G2SendsIPv6NatProbe)
+{
+	if (port == G2_DV_PORT)
+		GTEST_SKIP() << "The probe sender and receiver need different ports.";
+	CUDPReaderWriter receiver("::1", G2_DV_PORT);
+	if (!receiver.open())
+		GTEST_SKIP() << "The local G2 port is unavailable for the NAT probe test.";
+	CG2ProtocolHandlerPool pool(port, "", "::1");
+	ASSERT_TRUE(pool.open()) << "The IPv6 sender should open its G2 socket.";
+	EXPECT_FALSE(pool.traverseNat(CIPAddress("127.0.0.1"))) << "An IPv6-only socket should reject an IPv4 probe.";
+	ASSERT_TRUE(pool.traverseNat(CIPAddress("::1"))) << "The probe should be sent to the G2 port on ::1.";
+	unsigned char raw[2] = {0xff, 0xff};
+	CIPEndpoint sender;
+	ASSERT_EQ(receiver.read(raw, sizeof(raw), sender), 1) << "The probe should contain exactly one byte.";
+	EXPECT_EQ(raw[0], 0U) << "The G2 NAT probe byte should be zero.";
+	EXPECT_EQ(sender, CIPEndpoint(CIPAddress("::1"), port)) << "The probe should originate from the listening socket.";
+}
+
+TEST_F(SocketOpeningIPv6, G2SendsIPv6Headers)
+{
+	CG2ProtocolHandlerPool pool(port, "", "::1");
+	ASSERT_TRUE(pool.open()) << "The G2 sender should bind to IPv6 loopback.";
+	CUDPReaderWriter receiver("::1", 0);
+	ASSERT_TRUE(receiver.open()) << "The IPv6 receiver should bind to an ephemeral port.";
+	CHeaderData header;
+	header.setId(123U);
+	header.setDestination(CIPEndpoint(CIPAddress("::1"), receiver.getPort()));
+	ASSERT_TRUE(pool.writeHeader(header)) << "The G2 header should be sent to the IPv6 peer.";
+	unsigned char raw[60] = {};
+	CIPEndpoint sender;
+	for (unsigned int i = 0U; i < 5U; ++i) {
+		ASSERT_EQ(receiver.read(raw, sizeof(raw), sender), 56) << "Each of the five G2 headers should contain 56 bytes.";
+		EXPECT_EQ(sender, CIPEndpoint(CIPAddress("::1"), port)) << "All headers should come from the same G2 port.";
+		EXPECT_EQ(std::string(reinterpret_cast<const char*>(raw), 4U), "DSVT") << "The G2 signature should be DSVT.";
+	}
 }
 
 TEST_F(SocketOpeningIPv6, G2SendsAMBEToIPv6Endpoint)

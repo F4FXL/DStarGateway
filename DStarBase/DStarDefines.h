@@ -1,4 +1,5 @@
 /*
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *	Copyright (C) 2009-2015 by Jonathan Naylor, G4KLX
  *  Copyright (c) 2017,2018 by Thomas A. Early N7TAE
  *
@@ -133,7 +134,8 @@ enum DSTAR_PROTOCOL {
 	DP_LOOPBACK,
 	DP_DEXTRA,
 	DP_DPLUS,
-	DP_DCS
+	DP_DCS,
+	DP_G2
 };
 
 enum AUDIO_SOURCE {

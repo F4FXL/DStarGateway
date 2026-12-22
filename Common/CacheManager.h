@@ -140,18 +140,19 @@ public:
 
 	void setNetwork(bool ipv4, bool ipv6, bool preferIPv6);
 	void disableIPv6(DSTAR_PROTOCOL protocol);
+	CIPAddress resolveG2(const std::string& host);
 	bool updateHost(const std::string& gateway, const std::vector<CIPAddress>& addresses, DSTAR_PROTOCOL protocol, bool addrLock);
 
-	CUserData*     findUser(const std::string& user, bool ipv4Only = false);
+	CUserData*     findUser(const std::string& user, DSTAR_PROTOCOL via = DP_UNKNOWN);
 	CGatewayData*  findGateway(const std::string& gateway);
-	CRepeaterData* findRepeater(const std::string& repeater, bool ipv4Only = false);
+	CRepeaterData* findRepeater(const std::string& repeater, DSTAR_PROTOCOL via = DP_UNKNOWN);
 
 	void updateUser(const std::string& user, const std::string& repeater, const std::string& gateway, const std::string& address, const std::string& timeStamp, DSTAR_PROTOCOL protocol, bool addrLock, bool protoLock);
 	void updateRepeater(const std::string& repeater, const std::string& gateway, const std::string& address, DSTAR_PROTOCOL protocol, bool addrLock, bool protoLock);
 	void updateGateway(const std::string& gateway, const std::string& address, DSTAR_PROTOCOL protocol, bool addrLock, bool protoLock);
 
 private:
-	CIPAddress selectAddress(const std::vector<CIPAddress>& addresses, DSTAR_PROTOCOL protocol, bool ipv4Only = false) const;
+	CIPAddress selectAddress(const std::vector<CIPAddress>& addresses, DSTAR_PROTOCOL protocol) const;
 	bool updateAddress(const std::string& gateway, const std::vector<CIPAddress>& addresses, DSTAR_PROTOCOL protocol, bool addrLock, bool protoLock);
 
 	bool m_ipv4{true};
