@@ -58,7 +58,7 @@ public:
 	static void setHeaderLogger(CHeaderLogger* logger);
 	static void setMaxDongles(unsigned int maxDongles);
 
-	static void startAuthenticator(const std::string& address, CCacheManager* cache);
+	static void startAuthenticator(const std::string& address4, const std::string& address6, bool preferIPv6, CCacheManager* cache);
 
 	static void link(IReflectorCallback* handler, const std::string& repeater, const std::string& reflector, const CIPEndpoint& peer, unsigned int& localPort);
 	static void relink(IReflectorCallback* handler, const std::string& reflector);

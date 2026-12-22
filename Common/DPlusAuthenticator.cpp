@@ -1,6 +1,6 @@
 /*
  *   Copyright (C) 2012,2013,2015 by Jonathan Naylor G4KLX
- *   Copyright (c) 2021 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -16,7 +16,10 @@
  *   along with this program; if not, write to the Free Software
  *   Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
  */
-#include <assert.h>
+#include <cassert>
+#include <algorithm>
+#include <array>
+#include <unordered_map>
 #include <cstring>
 #include <boost/algorithm/string.hpp>
 
@@ -24,7 +27,8 @@
 #include "DPlusAuthenticator.h"
 #include "UDPReaderWriter.h"
 #include "DStarDefines.h"
-#include "Utils.h"
+#include "TCPReaderWriterClient.h"
+#include "NetUtils.h"
 #include "Defs.h"
 #include "Log.h"
 
@@ -33,26 +37,24 @@ const unsigned int OPENDSTAR_PORT = 20001U;
 
 const unsigned int TCP_TIMEOUT = 10U;
 
-CDPlusAuthenticator::CDPlusAuthenticator(const std::string& loginCallsign, const std::string& gatewayCallsign, const std::string& address, CCacheManager* cache) :
+CDPlusAuthenticator::CDPlusAuthenticator(const std::string& loginCallsign, const std::string& gatewayCallsign, const std::string& address4, const std::string& address6, bool preferIPv6, CCacheManager* cache) :
 CThread("DPlus"),
 m_loginCallsign(loginCallsign),
-m_gatewayCallsign(gatewayCallsign),
-m_address(address),
+m_address4(address4),
+m_address6(address6),
+m_preferIPv6(preferIPv6),
 m_cache(cache),
 m_timer(1U, 6U * 3600U),		// 6 hours
 m_killed(false)
 {
-	assert(!loginCallsign.empty());
-	assert(!gatewayCallsign.empty());
-	assert(cache != NULL);
-
-	m_gatewayCallsign = m_gatewayCallsign.substr(LONG_CALLSIGN_LENGTH - 1U);
-
+	assert(cache != nullptr);
 	boost::trim(m_loginCallsign);
-	boost::trim(m_gatewayCallsign);
-
-	if (m_loginCallsign.empty())
-		m_loginCallsign = m_gatewayCallsign;
+	if (m_loginCallsign.empty()) {
+		m_loginCallsign = gatewayCallsign.substr(0U, LONG_CALLSIGN_LENGTH - 1U);
+		boost::trim(m_loginCallsign);
+	}
+	assert(!m_loginCallsign.empty());
+	m_loginCallsign.resize(LONG_CALLSIGN_LENGTH, ' ');
 }
 
 CDPlusAuthenticator::~CDPlusAuthenticator()
@@ -69,7 +71,7 @@ void* CDPlusAuthenticator::Entry()
 {
 	CLog::logInfo("Starting the D-Plus Authenticator thread");
 
-	authenticate(m_loginCallsign, OPENDSTAR_HOSTNAME, OPENDSTAR_PORT, '2', true);
+	authenticate(OPENDSTAR_HOSTNAME, OPENDSTAR_PORT);
 
 	m_timer.start();
 
@@ -78,7 +80,7 @@ void* CDPlusAuthenticator::Entry()
 #endif
 		while (!m_killed) {
 			if (m_timer.hasExpired()) {
-				authenticate(m_loginCallsign, OPENDSTAR_HOSTNAME, OPENDSTAR_PORT, '2', true);
+				authenticate(OPENDSTAR_HOSTNAME, OPENDSTAR_PORT);
 				m_timer.start();
 			}
 
@@ -107,179 +109,135 @@ void* CDPlusAuthenticator::Entry()
 void CDPlusAuthenticator::stop()
 {
 	m_killed = true;
-	CLog::logInfo("Stopping DPpus Authenticator");
+	CLog::logInfo("Stopping D-Plus Authenticator");
 	Wait();
 }
 
-bool CDPlusAuthenticator::authenticate(const std::string& callsign, const std::string& hostname, unsigned int port, unsigned char id, bool writeToCache)
+namespace {
+using Request = std::array<unsigned char, 56U>;
+
+Request makeRequest(const std::string& login, unsigned char id, bool poll)
 {
-	CTCPReaderWriterClient socket(hostname, port, m_address);
-
-	bool ret = socket.open();
-	if (!ret)
-		return false;
-
-	unsigned char* buffer = new unsigned char[4096U];
-	::memset(buffer, ' ', 56U);
-
-	buffer[0U] = 0x38U;
-	buffer[1U] = 0xC0U;
-	buffer[2U] = 0x01U;
-	buffer[3U] = 0x00U;
-
-	for (unsigned int i = 0U; i < callsign.length(); i++)
-		buffer[i + 4U] = callsign[i];
-
-	buffer[12U] = 'D';
-	buffer[13U] = 'V';
-	buffer[14U] = '0';
-	buffer[15U] = '1';
-	buffer[16U] = '9';
-	buffer[17U] = '9';
-	buffer[18U] = '9';
-	buffer[19U] = '9';
-
-	buffer[28U] = 'W';
-	buffer[29U] = '7';
-	buffer[30U] = 'I';
-	buffer[31U] = 'B';
-	buffer[32U] = id;
-
-	buffer[40U] = 'D';
-	buffer[41U] = 'H';
-	buffer[42U] = 'S';
-	buffer[43U] = '0';
-	buffer[44U] = '2';
-	buffer[45U] = '5';
-	buffer[46U] = '7';
-
-	ret = socket.write(buffer, 56U);
-	if (!ret) {
-		socket.close();
-		delete[] buffer;
-		return false;
-	}
-
-	ret = read(socket, buffer + 0U, 2U);
-
-	while (ret) {
-		unsigned int len = (buffer[1U] & 0x0FU) * 256U + buffer[0U];
-
-		// Ensure that we get exactly len - 2U bytes from the TCP stream
-		ret = read(socket, buffer + 2U, len - 2U);
-		if (!ret) {
-			CLog::logInfo("Short read from %s:%u", hostname.c_str(), port);
-			break;
-		}
-
-		if ((buffer[1U] & 0xC0U) != 0xC0U || buffer[2U] != 0x01U) {
-			CLog::logInfo("Invalid packet received from %s:%u", hostname.c_str(), port);
-			CUtils::dump("Details:", buffer, len);
-			break;
-		}
-	
-		for (unsigned int i = 8U; (i + 25U) < len; i += 26U) {
-			std::string address = std::string((char*)(buffer + i + 0U), 16U);
-			std::string name = std::string((char*)(buffer + i + 16U), LONG_CALLSIGN_LENGTH);
-
-			boost::trim(address);
-			boost::trim(name);
-
-			// Get the active flag
-			bool active = (buffer[i + 25U] & 0x80U) == 0x80U;
-
-			// An empty name or IP address or an inactive gateway/reflector is not written out
-			if (address.length() > 0U && name.length() > 0U && name.substr(0, 3) != "XRF" && active && writeToCache){
-				if (name.substr(0, 3) == "REF")
-					CLog::logInfo("D-Plus: %s\t%s", name.c_str(), address.c_str());
-
-				name += "        ";
-				name = name.substr(LONG_CALLSIGN_LENGTH - 1U);
-				name += "G";
-				m_cache->updateGateway(name, address, DP_DPLUS, false, true);
-			}
-		}
-
-		ret = read(socket, buffer + 0U, 2U);
-	}
-
-	CLog::logInfo("Registered with %s using callsign %s", hostname.c_str(), callsign.c_str());
-
-	socket.close();
-
-	delete[] buffer;
-
-	return true;
+	Request request;
+	request.fill(' ');
+	request[0] = 0x38U;
+	request[1] = poll ? 0x20U : 0xC0U;
+	request[2] = 0x01U;
+	request[3] = poll ? 0x01U : 0x00U;
+	std::memcpy(request.data() + 4U, login.data(), LONG_CALLSIGN_LENGTH);
+	std::memcpy(request.data() + 12U, "DV019999", 8U);
+	if (poll)
+		std::memcpy(request.data() + 20U, login.data(), LONG_CALLSIGN_LENGTH);
+	std::memcpy(request.data() + 28U, "W7IB", 4U);
+	request[32] = id;
+	std::memcpy(request.data() + 40U, "DHS0257", 7U);
+	return request;
 }
 
-bool CDPlusAuthenticator::poll(const std::string& callsign, const std::string& hostname, unsigned int port, unsigned char id)
-{
-	CUDPReaderWriter socket(m_address, 0U);
-	bool ret = socket.open();
-	if (!ret)
-		return false;
+enum class ReadResult { Complete, End, Error };
 
-	unsigned char buffer[56U];
-	::memset(buffer, ' ', 56U);
-
-	buffer[0U] = 0x38U;
-	buffer[1U] = 0x20U;
-	buffer[2U] = 0x01U;
-	buffer[3U] = 0x01U;
-
-	for (unsigned int i = 0U; i < callsign.length(); i++)
-		buffer[i + 4U] = callsign[i];
-
-	buffer[12U] = 'D';
-	buffer[13U] = 'V';
-	buffer[14U] = '0';
-	buffer[15U] = '1';
-	buffer[16U] = '9';
-	buffer[17U] = '9';
-	buffer[18U] = '9';
-	buffer[19U] = '9';
-
-	for (unsigned int i = 0U; i < callsign.length(); i++)
-		buffer[i + 20U] = callsign[i];
-
-	buffer[28U] = 'W';
-	buffer[29U] = '7';
-	buffer[30U] = 'I';
-	buffer[31U] = 'B';
-	buffer[32U] = id;
-
-	buffer[40U] = 'D';
-	buffer[41U] = 'H';
-	buffer[42U] = 'S';
-	buffer[43U] = '0';
-	buffer[44U] = '2';
-	buffer[45U] = '5';
-	buffer[46U] = '7';
-
-	in_addr address = socket.lookup(hostname);
-	if (address.s_addr == INADDR_NONE) {
-		socket.close();
-		return false;
-	}
-
-	ret = socket.write(buffer, 56U, address, port);
-
-	socket.close();
-
-	return ret;
-}
-
-bool CDPlusAuthenticator::read(CTCPReaderWriterClient &socket, unsigned char *buffer, unsigned int len) const
+ReadResult readExact(CTCPReaderWriterClient& socket, unsigned char* buffer, unsigned int length)
 {
 	unsigned int offset = 0U;
+	while (offset < length) {
+		const int count = socket.read(buffer + offset, length - offset, TCP_TIMEOUT);
+		if (count == -2 && offset == 0U)
+			return ReadResult::End;
+		if (count <= 0)
+			return ReadResult::Error;
+		offset += count;
+	}
+	return ReadResult::Complete;
+}
 
-	do {
-		int n = socket.read(buffer + offset, len - offset, TCP_TIMEOUT);
-		if (n < 0)
+std::string readField(const unsigned char* data, unsigned int width)
+{
+	const auto end = std::find(data, data + width, 0U);
+	std::string value(data, end);
+	boost::trim(value);
+	return value;
+}
+}
+
+bool CDPlusAuthenticator::authenticate(const std::string& hostname, unsigned int port)
+{
+	CTCPReaderWriterClient socket(hostname, port, m_address4, m_address6, m_preferIPv6);
+	if (!socket.open())
+		return false;
+
+	const auto request = makeRequest(m_loginCallsign, '2', false);
+	if (!socket.write(request.data(), request.size()))
+		return false;
+
+	// The directory uses an 8-byte header and 26-byte entries on either transport family.
+	std::array<unsigned char, 4096U> buffer;
+	std::unordered_map<std::string, std::vector<CIPAddress>> directory;
+	bool received = false;
+	while (!m_killed) {
+		const auto result = readExact(socket, buffer.data(), 2U);
+		if (result == ReadResult::End && received)
+			break;
+		if (result != ReadResult::Complete) {
+			CLog::logWarning("D-Plus directory read failed for %s", hostname.c_str());
 			return false;
+		}
 
-		offset += n;
-	} while ((len - offset) > 0U);
+		const unsigned int length = (buffer[1] & 0x0FU) * 256U + buffer[0];
+		if ((buffer[1] & 0xC0U) != 0xC0U || length < 8U || (length - 8U) % 26U != 0U ||
+		    readExact(socket, buffer.data() + 2U, length - 2U) != ReadResult::Complete || buffer[2] != 0x01U) {
+			CLog::logWarning("Invalid or incomplete D-Plus directory packet from %s", hostname.c_str());
+			return false;
+		}
+		received = true;
+		for (unsigned int i = 8U; i < length; i += 26U) {
+			if ((buffer[i + 25U] & 0x80U) == 0U)
+				continue;
 
+			auto name = readField(buffer.data() + i + 16U, LONG_CALLSIGN_LENGTH);
+			if (name.empty() || name.compare(0, 3, "XRF") == 0)
+				continue;
+
+			// This is a fixed-width text field, never a binary IPv6 address.
+			const CIPAddress address(readField(buffer.data() + i, 16U));
+			if (!CNetUtils::isUsableDestination(address))
+				continue;
+
+			name.resize(LONG_CALLSIGN_LENGTH - 1U, ' ');
+			name += 'G';
+			auto& addresses = directory[name];
+			if (std::find(addresses.begin(), addresses.end(), address) == addresses.end())
+				addresses.push_back(address);
+		}
+	}
+
+	if (m_killed)
+		return false;
+
+	// Publish only complete replies, with all candidates for each callsign.
+	unsigned int count = 0U;
+	for (const auto& entry : directory) {
+		if (m_cache->updateHost(entry.first, entry.second, DP_DPLUS, false))
+			++count;
+	}
+	CLog::logInfo("Registered with %s using callsign %s, loaded %u D-Plus hosts",
+	              hostname.c_str(), m_loginCallsign.c_str(), count);
 	return true;
+}
+
+bool CDPlusAuthenticator::poll(const std::string& hostname, unsigned int port, unsigned char id)
+{
+	if (port == 0U || port > UINT16_MAX)
+		return false;
+
+	CUDPReaderWriter socket(m_address4, m_address6, 0U);
+	if (!socket.openWithIPv4Fallback())
+		return false;
+
+	const auto address = CNetUtils::selectAddress(CIPAddress::resolve(hostname),
+	                                             socket.isIPv4Open(), socket.isIPv6Open(), m_preferIPv6);
+	if (!address.isValid())
+		return false;
+
+	const auto request = makeRequest(m_loginCallsign, id, true);
+	return socket.write(request.data(), request.size(), CIPEndpoint(address, port));
 }

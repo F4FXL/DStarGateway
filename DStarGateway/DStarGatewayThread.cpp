@@ -251,7 +251,7 @@ void* CDStarGatewayThread::Entry()
 	CDPlusHandler::setHeaderLogger(headerLogger);
 	CDPlusHandler::setMaxDongles(m_dplusMaxDongles);
 	if (m_dplusEnabled)
-		CDPlusHandler::startAuthenticator(m_gatewayAddress, &m_cache);
+		CDPlusHandler::startAuthenticator(m_gatewayAddress, m_gatewayAddress6, m_preferIPv6, &m_cache);
 
 	CDCSHandler::setGatewayType(m_gatewayType);
 	CDCSHandler::setHeaderLogger(headerLogger);

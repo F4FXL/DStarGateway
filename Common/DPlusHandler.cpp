@@ -125,11 +125,11 @@ void CDPlusHandler::initialise(unsigned int maxReflectors)
 		m_reflectors[i] = NULL;
 }
 
-void CDPlusHandler::startAuthenticator(const std::string& address, CCacheManager* cache)
+void CDPlusHandler::startAuthenticator(const std::string& address4, const std::string& address6, bool preferIPv6, CCacheManager* cache)
 {
 	assert(cache != NULL);
 
-	m_authenticator = new CDPlusAuthenticator(m_dplusLogin, m_gatewayCallsign, address, cache);
+	m_authenticator = new CDPlusAuthenticator(m_dplusLogin, m_gatewayCallsign, address4, address6, preferIPv6, cache);
 	m_authenticator->start();
 }
 
@@ -505,8 +505,11 @@ void CDPlusHandler::clock(unsigned int ms)
 
 void CDPlusHandler::finalise()
 {
-	if (m_authenticator != NULL)
+	if (m_authenticator != nullptr) {
 		m_authenticator->stop();
+		delete m_authenticator;
+		m_authenticator = nullptr;
+	}
 
 	for (unsigned int i = 0U; i < m_maxReflectors; i++)
 		delete m_reflectors[i];
