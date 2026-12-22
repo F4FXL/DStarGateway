@@ -27,7 +27,7 @@
 typedef struct {
     std::string m_name;
 	std::string m_address;
-	bool m_preferIPv6 = false;
+	bool m_preferIPv6;
     unsigned int m_port; 
     std::string m_password;
 } TRemoteGateway;
