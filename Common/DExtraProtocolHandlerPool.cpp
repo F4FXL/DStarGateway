@@ -93,7 +93,7 @@ void CDExtraProtocolHandlerPool::release(CDExtraProtocolHandler *handler)
 		}
 	}
 	// we should never get here!
-	CLog::logInfo("ERROR: could not find DExtra Protocol Hander (port=%u) to release!\n", handler->getPort());
+	CLog::logError("Cannot release a DExtra handler that is not in the pool");
 }
 
 DEXTRA_TYPE CDExtraProtocolHandlerPool::read()

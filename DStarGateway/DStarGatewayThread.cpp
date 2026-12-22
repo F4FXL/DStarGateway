@@ -437,6 +437,8 @@ void* CDStarGatewayThread::Entry()
 		server->stop();
 #endif
 
+	// Outgoing DExtra links release their sockets back to the pool.
+	CDExtraHandler::finalise();
 	m_dextraPool->close();
 	delete m_dextraPool;
 
@@ -486,7 +488,6 @@ void* CDStarGatewayThread::Entry()
 
 	CHeaderData::finalise();
 	CG2Handler::finalise();
-	CDExtraHandler::finalise();
 	CDPlusHandler::finalise();
 	CDCSHandler::finalise();
 	CRepeaterHandler::finalise();

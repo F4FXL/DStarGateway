@@ -1,6 +1,6 @@
 /*
  *   Copyright (C) 2010-2015,2018 by Jonathan Naylor G4KLX
- *   Copyright (c) 2021 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -22,6 +22,7 @@
 
 #include "RepeaterHandler.h"
 #include "DExtraHandler.h"
+#include "NetUtils.h"
 #include "DPlusHandler.h"
 #include "DStarDefines.h"
 #include "DCSHandler.h"
@@ -1334,10 +1335,7 @@ void CRepeaterHandler::resolveRepeaterInt(const std::string& repeater, const std
 				default:
 					if (m_dextraEnabled) {
 						m_linkGateway = gateway;
-						unsigned int localPort = 0U;
-						addr.s_addr = ::inet_addr(address.c_str());
-						CDExtraHandler::link(this, m_rptCallsign, m_linkRepeater, addr, localPort);
-						m_linkStatus = LS_LINKING_DEXTRA;
+						linkDExtra(CIPEndpoint(CIPAddress(address), DEXTRA_PORT), false);
 					} else {
 						CLog::logInfo("Require DExtra for linking to %s, but DExtra is disabled", repeater.c_str());
 						m_linkStatus = LS_NONE;
@@ -2187,6 +2185,28 @@ void CRepeaterHandler::reflectorCommandHandler(const std::string& callsign, cons
 	}
 }
 
+void CRepeaterHandler::linkDExtra(const CIPEndpoint& peer, bool announce)
+{
+	unsigned int localPort = 0U;
+	CDExtraHandler::link(this, m_rptCallsign, m_linkRepeater, peer, localPort);
+	if (localPort == 0U) {
+		m_linkStatus = LS_NONE;
+		m_linkRepeater.clear();
+		m_linkGateway.clear();
+		writeNotLinked();
+		triggerInfo();
+		return;
+	}
+
+	m_linkStatus = LS_LINKING_DEXTRA;
+	if (announce) {
+		if (m_irc != nullptr)
+			m_irc->notifyRepeaterDextraNatTraversal(m_linkRepeater, localPort);
+		writeLinkingTo(m_linkRepeater);
+		triggerInfo();
+	}
+}
+
 void CRepeaterHandler::linkInt(const std::string& callsign)
 {
 	// Find the repeater to link to
@@ -2245,13 +2265,7 @@ void CRepeaterHandler::linkInt(const std::string& callsign)
 
 			default:
 				if (m_dextraEnabled) {
-					unsigned int localPort = 0U;
-					m_linkStatus = LS_LINKING_DEXTRA;
-					CDExtraHandler::link(this, m_rptCallsign, m_linkRepeater, data->getAddress(), localPort);
-					if(m_irc != nullptr && localPort > 0U)
-							m_irc->notifyRepeaterDextraNatTraversal(m_linkRepeater, localPort);
-					writeLinkingTo(m_linkRepeater);
-					triggerInfo();
+					linkDExtra(CNetUtils::fromIPv4(data->getAddress(), DEXTRA_PORT), true);
 				} else {
 					CLog::logInfo("Require DExtra for linking to %s, but DExtra is disabled", callsign.c_str());
 					m_linkStatus = LS_NONE;
@@ -2423,13 +2437,7 @@ void CRepeaterHandler::startupInt()
 
 				default:
 					if (m_dextraEnabled) {
-						unsigned int localPort = 0U;
-						m_linkStatus = LS_LINKING_DEXTRA;
-						CDExtraHandler::link(this, m_rptCallsign, m_linkRepeater, data->getAddress(), localPort);
-						if(m_irc != nullptr && localPort > 0U)
-							m_irc->notifyRepeaterDextraNatTraversal(m_linkRepeater, localPort);
-						writeLinkingTo(m_linkRepeater);
-						triggerInfo();
+						linkDExtra(CNetUtils::fromIPv4(data->getAddress(), DEXTRA_PORT), true);
 					} else {
 						CLog::logInfo("Require DExtra for linking to %s, but DExtra is disabled", m_linkRepeater.c_str());
 						m_linkStatus = LS_NONE;
