@@ -213,10 +213,11 @@ bool CDStarGatewayApp::createThread()
 	CAPRSHandler * outgoingAprsWriter = nullptr;
 	CAPRSHandler * incomingAprsWriter = nullptr;
 	if(aprsConfig.enabled && !aprsConfig.password.empty()) {
-		CAPRSISHandlerThread* aprsisthread = new CAPRSISHandlerThread(gatewayConfig.callsign, aprsConfig.password, network.address4, aprsConfig.hostname, aprsConfig.port);
-		outgoingAprsWriter = new CAPRSHandler((IAPRSHandlerBackend *)aprsisthread);
+		CAPRSISHandlerThread* aprsisthread = new CAPRSISHandlerThread(gatewayConfig.callsign, aprsConfig.password,
+			network.address4, network.address6, network.preferIPv6, aprsConfig.hostname, aprsConfig.port);
+		outgoingAprsWriter = new CAPRSHandler(aprsisthread);
 
-		incomingAprsWriter = new CAPRSHandler((IAPRSHandlerBackend *)new CDummyAPRSHandlerBackend());
+		incomingAprsWriter = new CAPRSHandler(new CDummyAPRSHandlerBackend());
 
 		if(outgoingAprsWriter->open()) {
 #ifdef USE_GPSD
@@ -230,6 +231,8 @@ bool CDStarGatewayApp::createThread()
 			m_thread->setAPRSWriters(outgoingAprsWriter, incomingAprsWriter);
 		}
 		else {
+			delete incomingAprsWriter;
+			incomingAprsWriter = nullptr;
 			delete outgoingAprsWriter;
 			outgoingAprsWriter = NULL;
 		}

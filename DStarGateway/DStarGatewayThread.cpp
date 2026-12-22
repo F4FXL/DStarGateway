@@ -496,6 +496,7 @@ void* CDStarGatewayThread::Entry()
 		m_outgoingAprsHandler->close();
 		delete m_outgoingAprsHandler;
 	}
+	delete m_incomingAprsHandler;
 
 	if (headerLogger != NULL) {
 		headerLogger->close();

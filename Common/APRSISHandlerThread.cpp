@@ -1,4 +1,5 @@
 /*
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *   Copyright (C) 2010-2014,2018,2020 by Jonathan Naylor G4KLX
  *
  *   This program is free software; you can redistribute it and/or modify
@@ -37,39 +38,23 @@ const unsigned int APRS_READ_TIMEOUT = 1U;
 const unsigned int APRS_KEEP_ALIVE_TIMEOUT = 60U;
 
 CAPRSISHandlerThread::CAPRSISHandlerThread(const std::string& callsign, const std::string& password, const std::string& address, const std::string& hostname, unsigned int port) :
-CThread("APRS"),
-m_username(callsign),
-m_password(password),
-m_ssid(callsign),
-m_socket(hostname, port, address),
-m_queue(20U),
-m_exit(false),
-m_connected(false),
-m_reconnectTimer(1000U),
-m_keepAliveTimer(1000U, APRS_KEEP_ALIVE_TIMEOUT),
-m_tries(0U),
-m_APRSReadCallbacks(),
-m_filter(),
-m_clientName(FULL_PRODUCT_NAME)
+CAPRSISHandlerThread(callsign, password, address, hostname, port, "")
 {
-	assert(!callsign.empty());
-	assert(!password.empty());
-	assert(!hostname.empty());
-	assert(port > 0U);
-
-	m_username[LONG_CALLSIGN_LENGTH - 1U] = ' ';
-	boost::trim(m_username);
-	boost::to_upper(m_username);
-
-	m_ssid = m_ssid.substr(LONG_CALLSIGN_LENGTH - 1U, 1);
 }
 
 CAPRSISHandlerThread::CAPRSISHandlerThread(const std::string& callsign, const std::string& password, const std::string& address, const std::string& hostname, unsigned int port, const std::string& filter) :
+CAPRSISHandlerThread(callsign, password, address.empty() ? "0.0.0.0" : address, "", false, hostname, port, filter)
+{
+}
+
+CAPRSISHandlerThread::CAPRSISHandlerThread(const std::string& callsign, const std::string& password,
+                                         const std::string& address4, const std::string& address6, bool preferIPv6,
+                                         const std::string& hostname, unsigned int port, const std::string& filter) :
 CThread("APRS"),
 m_username(callsign),
 m_password(password),
 m_ssid(callsign),
-m_socket(hostname, port, address),
+m_socket(hostname, port, address4, address6, preferIPv6),
 m_queue(20U),
 m_exit(false),
 m_connected(false),
@@ -85,25 +70,14 @@ m_clientName(FULL_PRODUCT_NAME)
 	assert(!hostname.empty());
 	assert(port > 0U);
 
-	m_username[LONG_CALLSIGN_LENGTH - 1U] = ' ';
+	m_username.resize(LONG_CALLSIGN_LENGTH - 1U, ' ');
 	boost::trim(m_username);
 	boost::to_upper(m_username);
 
-	m_ssid = m_ssid.substr(LONG_CALLSIGN_LENGTH - 1U, 1);
+	m_ssid = callsign.size() >= LONG_CALLSIGN_LENGTH ? callsign.substr(LONG_CALLSIGN_LENGTH - 1U, 1) : "G";
 }
 
-CAPRSISHandlerThread::~CAPRSISHandlerThread()
-{
-	std::vector<IReadAPRSFrameCallback *> callBacksCopy;
-	callBacksCopy.assign(m_APRSReadCallbacks.begin(), m_APRSReadCallbacks.end());
-
-	m_APRSReadCallbacks.clear();
-
-	callBacksCopy.clear();
-
-	m_username.clear();
-	m_password.clear();
-}
+CAPRSISHandlerThread::~CAPRSISHandlerThread() = default;
 
 bool CAPRSISHandlerThread::start()
 {
@@ -128,6 +102,10 @@ void* CAPRSISHandlerThread::Entry()
 #endif
 		m_keepAliveTimer.start();
 		while (!m_exit) {
+			// Only the APRS thread manipulates the timers.
+			const auto elapsed = m_elapsed.exchange(0U);
+			m_reconnectTimer.clock(elapsed);
+			m_keepAliveTimer.clock(elapsed);
 			if (!m_connected) {
 				Sleep(100U);
 				if (m_reconnectTimer.isRunning() && m_reconnectTimer.hasExpired()) {
@@ -151,15 +129,15 @@ void* CAPRSISHandlerThread::Entry()
 				if(!m_queue.empty()){
 					auto frameStr = m_queue.getData();
 
-					CLog::logInfo("APRS Frame sent to IS ==> %s", frameStr.c_str());
-
 					bool ret = m_socket.writeLine(frameStr);
 					if (!ret) {
 						m_connected = false;
 						m_socket.close();
 						CLog::logInfo("Error when writing to the APRS server");
 						startReconnectionTimer();
+						continue;
 					}
+					CLog::logInfo("APRS Frame sent to IS ==> %s", frameStr.c_str());
 				}
 				{
 					std::string line;
@@ -179,7 +157,12 @@ void* CAPRSISHandlerThread::Entry()
 						CLog::logDebug("APRS Frame received from IS <== %s", line.c_str());
 						CAPRSFrame readFrame;
 						if(CAPRSParser::parseFrame(line, readFrame)) {
-							for(auto cb : m_APRSReadCallbacks) {
+							std::vector<IReadAPRSFrameCallback*> callbacks;
+							{
+								std::lock_guard<std::mutex> lock(m_callbackMutex);
+								callbacks = m_APRSReadCallbacks;
+							}
+							for(auto cb : callbacks) {
 								CAPRSFrame f(readFrame);
 								cb->readAPRSFrame(f);
 							}
@@ -189,8 +172,8 @@ void* CAPRSISHandlerThread::Entry()
 			}
 		}
 
-		if (m_connected)
-			m_socket.close();
+		m_connected = false;
+		m_socket.close();
 
 		while (!m_queue.empty()) {
 			auto s = m_queue.getData();
@@ -217,6 +200,7 @@ void* CAPRSISHandlerThread::Entry()
 void CAPRSISHandlerThread::addReadAPRSCallback(IReadAPRSFrameCallback * cb)
 {
 	assert(cb != nullptr);
+	std::lock_guard<std::mutex> lock(m_callbackMutex);
 	m_APRSReadCallbacks.push_back(cb);
 }
 
@@ -249,8 +233,7 @@ void CAPRSISHandlerThread::stop()
 
 void CAPRSISHandlerThread::clock(unsigned int ms)
 {
-	m_reconnectTimer.clock(ms);
-	m_keepAliveTimer.clock(ms);
+	m_elapsed.fetch_add(ms);
 }
 
 bool CAPRSISHandlerThread::connect()
@@ -260,10 +243,15 @@ bool CAPRSISHandlerThread::connect()
 	if (!ret)
 		return false;
 
-	//wait for lgin banner
+	// Wait for the server banner.
 	int length;
 	std::string serverResponse("");
 	length = m_socket.readLine(serverResponse, APRS_TIMEOUT);
+	if (length < 0) {
+		CLog::logInfo("Connection lost while waiting for the APRS server banner");
+		m_socket.close();
+		return false;
+	}
 	if (length == 0) {
 		CLog::logInfo("No reply from the APRS server after %u seconds", APRS_TIMEOUT);
 		m_socket.close();
@@ -277,8 +265,7 @@ bool CAPRSISHandlerThread::connect()
 	connectString 	<< "User " << m_username << "-" << m_ssid
 					<< " pass " << m_password
 					<< " vers " << (!m_clientName.empty() ? m_clientName : FULL_PRODUCT_NAME)
-					<< filter;
-	//CLog::logInfo("Connect String : ") + connectString);
+					<< filter << "\r\n";
 	ret = m_socket.writeLine(connectString.str());
 	if (!ret) {
 		m_socket.close();

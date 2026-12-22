@@ -28,6 +28,10 @@ protected:
 	char path[64] = "/tmp/dstargateway-test-XXXXXX";
 	TGateway gateway{};
 	TNetwork network{};
+	TAPRS aprs{};
+#ifdef USE_GPSD
+	TGPSD gpsd{};
+#endif
 	std::vector<TRepeater> repeaters;
 
 	void SetUp() override
@@ -55,12 +59,31 @@ protected:
 			return false;
 		config.getGateway(gateway);
 		config.getNetwork(network);
+		config.getAPRS(aprs);
+#ifdef USE_GPSD
+		config.getGPSD(gpsd);
+#endif
 		repeaters.resize(config.getRepeaterCount());
 		for (unsigned int i = 0; i < repeaters.size(); ++i)
 			config.getRepeater(i, repeaters[i]);
 		return true;
 	}
 };
+
+TEST_F(GatewayNetwork, APRSUsesGatewayNetworkSettings)
+{
+	ASSERT_TRUE(load("ipMode=dual\npreferIPv6=true\n[APRS]\nenabled=true\npassword=12345\n"
+	                 "hostname=2001:db8:1234:5678::145\nport=14580\n"
+	                 "[GPSD]\naddress=2001:db8:1234:5678::2947\n"))
+		<< "The gateway should accept unbracketed IPv6 addresses for APRS-IS and GPSD.";
+	EXPECT_TRUE(aprs.enabled) << "An enabled APRS backend with a passcode should be active.";
+	EXPECT_EQ(aprs.hostname, "2001:db8:1234:5678::145") << "The entire APRS-IS IPv6 address should reach the backend.";
+	EXPECT_EQ(aprs.port, 14580U) << "The port should be read separately from the IPv6 address.";
+	EXPECT_TRUE(network.preferIPv6) << "The gateway preference should remain enabled for TCP.";
+#ifdef USE_GPSD
+	EXPECT_EQ(gpsd.m_address, "2001:db8:1234:5678::2947") << "GPSD addresses longer than 15 characters should be preserved.";
+#endif
+}
 
 TEST_F(GatewayNetwork, RepeaterIPv4Defaults)
 {

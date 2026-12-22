@@ -453,7 +453,7 @@ bool CDStarGatewayConfig::loadGateway(const CConfig & cfg)
 #ifdef USE_GPSD
 bool CDStarGatewayConfig::loadGPSD(const CConfig & cfg)
 {
-	bool ret = cfg.getValue("gpsd", "address", m_gpsd.m_address, 0U, 15U, "127.0.0.1");
+	bool ret = cfg.getValue("gpsd", "address", m_gpsd.m_address, 0U, 255U, "127.0.0.1");
 	ret = cfg.getValue("gpsd", "port", m_gpsd.m_port, 0U, 5U, "2947") && ret;
 
 	return ret;
