@@ -311,6 +311,7 @@ private:
 	void sendStats();
 
 	void linkInt(const std::string& callsign);
+	void linkDPlus(const CIPEndpoint& peer, bool announce);
 	void linkDExtra(const CIPEndpoint& peer, bool announce);
 
 	void suspendLinks();

@@ -27,7 +27,7 @@
 #include "AMBEData.h"
 #include "PollData.h"
 
-#include <netinet/in.h>
+#include "IPEndpoint.h"
 #include <string>
 
 enum DPLUS_TYPE {
@@ -46,6 +46,7 @@ public:
 	bool open();
 
 	unsigned int getPort() const;
+	bool supports(const CIPAddress& address) const;
 
 	bool writeHeader(const CHeaderData& header);
 	bool writeAMBE(const CAMBEData& data);
@@ -66,9 +67,7 @@ private:
 	DPLUS_TYPE       m_type;
 	unsigned char*   m_buffer;
 	unsigned int     m_length;
-	in_addr          m_yourAddress;
-	unsigned int     m_yourPort;
-	unsigned int     m_myPort;
+	CIPEndpoint      m_sender;
 
 	bool readPackets();
 };

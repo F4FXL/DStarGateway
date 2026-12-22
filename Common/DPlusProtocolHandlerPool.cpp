@@ -92,7 +92,7 @@ void CDPlusProtocolHandlerPool::release(CDPlusProtocolHandler *handler)
 		}
 	}
 	// we should never get here!
-	CLog::logInfo("ERROR: could not find  DPlus ProtocolHander (port=%u) to release!\n", handler->getPort());
+	CLog::logError("Cannot release a DPlus handler that is not in the pool");
 }
 
 DPLUS_TYPE CDPlusProtocolHandlerPool::read()

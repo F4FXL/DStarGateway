@@ -1,6 +1,6 @@
 /*
  *   Copyright (C) 2012,2013,2015 by Jonathan Naylor G4KLX
- *   Copyright (c) 2021 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -20,7 +20,7 @@
 #ifndef	DPlusHandler_H
 #define	DPlusHandler_H
 
-#include <netinet/in.h>
+#include "IPEndpoint.h"
 #include <iostream>
 #include <fstream>
 
@@ -38,6 +38,8 @@
 #include "Timer.h"
 #include "Defs.h"
 
+
+class CRemoteRepeaterData;
 
 enum DPLUS_STATE {
 	DPLUS_LINKING,
@@ -58,7 +60,7 @@ public:
 
 	static void startAuthenticator(const std::string& address, CCacheManager* cache);
 
-	static void link(IReflectorCallback* handler, const std::string& repeater, const std::string& reflector, const in_addr& address, unsigned int& localPort);
+	static void link(IReflectorCallback* handler, const std::string& repeater, const std::string& reflector, const CIPEndpoint& peer, unsigned int& localPort);
 	static void relink(IReflectorCallback* handler, const std::string& reflector);
 	static void unlink(IReflectorCallback* handler, const std::string& reflector = "", bool exclude = true);
 	static void unlink();
@@ -87,10 +89,11 @@ public:
 	static std::string getDongles();
 
 protected:
-	CDPlusHandler(IReflectorCallback* handler, const std::string& repeater, const std::string& reflector, CDPlusProtocolHandler* protoHandler, const in_addr& address, unsigned int port);
-	CDPlusHandler(CDPlusProtocolHandler* protoHandler, const in_addr& address, unsigned int port);
+	CDPlusHandler(IReflectorCallback* handler, const std::string& repeater, const std::string& reflector, CDPlusProtocolHandler* protoHandler, const CIPEndpoint& peer);
+	CDPlusHandler(CDPlusProtocolHandler* protoHandler, const CIPEndpoint& peer);
 	~CDPlusHandler();
 
+	bool matches(const CIPEndpoint& peer, unsigned int localPort) const;
 	void processInt(CHeaderData& header);
 	void processInt(CAMBEData& data);
 	bool processInt(CConnectData& connect, CD_TYPE type);
@@ -122,9 +125,7 @@ private:
 	std::string               m_callsign;
 	std::string               m_reflector;
 	CDPlusProtocolHandler* m_handler;
-	in_addr                m_yourAddress;
-	unsigned int           m_yourPort;
-	unsigned int           m_myPort;
+	CIPEndpoint            m_peer;
 	DIRECTION              m_direction;
 	DPLUS_STATE            m_linkState;
 	IReflectorCallback*    m_destination;

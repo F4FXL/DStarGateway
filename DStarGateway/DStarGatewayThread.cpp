@@ -442,6 +442,7 @@ void* CDStarGatewayThread::Entry()
 	m_dextraPool->close();
 	delete m_dextraPool;
 
+	CDPlusHandler::finalise();
 	m_dplusPool->close();
 	delete m_dplusPool;
 
@@ -488,7 +489,6 @@ void* CDStarGatewayThread::Entry()
 
 	CHeaderData::finalise();
 	CG2Handler::finalise();
-	CDPlusHandler::finalise();
 	CDCSHandler::finalise();
 	CRepeaterHandler::finalise();
 #ifdef USE_STARNET

@@ -1295,10 +1295,7 @@ void CRepeaterHandler::resolveRepeaterInt(const std::string& repeater, const std
 				case DP_DPLUS:
 					if (m_dplusEnabled) {
 						m_linkGateway = gateway;
-						unsigned int localPort = 0U;
-						addr.s_addr = ::inet_addr(address.c_str());
-						CDPlusHandler::link(this, m_rptCallsign, m_linkRepeater, addr, localPort);
-						m_linkStatus = LS_LINKING_DPLUS;
+						linkDPlus(CIPEndpoint(CIPAddress(address), DPLUS_PORT), false);
 					} else {
 						CLog::logInfo("Require D-Plus for linking to %s, but D-Plus is disabled", repeater.c_str());
 						m_linkStatus = LS_NONE;
@@ -2207,6 +2204,28 @@ void CRepeaterHandler::linkDExtra(const CIPEndpoint& peer, bool announce)
 	}
 }
 
+void CRepeaterHandler::linkDPlus(const CIPEndpoint& peer, bool announce)
+{
+	unsigned int localPort = 0U;
+	CDPlusHandler::link(this, m_rptCallsign, m_linkRepeater, peer, localPort);
+	if (localPort == 0U) {
+		m_linkStatus = LS_NONE;
+		m_linkRepeater.clear();
+		m_linkGateway.clear();
+		writeNotLinked();
+		triggerInfo();
+		return;
+	}
+
+	m_linkStatus = LS_LINKING_DPLUS;
+	if (announce) {
+		if (m_irc != nullptr)
+			m_irc->notifyRepeaterDPlusNatTraversal(m_linkRepeater, localPort);
+		writeLinkingTo(m_linkRepeater);
+		triggerInfo();
+	}
+}
+
 void CRepeaterHandler::linkInt(const std::string& callsign)
 {
 	// Find the repeater to link to
@@ -2227,13 +2246,7 @@ void CRepeaterHandler::linkInt(const std::string& callsign)
 		switch (data->getProtocol()) {
 			case DP_DPLUS:
 				if (m_dplusEnabled) {
-					unsigned int localPort = 0U;
-					m_linkStatus = LS_LINKING_DPLUS;
-					CDPlusHandler::link(this, m_rptCallsign, m_linkRepeater, data->getAddress(), localPort);
-					if(m_irc != nullptr && localPort > 0U)
-						m_irc->notifyRepeaterDPlusNatTraversal(m_linkRepeater, localPort);
-					writeLinkingTo(m_linkRepeater);
-					triggerInfo();
+					linkDPlus(CNetUtils::fromIPv4(data->getAddress(), DPLUS_PORT), true);
 				} else {
 					CLog::logInfo("Require D-Plus for linking to %s, but D-Plus is disabled", callsign.c_str());
 					m_linkStatus = LS_NONE;
@@ -2399,13 +2412,7 @@ void CRepeaterHandler::startupInt()
 			switch (protocol) {
 				case DP_DPLUS:
 					if (m_dplusEnabled) {
-						unsigned int localPort = 0U;
-						m_linkStatus = LS_LINKING_DPLUS;
-						CDPlusHandler::link(this, m_rptCallsign, m_linkRepeater, data->getAddress(), localPort);
-						if(m_irc != nullptr && localPort > 0U)
-							m_irc->notifyRepeaterDPlusNatTraversal(m_linkRepeater, localPort);
-						writeLinkingTo(m_linkRepeater);
-						triggerInfo();
+						linkDPlus(CNetUtils::fromIPv4(data->getAddress(), DPLUS_PORT), true);
 					} else {
 						CLog::logInfo("Require D-Plus for linking to %s, but D-Plus is disabled", m_linkRepeater.c_str());
 						m_linkStatus = LS_NONE;
