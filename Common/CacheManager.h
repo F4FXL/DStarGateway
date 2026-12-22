@@ -1,7 +1,7 @@
 /*
  *   Copyright (C) 2010,2011,2012 by Jonathan Naylor G4KLX
  *   Copyright (c) 2017 by Thomas A. Early N7TAE
- *   Copyright (c) 2021 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -22,6 +22,8 @@
 
 #include <string>
 #include <mutex>
+#include <set>
+#include "IPAddress.h"
 
 #include "RepeaterCache.h"
 #include "GatewayCache.h"
@@ -29,7 +31,7 @@
 
 class CUserData {
 public:
-	CUserData(const std::string& user, const std::string& repeater, const std::string& gateway, in_addr address) :
+	CUserData(const std::string& user, const std::string& repeater, const std::string& gateway, const CIPAddress& address) :
 	m_user(user),
 	m_repeater(repeater),
 	m_gateway(gateway),
@@ -52,7 +54,7 @@ public:
 		return m_gateway;
 	}
 
-	in_addr getAddress() const
+	const CIPAddress& getAddress() const
 	{
 		return m_address;
 	}
@@ -61,12 +63,12 @@ private:
 	std::string m_user;
 	std::string m_repeater;
 	std::string m_gateway;
-	in_addr  m_address;
+	CIPAddress m_address;
 };
 
 class CRepeaterData {
 public:
-	CRepeaterData(const std::string& repeater, const std::string& gateway, in_addr address, DSTAR_PROTOCOL protocol) :
+	CRepeaterData(const std::string& repeater, const std::string& gateway, const CIPAddress& address, DSTAR_PROTOCOL protocol) :
 	m_repeater(repeater),
 	m_gateway(gateway),
 	m_address(address),
@@ -84,7 +86,7 @@ public:
 		return m_gateway;
 	}
 
-	in_addr getAddress() const
+	const CIPAddress& getAddress() const
 	{
 		return m_address;
 	}
@@ -97,13 +99,13 @@ public:
 private:
 	std::string    m_repeater;
 	std::string    m_gateway;
-	in_addr        m_address;
+	CIPAddress m_address;
 	DSTAR_PROTOCOL m_protocol;
 };
 
 class CGatewayData {
 public:
-	CGatewayData(const std::string& gateway, in_addr address, DSTAR_PROTOCOL protocol) :
+	CGatewayData(const std::string& gateway, const CIPAddress& address, DSTAR_PROTOCOL protocol) :
 	m_gateway(gateway),
 	m_address(address),
 	m_protocol(protocol)
@@ -115,7 +117,7 @@ public:
 		return m_gateway;
 	}
 
-	in_addr getAddress() const
+	const CIPAddress& getAddress() const
 	{
 		return m_address;
 	}
@@ -127,7 +129,7 @@ public:
 
 private:
 	std::string    m_gateway;
-	in_addr        m_address;
+	CIPAddress m_address;
 	DSTAR_PROTOCOL m_protocol;
 };
 
@@ -136,15 +138,26 @@ public:
 	CCacheManager();
 	~CCacheManager();
 
-	CUserData*     findUser(const std::string& user);
+	void setNetwork(bool ipv4, bool ipv6, bool preferIPv6);
+	void disableIPv6(DSTAR_PROTOCOL protocol);
+	bool updateHost(const std::string& gateway, const std::vector<CIPAddress>& addresses, DSTAR_PROTOCOL protocol, bool addrLock);
+
+	CUserData*     findUser(const std::string& user, bool ipv4Only = false);
 	CGatewayData*  findGateway(const std::string& gateway);
-	CRepeaterData* findRepeater(const std::string& repeater);
+	CRepeaterData* findRepeater(const std::string& repeater, bool ipv4Only = false);
 
 	void updateUser(const std::string& user, const std::string& repeater, const std::string& gateway, const std::string& address, const std::string& timeStamp, DSTAR_PROTOCOL protocol, bool addrLock, bool protoLock);
 	void updateRepeater(const std::string& repeater, const std::string& gateway, const std::string& address, DSTAR_PROTOCOL protocol, bool addrLock, bool protoLock);
 	void updateGateway(const std::string& gateway, const std::string& address, DSTAR_PROTOCOL protocol, bool addrLock, bool protoLock);
 
 private:
+	CIPAddress selectAddress(const std::vector<CIPAddress>& addresses, DSTAR_PROTOCOL protocol, bool ipv4Only = false) const;
+	bool updateAddress(const std::string& gateway, const std::vector<CIPAddress>& addresses, DSTAR_PROTOCOL protocol, bool addrLock, bool protoLock);
+
+	bool m_ipv4{true};
+	bool m_ipv6{false};
+	bool m_preferIPv6{false};
+	std::set<DSTAR_PROTOCOL> m_ipv6Disabled;
 	CUserCache     m_userCache;
 	CGatewayCache  m_gatewayCache;
 	CRepeaterCache m_repeaterCache;

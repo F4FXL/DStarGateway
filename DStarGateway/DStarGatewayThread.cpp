@@ -140,10 +140,6 @@ CDStarGatewayThread::~CDStarGatewayThread()
 
 void* CDStarGatewayThread::Entry()
 {
-	CHostsFilesManager::setCache(&m_cache);
-	CHostsFilesManager::setDownloadCallback(CHostsFileDownloader::download);
-	CHostsFilesManager::UpdateHosts(); 
-
 	// Truncate the old Links.log file
 	std::string fullName = m_logDir + "/" + LINKS_BASE_NAME + ".log";
 	if (!m_name.empty()) {
@@ -193,6 +189,21 @@ void* CDStarGatewayThread::Entry()
 	} else {
 		CLog::logError("Failed to allocate incoming DCS handler\n");
 	}
+
+	// A dual-stack socket can fall back to IPv4 if its IPv6 bind fails.
+	if (!m_gatewayAddress6.empty()) {
+		const CIPAddress ipv6(m_gatewayAddress6);
+		if (dextraHandler && !dextraHandler->supports(ipv6))
+			m_cache.disableIPv6(DP_DEXTRA);
+		if (dplusHandler && !dplusHandler->supports(ipv6))
+			m_cache.disableIPv6(DP_DPLUS);
+		if (dcsHandler && !dcsHandler->supports(ipv6))
+			m_cache.disableIPv6(DP_DCS);
+	}
+
+	CHostsFilesManager::setCache(&m_cache);
+	CHostsFilesManager::setDownloadCallback(CHostsFileDownloader::download);
+	CHostsFilesManager::UpdateHosts();
 
 	m_g2HandlerPool = new CG2ProtocolHandlerPool(G2_DV_PORT, m_gatewayAddress, m_gatewayAddress6);
 	// Retry a failed bind instead of waiting indefinitely on a null pool.
@@ -507,8 +518,9 @@ void CDStarGatewayThread::kill()
 	m_killed = true;
 }
 
-void CDStarGatewayThread::setGateway(GATEWAY_TYPE gatewayType, const std::string& gatewayCallsign, const std::string& gatewayAddress, const std::string& gatewayAddress6)
+void CDStarGatewayThread::setGateway(GATEWAY_TYPE gatewayType, const std::string& gatewayCallsign, const std::string& gatewayAddress, const std::string& gatewayAddress6, bool preferIPv6)
 {
+	m_cache.setNetwork(!gatewayAddress.empty(), !gatewayAddress6.empty(), preferIPv6);
 	if (!m_stopped)
 		return;
 

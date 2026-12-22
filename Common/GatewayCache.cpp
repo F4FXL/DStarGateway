@@ -1,7 +1,7 @@
 /*
  *   Copyright (C) 2010,2011,2012 by Jonathan Naylor G4KLX
  *   Copyright (c) 2017 by Thomas A. Early N7TAE
- *   Copyright (c) 2021 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -32,22 +32,19 @@ CGatewayCache::~CGatewayCache()
 
 CGatewayRecord* CGatewayCache::find(const std::string& gateway)
 {
-	return m_cache[gateway];
+	const auto it = m_cache.find(gateway);
+	return it == m_cache.end() ? nullptr : it->second;
 }
 
-void CGatewayCache::update(const std::string& gateway, const std::string& address, DSTAR_PROTOCOL protocol, bool addrLock, bool protoLock)
+void CGatewayCache::update(const std::string& gateway, const std::vector<CIPAddress>& addresses, DSTAR_PROTOCOL protocol, bool addrLock, bool protoLock)
 {
-	CGatewayRecord* rec = m_cache[gateway];
-
-	in_addr addr_in;
-	addr_in.s_addr = ::inet_addr(address.c_str());
-
-	if (rec == NULL)
-		// A brand new record is needed
-		m_cache[gateway] = new CGatewayRecord(gateway, addr_in, protocol, addrLock, protoLock);
+	if (addresses.empty())
+		return;
+	auto* rec = find(gateway);
+	if (rec == nullptr)
+		m_cache[gateway] = new CGatewayRecord(gateway, addresses, protocol, addrLock, protoLock);
 	else
-		// Update an existing record
-		rec->setData(addr_in, protocol, addrLock, protoLock);
+		rec->setData(addresses, protocol, addrLock, protoLock);
 }
 
 unsigned int CGatewayCache::getCount() const

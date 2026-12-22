@@ -100,7 +100,7 @@ int main(int argc, char *argv[])
 		return 1;
 	}
 	if (network.ipMode == IPM_DUAL)
-		CLog::logWarning("Gateway.ipMode=dual: IPv6 UDP binding enabled for reflector and G2 sockets. IPv6 packets are ignored until protocol migration");
+		CLog::logInfo("Gateway.ipMode=dual: IPv6 enabled for DExtra, DPlus and DCS/XLX. G2 routing remains IPv4 only");
 
 	TDaemon daemon;
 	config->getDaemon(daemon);
@@ -197,7 +197,7 @@ bool CDStarGatewayApp::createThread()
 	m_config->getGateway(gatewayConfig);
 	TNetwork network;
 	m_config->getNetwork(network);
-	m_thread->setGateway(gatewayConfig.type, gatewayConfig.callsign, network.address4, network.address6);
+	m_thread->setGateway(gatewayConfig.type, gatewayConfig.callsign, network.address4, network.address6, network.preferIPv6);
 	m_thread->setLanguage(gatewayConfig.language);
 	m_thread->setLocation(gatewayConfig.latitude, gatewayConfig.longitude);
 

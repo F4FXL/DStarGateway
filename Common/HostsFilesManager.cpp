@@ -1,5 +1,5 @@
 /*
- *	 Copyright (c) 2024 by Geoffrey F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -16,12 +16,11 @@
  *   Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
  */
 
-#include <cassert>
+#include <unordered_map>
 
 #include "HostsFilesManager.h"
 #include "HostFile.h"
-#include "StringUtils.h"
-#include "UDPReaderWriter.h"
+#include "IPAddress.h"
 #include "Log.h"
 
 std::string CHostsFilesManager::m_hostFilesDirectory("");
@@ -79,7 +78,6 @@ void CHostsFilesManager::setXLX(bool enabled, const std::string & url)
 
 void CHostsFilesManager::setCache(CCacheManager * cache)
 {
-    assert(cache != nullptr);
     m_cache = cache;
 }
 
@@ -161,33 +159,41 @@ void CHostsFilesManager::loadReflectors(const std::string & directory)
 void CHostsFilesManager::loadReflectors(const std::string & hostFileName, DSTAR_PROTOCOL proto)
 {
     if(m_cache == nullptr) {
-        CLog::logDebug("HostsFilesManager cache not initilized");
+        CLog::logDebug("HostsFilesManager cache not initialized");
         return;
     }
 
+	// Group only within one file so a custom entry replaces the downloaded list.
 	unsigned int count = 0U;
-
+	std::unordered_map<std::string, std::vector<CIPAddress>> hosts;
 	CHostFile hostFile(hostFileName, false);
 	for (unsigned int i = 0U; i < hostFile.getCount(); i++) {
 		std::string reflector = hostFile.getName(i);
-		in_addr address    = CUDPReaderWriter::lookup(hostFile.getAddress(i));
-		bool lock          = hostFile.getLock(i);
+		reflector.resize(LONG_CALLSIGN_LENGTH - 1U, ' ');
+		reflector += 'G';
 
-		if (address.s_addr != INADDR_NONE) {
-			unsigned char* ucp = (unsigned char*)&address;
+		const auto addresses = CIPAddress::resolve(hostFile.getAddress(i));
+		if (addresses.empty())
+			continue;
 
-			std::string addrText;
-			addrText = CStringUtils::string_format("%u.%u.%u.%u", ucp[0U] & 0xFFU, ucp[1U] & 0xFFU, ucp[2U] & 0xFFU, ucp[3U] & 0xFFU);
-
-			if (lock)
-				CLog::logInfo("Locking %s to %s", reflector.c_str(), addrText.c_str());
-
-			reflector.resize(LONG_CALLSIGN_LENGTH - 1U, ' ');
-			reflector += "G";
-			m_cache->updateGateway(reflector, addrText, proto, lock, true);
-
-			count++;
+		// A lock applies to this row alone. An unusable row must not block a valid one.
+		if (hostFile.getLock(i)) {
+			if (m_cache->updateHost(reflector, addresses, proto, true)) {
+				CLog::logInfo("Locking %s to %s", reflector.c_str(), hostFile.getAddress(i).c_str());
+				hosts.erase(reflector);
+				count++;
+			}
+			continue;
 		}
+
+		// The last entry wins within each family, preserving DNS order.
+		auto& candidates = hosts[reflector];
+		candidates.insert(candidates.begin(), addresses.begin(), addresses.end());
+	}
+
+	for (const auto& entry : hosts) {
+		if (m_cache->updateHost(entry.first, entry.second, proto, false))
+			count++;
 	}
 
 	std::string protoString;
