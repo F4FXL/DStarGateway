@@ -319,7 +319,7 @@ void* CDStarGatewayThread::Entry()
 #endif
 
 	if (m_remoteEnabled && !m_remotePassword.empty() && m_remotePort > 0U) {
-		m_remote = new CRemoteHandler(m_remotePassword, m_remotePort, m_gatewayAddress);
+		m_remote = new CRemoteHandler(m_remotePassword, m_remotePort, m_gatewayAddress, m_gatewayAddress6);
 		bool res = m_remote->open();
 		if (!res) {
 			delete m_remote;

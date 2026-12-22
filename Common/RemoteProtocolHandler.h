@@ -1,6 +1,6 @@
 /*
  *   Copyright (C) 2011,2013 by Jonathan Naylor G4KLX
- *   copyright (c) 2021 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -48,7 +48,7 @@ enum RPH_TYPE {
 
 class CRemoteProtocolHandler {
 public:
-	CRemoteProtocolHandler(unsigned int port, const std::string& address = "");
+	CRemoteProtocolHandler(unsigned int port, const std::string& address4 = "0.0.0.0", const std::string& address6 = "");
 	~CRemoteProtocolHandler();
 
 	bool open();
@@ -72,14 +72,15 @@ public:
 	bool     sendStarNetGroup(const CRemoteStarNetGroup& data);
 #endif
 
+	unsigned int getPort() const { return m_socket.getPort(); }
 	void setLoggedIn(bool set);
 
 	void close();
 
 private:
 	CUDPReaderWriter  m_socket;
-	in_addr           m_address;
-	unsigned int      m_port;
+	CIPEndpoint       m_peer;
+	CIPEndpoint       m_sender;
 	bool              m_loggedIn;
 	RPH_TYPE          m_type;
 	unsigned char*    m_inBuffer;

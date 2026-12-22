@@ -1,4 +1,5 @@
 /*
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *   Copyright (C) 2011,2013 by Jonathan Naylor G4KLX
  *
  *   This program is free software; you can redistribute it and/or modify
@@ -19,6 +20,8 @@
 #ifndef	RemoteControlRemoteControlHandler_H
 #define	RemoteControlRemoteControlHandler_H
 
+#include <memory>
+#include <vector>
 #include "RemoteControlRepeaterData.h"
 #include "RemoteControlStarNetGroup.h"
 #include "RemoteControlCallsignData.h"
@@ -36,10 +39,11 @@ enum RC_TYPE {
 
 class CRemoteControlRemoteControlHandler {
 public:
-	CRemoteControlRemoteControlHandler(const std::string& address, unsigned int port);
+	CRemoteControlRemoteControlHandler(const std::string& address, unsigned int port, bool preferIPv6 = false);
 	~CRemoteControlRemoteControlHandler();
 
 	bool open();
+	bool openNext();
 
 	RC_TYPE readType();
 
@@ -69,9 +73,12 @@ public:
 	void close();
 
 private:
-	CUDPReaderWriter  m_socket;
-	in_addr           m_address;
-	unsigned int      m_port;
+	std::unique_ptr<CUDPReaderWriter> m_socket;
+	std::string m_host;
+	unsigned int m_port;
+	bool m_preferIPv6;
+	std::vector<CIPAddress> m_candidates;
+	CIPEndpoint m_gateway;
 	bool              m_loggedIn;
 	unsigned int      m_retryCount;
 	RC_TYPE           m_type;

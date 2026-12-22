@@ -1,6 +1,6 @@
 /*
  *   Copyright (C) 2010,2011 by Jonathan Naylor G4KLX
- *   Copyright (c) 2022 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -66,45 +66,36 @@ int main(int argc, const char* argv[])
 
 	std::string password(gatewayConfig.m_password);
 
-    CRemoteControlRemoteControlHandler handler(gatewayConfig.m_address, gatewayConfig.m_port);
+    CRemoteControlRemoteControlHandler handler(gatewayConfig.m_address, gatewayConfig.m_port, gatewayConfig.m_preferIPv6);
 
-    bool ret = handler.open();
-	if (!ret) {
-		::fprintf(stderr, "dgwremotecontrol: unable to open the UDP port\n");
-		return 1;
-	}
-
-	ret = handler.login();
-	if (!ret) {
-		handler.close();
-		::fprintf(stderr, "dgwremotecontrol: unable to login to the gateway/starnetserver\n");
-		return 1;
-	}
-
-	unsigned int count = 0U;
-	while (count < 10U) {
-		std::this_thread::sleep_for(std::chrono::milliseconds(100U));
-
-		RC_TYPE type = handler.readType();
-		if (type == RCT_RANDOM)
+	// Try another DNS result only before the challenge. Never replay a command.
+	bool receivedChallenge = false;
+	for (bool opened = handler.open(); opened; opened = handler.openNext()) {
+		if (!handler.login())
+			continue;
+		for (unsigned int attempt = 0U; attempt < 10U; ++attempt) {
+			std::this_thread::sleep_for(std::chrono::milliseconds(100U));
+			const RC_TYPE type = handler.readType();
+			if (type == RCT_RANDOM) {
+				receivedChallenge = true;
+				break;
+			}
+			if (type == RCT_NONE)
+				handler.retry();
+		}
+		if (receivedChallenge)
 			break;
-
-		if (type == RCT_NONE)
-			handler.retry();
-
-		count++;
 	}
-
-	if (count >= 10U) {
-		handler.close();
-		::fprintf(stderr, "dgwremotecontrol: unable to get a response from the gateway/starnetserver\n");
+	if (!receivedChallenge) {
+		::fprintf(stderr, "dgwremotecontrol: no login challenge from %s on UDP port %u\n",
+		          gatewayConfig.m_address.c_str(), gatewayConfig.m_port);
 		return 1;
 	}
 
 	unsigned int rnd = handler.readRandom();
 	sendHash(&handler, password, rnd);
 
-	count = 0U;
+	unsigned int count = 0U;
 	while (count < 10U) {
 		std::this_thread::sleep_for(std::chrono::milliseconds(100U));
 

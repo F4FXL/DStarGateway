@@ -1,6 +1,6 @@
 /*
  *   Copyright (C) 2010,2012 by Jonathan Naylor G4KLX
- *   copyright (c) 2021 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -31,9 +31,9 @@
 #include "DCSHandler.h"
 #include "Log.h"
 
-CRemoteHandler::CRemoteHandler(const std::string& password, unsigned int port, const std::string& address) :
+CRemoteHandler::CRemoteHandler(const std::string& password, unsigned int port, const std::string& address4, const std::string& address6) :
 m_password(password),
-m_handler(port, address),
+m_handler(port, address4, address6),
 m_random(0U)
 {
 	assert(port > 0U);
