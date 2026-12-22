@@ -748,14 +748,12 @@ void CDStarGatewayThread::processIrcDDB()
 					if (!res)
 						break;
 
-					if(m_logIRCDDB) {
-						if (!address.empty()) {
-						CLog::logInfo("USER: %s %s %s %s", user.c_str(), repeater.c_str(), gateway.c_str(), address.c_str());
+					if (!address.empty()) {
+						if(m_logIRCDDB) CLog::logInfo("USER: %s %s %s %s", user.c_str(), repeater.c_str(), gateway.c_str(), address.c_str());
 						m_cache.updateUser(user, repeater, gateway, address, timestamp, DP_DEXTRA, false, false);
-						} else {
-							CLog::logInfo("USER: %s NOT FOUND", user.c_str());
-						}
-					}
+					} else {
+						if(m_logIRCDDB) CLog::logInfo("USER: %s NOT FOUND", user.c_str());
+					}				
 				}
 				break;
 
@@ -766,13 +764,12 @@ void CDStarGatewayThread::processIrcDDB()
 						break;
 
 					CRepeaterHandler::resolveRepeater(repeater, gateway, address, DP_DEXTRA);
-					if(m_logIRCDDB) {
-						if (!address.empty()) {
-							CLog::logInfo("REPEATER: %s %s %s", repeater.c_str(), gateway.c_str(), address.c_str());
-							m_cache.updateRepeater(repeater, gateway, address, DP_DEXTRA, false, false);
-						} else {
-							CLog::logInfo("REPEATER: %s NOT FOUND", repeater.c_str());
-						}
+					if (!address.empty()){
+						if (m_logIRCDDB) CLog::logInfo("REPEATER: %s %s %s", repeater.c_str(), gateway.c_str(), address.c_str());
+						m_cache.updateRepeater(repeater, gateway, address, DP_DEXTRA, false, false);
+					}
+					else{
+						if (m_logIRCDDB) CLog::logInfo("REPEATER: %s NOT FOUND", repeater.c_str());
 					}
 				}
 				break;
@@ -786,13 +783,11 @@ void CDStarGatewayThread::processIrcDDB()
 					CDExtraHandler::gatewayUpdate(gateway, address);
 					CDPlusHandler::gatewayUpdate(gateway, address);
 
-					if(m_logIRCDDB) {
-						if (!address.empty()) {
-							CLog::logInfo("GATEWAY: %s %s", gateway.c_str(), address.c_str());
-							m_cache.updateGateway(gateway, address, DP_DEXTRA, false, false);
-						} else {
-							CLog::logInfo("GATEWAY: %s NOT FOUND", gateway.c_str());
-						}
+					if (!address.empty()) {
+						if(m_logIRCDDB) CLog::logInfo("GATEWAY: %s %s", gateway.c_str(), address.c_str());
+						m_cache.updateGateway(gateway, address, DP_DEXTRA, false, false);
+					} else {
+							if(m_logIRCDDB) CLog::logInfo("GATEWAY: %s NOT FOUND", gateway.c_str());
 					}
 				}
 				break;
