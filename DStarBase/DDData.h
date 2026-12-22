@@ -1,7 +1,7 @@
 /*
  *   Copyright (C) 2011,2013 by Jonathan Naylor G4KLX
  *   Copyright (c) 2017 by Thomas A. Early N7TAE
- *   Copyright (c) 2021 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -30,6 +30,9 @@ public:
 	CDDData();
 	CDDData(const CDDData& data);
 	~CDDData();
+
+	bool setIcomRepeaterData(const unsigned char* data, unsigned int length, const CIPEndpoint& sender);
+	bool setHBRepeaterData(const unsigned char* data, unsigned int length, const CIPEndpoint& sender);
 
 	bool setIcomRepeaterData(const unsigned char* data, unsigned int length, const in_addr& yourAddress, unsigned int yourPort);
 	bool setHBRepeaterData(const unsigned char* data, unsigned int length, const in_addr& yourAddress, unsigned int yourPort);
@@ -71,6 +74,10 @@ public:
 	unsigned char* getDestinationAddress() const;
 
 	void setRepeaters(const std::string& rpt1, const std::string& rpt2);
+	void setDestination(const CIPEndpoint& destination) { m_header.setDestination(destination); }
+	const CIPEndpoint& getDestination() const { return m_header.getDestination(); }
+
+	// Compatibility with IPv4-only controllers.
 	void setDestination(const in_addr& address, unsigned int port);
 
 	in_addr      getYourAddress() const;

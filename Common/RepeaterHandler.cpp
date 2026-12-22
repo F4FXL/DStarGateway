@@ -66,14 +66,13 @@ CAPRSHandler*              CRepeaterHandler::m_incomingAprsHandler  = NULL; //ha
 
 CCallsignList*            CRepeaterHandler::m_restrictList = NULL;
 
-CRepeaterHandler::CRepeaterHandler(const std::string& callsign, const std::string& band, const std::string& address, unsigned int port, HW_TYPE hwType, const std::string& reflector, bool atStartup, RECONNECT reconnect, bool dratsEnabled, double frequency, double offset, double range, double latitude, double longitude, double agl, const std::string& description1, const std::string& description2, const std::string& url, IRepeaterProtocolHandler* handler, unsigned char band1, unsigned char band2, unsigned char band3) :
+CRepeaterHandler::CRepeaterHandler(const std::string& callsign, const std::string& band, const CIPEndpoint& endpoint, HW_TYPE hwType, const std::string& reflector, bool atStartup, RECONNECT reconnect, bool dratsEnabled, double frequency, double offset, double range, double latitude, double longitude, double agl, const std::string& description1, const std::string& description2, const std::string& url, IRepeaterProtocolHandler* handler, unsigned char band1, unsigned char band2, unsigned char band3) :
 
 m_index(0x00U),
 m_rptCallsign(),
 m_gwyCallsign(),
 m_band(' '),
-m_address(),
-m_port(port),
+m_repeaterEndpoint(endpoint),
 m_hwType(hwType),
 m_repeaterHandler(handler),
 m_frequency(frequency),
@@ -149,7 +148,7 @@ m_heardRepeater(),
 m_heardTimer(1000U, 0U, 100U)		// 100ms
 {
 	assert(!callsign.empty());
-	assert(port > 0U);
+	assert(endpoint.getPort() > 0U);
 	assert(handler != NULL);
 
 	m_ddMode = band.length() > 1U;
@@ -166,8 +165,6 @@ m_heardTimer(1000U, 0U, 100U)		// 100ms
 	m_gwyCallsign += "        ";
 	m_gwyCallsign = m_gwyCallsign.substr(0, LONG_CALLSIGN_LENGTH - 1U);
 	m_gwyCallsign += "G";
-
-	m_address.s_addr = ::inet_addr(address.c_str());
 
 	m_pollTimer.start();
 
@@ -195,7 +192,7 @@ m_heardTimer(1000U, 0U, 100U)		// 100ms
 
 
 	if (dratsEnabled) {
-		m_drats = new CDRATSServer(m_localAddress4, m_localAddress6, port, callsign, this);
+		m_drats = new CDRATSServer(m_localAddress4, m_localAddress6, endpoint.getPort(), callsign, this);
 		bool ret = m_drats->open();
 		if (!ret) {
 			delete m_drats;
@@ -207,6 +204,7 @@ m_heardTimer(1000U, 0U, 100U)		// 100ms
 CRepeaterHandler::~CRepeaterHandler()
 {
 	delete m_drats;
+	delete m_aprsUnit;
 	delete m_echo;
 	delete m_infoAudio;
 #ifdef USE_ANNOUNCE
@@ -235,11 +233,16 @@ void CRepeaterHandler::setIndex(unsigned int index)
 void CRepeaterHandler::add(const std::string& callsign, const std::string& band, const std::string& address, unsigned int port, HW_TYPE hwType, const std::string& reflector, bool atStartup, RECONNECT reconnect, bool dratsEnabled, double frequency, double offset, double range, double latitude, double longitude, double agl, const std::string& description1, const std::string& description2, const std::string& url, IRepeaterProtocolHandler* handler, unsigned char band1, unsigned char band2, unsigned char band3)
 {
 	assert(!callsign.empty());
-	assert(port > 0U);
 	assert(handler != NULL);
 
+	const CIPAddress ip(address);
+	if (!ip.isValid() || port == 0U || port > UINT16_MAX) {
+		CLog::logError("Invalid address or port for repeater %s", callsign.c_str());
+		return;
+	}
 
-	CRepeaterHandler* repeater = new CRepeaterHandler(callsign, band, address, port, hwType, reflector, atStartup, reconnect, dratsEnabled, frequency, offset, range, latitude, longitude, agl, description1, description2, url, handler, band1, band2, band3);
+	const CIPEndpoint endpoint(ip, static_cast<uint16_t>(port));
+	CRepeaterHandler* repeater = new CRepeaterHandler(callsign, band, endpoint, hwType, reflector, atStartup, reconnect, dratsEnabled, frequency, offset, range, latitude, longitude, agl, description1, description2, url, handler, band1, band2, band3);
 
 	for (unsigned int i = 0U; i < m_maxRepeaters; i++) {
 		if (m_repeaters[i] == NULL) {
@@ -394,17 +397,20 @@ void CRepeaterHandler::finalise()
 	}
 
 	delete[] m_repeaters;
+	m_repeaters = nullptr;
+	m_maxRepeaters = 0U;
 }
 
 CRepeaterHandler* CRepeaterHandler::findDVRepeater(const CHeaderData& header)
 {
 	std::string rpt1 = header.getRptCall1();
-	in_addr address = header.getYourAddress();
+	// DV headers identify the module by address and RPT1, independently of the UDP source port.
+	const auto& address = header.getDestination().getAddress();
 
 	for (unsigned int i = 0U; i < m_maxRepeaters; i++) {
 		CRepeaterHandler* repeater = m_repeaters[i];
 		if (repeater != NULL) {
-			if (!repeater->m_ddMode && repeater->m_address.s_addr == address.s_addr && repeater->m_rptCallsign == rpt1)
+			if (!repeater->m_ddMode && repeater->m_repeaterEndpoint.getAddress() == address && repeater->m_rptCallsign == rpt1)
 				return repeater;
 		}
 	}
@@ -444,13 +450,12 @@ CRepeaterHandler* CRepeaterHandler::findDVRepeater(const std::string& callsign)
 
 CRepeaterHandler* CRepeaterHandler::findRepeater(const CPollData& data)
 {
-	in_addr   address = data.getYourAddress();
-	unsigned int port = data.getYourPort();
+	const auto& sender = data.getDestination();
 
 	for (unsigned int i = 0U; i < m_maxRepeaters; i++) {
 		CRepeaterHandler* repeater = m_repeaters[i];
 		if (repeater != NULL) {
-			if (repeater->m_address.s_addr == address.s_addr && repeater->m_port == port)
+			if (repeater->m_repeaterEndpoint == sender)
 				return repeater;
 		}
 	}
@@ -1105,7 +1110,7 @@ bool CRepeaterHandler::process(CDDData& data)
 	else
 		data.setRepeaters(m_gwyCallsign, m_rptCallsign);
 
-	data.setDestination(m_address, m_port);
+	data.setDestination(m_repeaterEndpoint);
 	data.setFlags(0xC0U, 0x00U, 0x00U);
 	data.setMyCall1(m_ddCallsign);
 	data.setMyCall2("    ");
@@ -1133,7 +1138,7 @@ bool CRepeaterHandler::process(CHeaderData& header, DIRECTION, AUDIO_SOURCE sour
 		header.setBand1(m_band1);
 		header.setBand2(m_band2);
 		header.setBand3(m_band3);
-		header.setDestination(m_address, m_port);
+		header.setDestination(m_repeaterEndpoint);
 		header.setRepeaters(m_gwyCallsign, m_rptCallsign);
 
 		m_repeaterHandler->writeHeader(header);
@@ -1181,7 +1186,7 @@ bool CRepeaterHandler::process(CAMBEData& data, DIRECTION, AUDIO_SOURCE source)
 	data.setBand1(m_band1);
 	data.setBand2(m_band2);
 	data.setBand3(m_band3);
-	data.setDestination(m_address, m_port);
+	data.setDestination(m_repeaterEndpoint);
 
 	m_repeaterHandler->writeAMBE(data);
 
@@ -2514,7 +2519,7 @@ void CRepeaterHandler::writeLinkingTo(const std::string &callsign)
 			break;
 	}
 
-	CTextData textData(m_linkStatus, callsign, text, m_address, m_port);
+	CTextData textData(m_linkStatus, callsign, text, m_repeaterEndpoint);
 	m_repeaterHandler->writeText(textData);
 
 	m_infoAudio->setStatus(m_linkStatus, m_linkRepeater, text);
@@ -2570,7 +2575,7 @@ void CRepeaterHandler::writeLinkedTo(const std::string &callsign)
 			break;
 	}
 
-	CTextData textData(m_linkStatus, callsign, text, m_address, m_port);
+	CTextData textData(m_linkStatus, callsign, text, m_repeaterEndpoint);
 	m_repeaterHandler->writeText(textData);
 
 	m_infoAudio->setStatus(m_linkStatus, m_linkRepeater, text);
@@ -2626,7 +2631,7 @@ void CRepeaterHandler::writeNotLinked()
 			break;
 	}
 
-	CTextData textData(LS_NONE, "", text, m_address, m_port);
+	CTextData textData(LS_NONE, "", text, m_repeaterEndpoint);
 	m_repeaterHandler->writeText(textData);
 
 	m_infoAudio->setStatus(m_linkStatus, m_linkRepeater, text);
@@ -2694,10 +2699,10 @@ void CRepeaterHandler::writeIsBusy(const std::string& callsign)
 			break;
 	}
 
-	CTextData textData1(m_linkStatus, m_linkRepeater, tempText, m_address, m_port, true);
+	CTextData textData1(m_linkStatus, m_linkRepeater, tempText, m_repeaterEndpoint, true);
 	m_repeaterHandler->writeText(textData1);
 
-	CTextData textData2(m_linkStatus, m_linkRepeater, text, m_address, m_port);
+	CTextData textData2(m_linkStatus, m_linkRepeater, text, m_repeaterEndpoint);
 	m_repeaterHandler->writeText(textData2);
 
 	m_infoAudio->setStatus(m_linkStatus, m_linkRepeater, text);
@@ -2761,13 +2766,13 @@ void CRepeaterHandler::ccsLinkMade(const std::string& callsign, DIRECTION direct
 		m_linkRepeater = callsign;
 		m_queryTimer.stop();
 
-		CTextData textData(m_linkStatus, callsign, text, m_address, m_port);
+		CTextData textData(m_linkStatus, callsign, text, m_repeaterEndpoint);
 		m_repeaterHandler->writeText(textData);
 
 		m_infoAudio->setStatus(m_linkStatus, m_linkRepeater, text);
 		triggerInfo();
 	} else {
-		CTextData textData(m_linkStatus, m_linkRepeater, text, m_address, m_port, true);
+		CTextData textData(m_linkStatus, m_linkRepeater, text, m_repeaterEndpoint, true);
 		m_repeaterHandler->writeText(textData);
 
 		m_infoAudio->setTempStatus(LS_LINKED_CCS, callsign, text);
@@ -2836,10 +2841,10 @@ void CRepeaterHandler::ccsLinkEnded(const std::string&, DIRECTION direction)
 
 		bool res = restoreLinks();
 		if (!res) {
-			CTextData textData1(m_linkStatus, m_linkRepeater, tempText, m_address, m_port, true);
+			CTextData textData1(m_linkStatus, m_linkRepeater, tempText, m_repeaterEndpoint, true);
 			m_repeaterHandler->writeText(textData1);
 
-			CTextData textData2(m_linkStatus, m_linkRepeater, text, m_address, m_port);
+			CTextData textData2(m_linkStatus, m_linkRepeater, text, m_repeaterEndpoint);
 			m_repeaterHandler->writeText(textData2);
 
 			m_infoAudio->setStatus(m_linkStatus, m_linkRepeater, text);
@@ -2847,7 +2852,7 @@ void CRepeaterHandler::ccsLinkEnded(const std::string&, DIRECTION direction)
 			triggerInfo();
 		}
 	} else {
-		CTextData textData(m_linkStatus, m_linkRepeater, tempText, m_address, m_port, true);
+		CTextData textData(m_linkStatus, m_linkRepeater, tempText, m_repeaterEndpoint, true);
 		m_repeaterHandler->writeText(textData);
 
 		m_infoAudio->setTempStatus(m_linkStatus, m_linkRepeater, tempText);
@@ -2916,10 +2921,10 @@ void CRepeaterHandler::ccsLinkFailed(const std::string& dtmf, DIRECTION directio
 
 		bool res = restoreLinks();
 		if (!res) {
-			CTextData textData1(m_linkStatus, m_linkRepeater, tempText, m_address, m_port, true);
+			CTextData textData1(m_linkStatus, m_linkRepeater, tempText, m_repeaterEndpoint, true);
 			m_repeaterHandler->writeText(textData1);
 
-			CTextData textData2(m_linkStatus, m_linkRepeater, text, m_address, m_port);
+			CTextData textData2(m_linkStatus, m_linkRepeater, text, m_repeaterEndpoint);
 			m_repeaterHandler->writeText(textData2);
 
 			m_infoAudio->setStatus(m_linkStatus, m_linkRepeater, text);
@@ -2927,7 +2932,7 @@ void CRepeaterHandler::ccsLinkFailed(const std::string& dtmf, DIRECTION directio
 			triggerInfo();
 		}
 	} else {
-		CTextData textData(m_linkStatus, m_linkRepeater, tempText, m_address, m_port, true);
+		CTextData textData(m_linkStatus, m_linkRepeater, tempText, m_repeaterEndpoint, true);
 		m_repeaterHandler->writeText(textData);
 
 		m_infoAudio->setTempStatus(m_linkStatus, m_linkRepeater, tempText);
@@ -2939,7 +2944,7 @@ void CRepeaterHandler::writeStatus(CStatusData& statusData)
 {
 	for (unsigned int i = 0U; i < m_maxRepeaters; i++) {
 		if (m_repeaters[i] != NULL) {
-			statusData.setDestination(m_repeaters[i]->m_address, m_repeaters[i]->m_port);
+			statusData.setDestination(m_repeaters[i]->m_repeaterEndpoint);
 			m_repeaters[i]->m_repeaterHandler->writeStatus(statusData);
 		}
 	}

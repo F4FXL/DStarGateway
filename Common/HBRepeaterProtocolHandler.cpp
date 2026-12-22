@@ -81,6 +81,8 @@ bool CHBRepeaterProtocolHandler::writeDD(CDDData& data)
 {
 	unsigned char buffer[2000U];
 	unsigned int length = data.getHBRepeaterData(buffer, 2000U);
+	if (length == 0U)
+		return false;
 
 #if defined(DUMP_TX)
 	CUtils::dump("Sending DD Data", buffer, length);

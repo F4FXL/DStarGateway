@@ -55,7 +55,7 @@
 #include "ReadAPRSFrameCallback.h"
 #include "APRSUnit.h"
 
-#include <netinet/in.h>
+#include "IPEndpoint.h"
 
 
 class CRepeaterHandler : public IRepeaterCallback, public IReflectorCallback, public ICCSCallback, public IReadAPRSFrameCallback {
@@ -137,7 +137,7 @@ public:
 	virtual void readAPRSFrame(CAPRSFrame& frame);
 
 protected:
-	CRepeaterHandler(const std::string& callsign, const std::string& band, const std::string& address, unsigned int port, HW_TYPE hwType, const std::string& reflector, bool atStartup, RECONNECT reconnect, bool dratsEnabled, double frequency, double offset, double range, double latitude, double longitude, double agl, const std::string& description1, const std::string& description2, const std::string& url, IRepeaterProtocolHandler* handler, unsigned char band1, unsigned char band2, unsigned char band3);
+	CRepeaterHandler(const std::string& callsign, const std::string& band, const CIPEndpoint& endpoint, HW_TYPE hwType, const std::string& reflector, bool atStartup, RECONNECT reconnect, bool dratsEnabled, double frequency, double offset, double range, double latitude, double longitude, double agl, const std::string& description1, const std::string& description2, const std::string& url, IRepeaterProtocolHandler* handler, unsigned char band1, unsigned char band2, unsigned char band3);
 
 	virtual ~CRepeaterHandler();
 
@@ -182,8 +182,7 @@ private:
 	std::string                  m_rptCallsign;
 	std::string                  m_gwyCallsign;
 	unsigned char             m_band;
-	in_addr                   m_address;
-	unsigned int              m_port;
+	CIPEndpoint               m_repeaterEndpoint;
 	HW_TYPE                   m_hwType;
 	IRepeaterProtocolHandler* m_repeaterHandler;
 	double                    m_frequency;
