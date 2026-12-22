@@ -94,6 +94,7 @@ private:
 	std::string                  m_gatewayCallsign;
 	std::string                  m_gatewayAddress;
 	std::string                  m_gatewayAddress6;
+	bool                         m_preferIPv6{false};
 	CIcomRepeaterProtocolHandler*  m_icomRepeaterHandler;
 	CHBRepeaterProtocolHandler*    m_hbRepeaterHandler;
 	CDummyRepeaterProtocolHandler* m_dummyRepeaterHandler;

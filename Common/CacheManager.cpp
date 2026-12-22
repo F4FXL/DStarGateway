@@ -19,6 +19,7 @@
  */
 
 #include "CacheManager.h"
+#include "NetUtils.h"
 #include "DStarDefines.h"
 
 CCacheManager::CCacheManager() :
@@ -47,31 +48,10 @@ void CCacheManager::disableIPv6(DSTAR_PROTOCOL protocol)
 	m_ipv6Disabled.insert(protocol);
 }
 
-CIPAddress CCacheManager::resolveG2(const std::string& host)
-{
-	// An IRC prefix can carry either a literal or a hostname. Resolve outside the cache lock.
-	const auto candidates = CIPAddress::resolve(host);
-	std::lock_guard<std::mutex> lock(mux);
-	return selectAddress(candidates, DP_G2);
-}
-
-// Keep resolver order within each family.
 CIPAddress CCacheManager::selectAddress(const std::vector<CIPAddress>& addresses, DSTAR_PROTOCOL protocol) const
 {
 	const bool allow6 = m_ipv6 && !m_ipv6Disabled.count(protocol);
-	static const CIPAddress any4("0.0.0.0"), any6("::"), broadcast("255.255.255.255");
-	CIPAddress fallback;
-	for (const auto& address : addresses) {
-		if (!((m_ipv4 && address.isIPv4()) || (allow6 && address.isIPv6())))
-			continue;
-		if (address == any4 || address == any6 || address == broadcast)
-			continue;
-		if (address.isIPv6() == m_preferIPv6)
-			return address;
-		if (!fallback.isValid())
-			fallback = address;
-	}
-	return fallback;
+	return CNetUtils::selectAddress(addresses, m_ipv4, allow6, m_preferIPv6);
 }
 
 bool CCacheManager::updateAddress(const std::string& gateway, const std::vector<CIPAddress>& addresses, DSTAR_PROTOCOL protocol, bool addrLock, bool protoLock)

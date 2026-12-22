@@ -21,6 +21,7 @@
 
 #include "IPEndpoint.h"
 #include <string>
+#include <vector>
 #include <netdb.h>
 #include <sys/socket.h>
 
@@ -37,6 +38,10 @@ enum IPMATCHTYPE {
 class CNetUtils
 {
 public:
+    static bool isUsableDestination(const CIPAddress& address);
+    // Keep resolver order within each family. Return an invalid address if none is usable.
+    static CIPAddress selectAddress(const std::vector<CIPAddress>& addresses, bool ipv4, bool ipv6, bool preferIPv6);
+
     // Temporary bridge for legacy IPv4 handlers. Ports are in host byte order.
     static CIPEndpoint fromIPv4(const in_addr& address, unsigned int port);
     static in_addr toIPv4(const CIPAddress& address);

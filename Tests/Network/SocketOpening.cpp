@@ -240,13 +240,15 @@ TEST_F(SocketOpeningIPv6, G2SendsIPv6NatProbe)
 		GTEST_SKIP() << "The local G2 port is unavailable for the NAT probe test.";
 	CG2ProtocolHandlerPool pool(port, "", "::1");
 	ASSERT_TRUE(pool.open()) << "The IPv6 sender should open its G2 socket.";
-	EXPECT_FALSE(pool.traverseNat(CIPAddress("127.0.0.1"))) << "An IPv6-only socket should reject an IPv4 probe.";
-	ASSERT_TRUE(pool.traverseNat(CIPAddress("::1"))) << "The probe should be sent to the G2 port on ::1.";
+	EXPECT_FALSE(pool.traverseNat("127.0.0.1", true)) << "An IPv6-only socket should reject an IPv4 probe.";
+	ASSERT_TRUE(pool.traverseNat("::1", false)) << "The probe should be sent to the G2 port on ::1.";
 	unsigned char raw[2] = {0xff, 0xff};
 	CIPEndpoint sender;
 	ASSERT_EQ(receiver.read(raw, sizeof(raw), sender), 1) << "The probe should contain exactly one byte.";
 	EXPECT_EQ(raw[0], 0U) << "The G2 NAT probe byte should be zero.";
 	EXPECT_EQ(sender, CIPEndpoint(CIPAddress("::1"), port)) << "The probe should originate from the listening socket.";
+	ASSERT_TRUE(pool.traverseNat("localhost", true)) << "An IRC hostname should resolve through the IPv6 socket.";
+	EXPECT_EQ(receiver.read(raw, sizeof(raw), sender), 1) << "The hostname should deliver the same one-byte probe.";
 }
 
 TEST_F(SocketOpeningIPv6, G2SendsIPv6Headers)

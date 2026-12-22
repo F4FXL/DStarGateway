@@ -19,6 +19,7 @@
 #include <cassert>
 #include <cstring>
 #include "Log.h"
+#include "NetUtils.h"
 #include "G2ProtocolHandlerPool.h"
 
 const unsigned int G2_BUFFER_LENGTH = 255U;
@@ -36,8 +37,7 @@ CG2ProtocolHandlerPool::~CG2ProtocolHandlerPool()
 
 bool CG2ProtocolHandlerPool::supports(const CIPAddress& address) const
 {
-    static const CIPAddress any4("0.0.0.0"), any6("::"), broadcast("255.255.255.255");
-    if (address == any4 || address == any6 || address == broadcast)
+    if (!CNetUtils::isUsableDestination(address))
         return false;
     return (address.isIPv4() && m_socket.isIPv4Open()) || (address.isIPv6() && m_socket.isIPv6Open());
 }
@@ -107,9 +107,12 @@ bool CG2ProtocolHandlerPool::readPackets()
     return m_current->setBuffer(buffer, length);
 }
 
-bool CG2ProtocolHandlerPool::traverseNat(const CIPAddress& destination)
+bool CG2ProtocolHandlerPool::traverseNat(const std::string& host, bool preferIPv6)
 {
-    if (!supports(destination))
+    // An IRC prefix can contain a literal or a hostname. Only use open sockets.
+    const auto candidates = CIPAddress::resolve(host);
+    const auto destination = CNetUtils::selectAddress(candidates, m_socket.isIPv4Open(), m_socket.isIPv6Open(), preferIPv6);
+    if (!destination.isValid())
         return false;
 
     const unsigned char probe = 0U;

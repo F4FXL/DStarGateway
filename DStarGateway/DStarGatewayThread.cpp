@@ -531,6 +531,7 @@ void CDStarGatewayThread::setGateway(GATEWAY_TYPE gatewayType, const std::string
 	m_gatewayCallsign = gatewayCallsign;
 	m_gatewayAddress  = gatewayAddress;
 	m_gatewayAddress6 = gatewayAddress6;
+	m_preferIPv6      = preferIPv6;
 }
 
 
@@ -818,7 +819,7 @@ void CDStarGatewayThread::processIrcDDB()
 
 					if(m_g2HandlerPool != nullptr) {
 						CLog::logInfo("%s wants to G2 route to us, punching UDP Holes through NAT", address.c_str());
-						if (!m_g2HandlerPool->traverseNat(m_cache.resolveG2(address)))
+						if (!m_g2HandlerPool->traverseNat(address, m_preferIPv6))
 							CLog::logWarning("Failed to send G2 NAT probe to %s", address.c_str());
 					}
 					else {

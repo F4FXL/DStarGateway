@@ -140,7 +140,6 @@ public:
 
 	void setNetwork(bool ipv4, bool ipv6, bool preferIPv6);
 	void disableIPv6(DSTAR_PROTOCOL protocol);
-	CIPAddress resolveG2(const std::string& host);
 	bool updateHost(const std::string& gateway, const std::vector<CIPAddress>& addresses, DSTAR_PROTOCOL protocol, bool addrLock);
 
 	CUserData*     findUser(const std::string& user, DSTAR_PROTOCOL via = DP_UNKNOWN);

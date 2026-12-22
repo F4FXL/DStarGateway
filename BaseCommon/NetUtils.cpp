@@ -23,6 +23,28 @@
 #include "NetUtils.h"
 #include "AsioAddress.h"
 
+bool CNetUtils::isUsableDestination(const CIPAddress& address)
+{
+    static const CIPAddress any4("0.0.0.0"), any6("::"), broadcast("255.255.255.255");
+    return address.isValid() && address != any4 && address != any6 && address != broadcast;
+}
+
+CIPAddress CNetUtils::selectAddress(const std::vector<CIPAddress>& addresses, bool ipv4, bool ipv6, bool preferIPv6)
+{
+    CIPAddress fallback;
+    for (const auto& address : addresses) {
+        if (!isUsableDestination(address))
+            continue;
+        if (address.isIPv6() ? !ipv6 : !ipv4)
+            continue;
+        if (address.isIPv6() == preferIPv6)
+            return address;
+        if (!fallback.isValid())
+            fallback = address;
+    }
+    return fallback;
+}
+
 CIPEndpoint CNetUtils::fromIPv4(const in_addr& address, unsigned int port)
 {
     if (port > UINT16_MAX)

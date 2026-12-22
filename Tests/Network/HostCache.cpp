@@ -79,17 +79,6 @@ TEST(HostCache, SocketFallbackIsProtocolSpecific)
 		<< "DCS should reject an IPv6-only destination without an IPv6 socket.";
 }
 
-TEST(HostCache, G2NatTargetUsesTheAvailableSocket)
-{
-	CCacheManager cache;
-	cache.setNetwork(true, true, true);
-	EXPECT_EQ(cache.resolveG2("2001:db8::208"), ipv6) << "G2 should accept a numeric IPv6 prefix.";
-	EXPECT_TRUE(cache.resolveG2("localhost").isLoopback()) << "A hostname in the IRC prefix should resolve locally.";
-	cache.disableIPv6(DP_G2);
-	EXPECT_FALSE(cache.resolveG2("2001:db8::208").isValid()) << "An IPv6-only target should be dropped after bind failure.";
-	EXPECT_EQ(cache.resolveG2("localhost"), CIPAddress("127.0.0.1")) << "G2 should use the IPv4 loopback record after fallback.";
-}
-
 TEST(HostCache, ScopeAndLocksSurviveUpdates)
 {
 	CCacheManager cache;

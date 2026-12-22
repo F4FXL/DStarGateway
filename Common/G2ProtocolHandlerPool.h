@@ -39,7 +39,7 @@ public:
     bool writeAMBE(const CAMBEData& data);
     bool writeHeader(const CHeaderData& header);
 
-    bool traverseNat(const CIPAddress& destination);
+    bool traverseNat(const std::string& host, bool preferIPv6);
 
     void clock(unsigned int ms);
 

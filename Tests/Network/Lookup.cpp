@@ -95,3 +95,31 @@ TEST(Lookup, DualStackHost)
 	EXPECT_NE(CUDPReaderWriter::lookup(host).s_addr, INADDR_NONE)
 		<< "Legacy lookup should find an IPv4 address for the dual-stack host.";
 }
+
+TEST(Lookup, SelectAddressRespectsFamilyAndResolverOrder)
+{
+	const CIPAddress v4("192.0.2.17"), v6("2001:db8::17");
+	const std::vector<CIPAddress> candidates{v4, v6, CIPAddress("192.0.2.18"), CIPAddress("2001:db8::18")};
+	EXPECT_EQ(CNetUtils::selectAddress(candidates, true, true, true), v6)
+		<< "IPv6 preference should select the first AAAA record.";
+	EXPECT_EQ(CNetUtils::selectAddress(candidates, true, true, false), v4)
+		<< "IPv4 preference should select the first A record.";
+	EXPECT_EQ(CNetUtils::selectAddress(candidates, true, false, true), v4)
+		<< "An IPv4-only socket should override the IPv6 preference.";
+	EXPECT_EQ(CNetUtils::selectAddress(candidates, false, true, false), v6)
+		<< "An IPv6-only socket should override the IPv4 preference.";
+	EXPECT_FALSE(CNetUtils::selectAddress(candidates, false, false, true).isValid())
+		<< "Closed sockets should leave no usable destination.";
+}
+
+TEST(Lookup, SelectAddressSkipsUnusableDestinations)
+{
+	std::vector<CIPAddress> candidates{CIPAddress(), CIPAddress("::"), CIPAddress("0.0.0.0"), CIPAddress("255.255.255.255")};
+	EXPECT_FALSE(CNetUtils::selectAddress(candidates, true, true, false).isValid())
+		<< "Invalid, wildcard and broadcast addresses should be rejected.";
+	candidates.emplace_back("fe80::1%1");
+	EXPECT_EQ(CNetUtils::selectAddress(candidates, true, true, false), CIPAddress("fe80::1%1"))
+		<< "Fallback should retain the scope of the only usable IPv6 destination.";
+	EXPECT_FALSE(CNetUtils::selectAddress(candidates, true, false, false).isValid())
+		<< "An IPv4-only socket should reject an IPv6-only result.";
+}
