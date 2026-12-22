@@ -151,7 +151,7 @@ bool CG2ProtocolHandlerPool::writeAMBE(const CAMBEData& data)
         handler = new CG2ProtocolHandler(&m_socket, data.getYourAddressAndPort(), G2_BUFFER_LENGTH);
         m_pool.push_back(handler);
         m_index = m_pool.end();
-        auto addr = data.getDestination();
+        auto addr = data.getYourAddressAndPort();
         CLog::logTrace("new outgoing G2 %s:%u A G2 Count %d", inet_ntoa(TOIPV4(addr)->sin_addr), ntohs(TOIPV4(addr)->sin_port), m_pool.size());
     }
 
