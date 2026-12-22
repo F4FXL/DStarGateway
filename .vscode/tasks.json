@@ -4,6 +4,23 @@
     "version": "2.0.0",
     "tasks": [
         {
+            "label": "Build All + Tests",
+            "type": "shell",
+            "command": "make",
+            "args": [
+                "-j9",
+                "all",
+                "tests",
+                "ENABLE_DEBUG=1",
+                "all"
+            ],
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            },
+            "problemMatcher": []
+        },
+        {
             "label": "Build All",
             "type": "shell",
             "command": "make",
@@ -14,7 +31,7 @@
             ],
             "group": {
                 "kind": "build",
-                "isDefault": true
+                "isDefault": false
             },
             "problemMatcher": []
         },
