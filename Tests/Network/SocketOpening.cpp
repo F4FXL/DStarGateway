@@ -16,6 +16,7 @@
  *   Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
  */
 
+#include "CCSProtocolHandler.h"
 #include "DCSProtocolHandlerPool.h"
 #include "DExtraProtocolHandlerPool.h"
 #include "DPlusProtocolHandlerPool.h"
@@ -169,6 +170,92 @@ TEST_F(SocketOpeningIPv6, G2SendsAMBEToIPv6Endpoint)
 	EXPECT_EQ(sender, CIPEndpoint(CIPAddress("::1"), port));
 	EXPECT_EQ(raw[15], 0x42);
 	pool.close();
+}
+
+TEST_F(SocketOpeningIPv6, CCSDualStack)
+{
+	CCCSProtocolHandler handler(port, "127.0.0.1", "::1");
+	ASSERT_TRUE(handler.open());
+	for (const char* address : {"::1", "127.0.0.1"}) {
+		CUDPReaderWriter client(address, 0);
+		ASSERT_TRUE(client.open());
+		const CIPEndpoint source(CIPAddress(address), client.getPort());
+		const CIPEndpoint target(CIPAddress(address), port);
+		unsigned char raw[100] = {};
+		CPollData request("F5ZEE  B", target);
+		ASSERT_TRUE(client.write(raw, request.getCCSData(raw, sizeof(raw)), target));
+		ASSERT_EQ(handler.read(), CT_POLL);
+		std::unique_ptr<CPollData> poll(handler.readPoll());
+		ASSERT_TRUE(poll);
+		EXPECT_EQ(poll->getDestination(), source);
+		EXPECT_EQ(poll->getMyPort(), port);
+		ASSERT_TRUE(handler.writePoll(*poll));
+		CIPEndpoint sender;
+		ASSERT_EQ(client.read(raw, sizeof(raw), sender), 25);
+		EXPECT_EQ(sender, target);
+
+		CHeardData heard;
+		heard.setDestination(source);
+		ASSERT_TRUE(handler.writeHeard(heard));
+		ASSERT_EQ(client.read(raw, sizeof(raw), sender), 100);
+		EXPECT_EQ(sender, target);
+		ASSERT_TRUE(client.write(raw, 100U, target));
+		ASSERT_EQ(handler.read(), CT_DATA);
+		std::unique_ptr<CAMBEData> audio(handler.readData());
+		ASSERT_TRUE(audio);
+		EXPECT_EQ(audio->getDestination(), source);
+		EXPECT_EQ(audio->getHeader().getDestination(), source);
+	}
+	handler.close();
+}
+
+TEST(SocketOpening, CCSIPv4AndIcomHeard)
+{
+	CCCSProtocolHandler handler(0, "127.0.0.1");
+	ASSERT_TRUE(handler.open());
+	ASSERT_NE(handler.getPort(), 0U);
+	CUDPReaderWriter client("127.0.0.1", 0);
+	ASSERT_TRUE(client.open());
+	const CIPEndpoint target(CIPAddress("127.0.0.1"), handler.getPort());
+	const unsigned char message[20] = "DTMF_CALL:F5ZEE  B";
+	ASSERT_TRUE(client.write(message, sizeof(message), target));
+	ASSERT_EQ(handler.read(), CT_MISC);
+	std::unique_ptr<CCCSData> data(handler.readMisc());
+	ASSERT_TRUE(data);
+	EXPECT_EQ(data->getMyPort(), handler.getPort());
+	EXPECT_EQ(data->getDestination(), CIPEndpoint(CIPAddress("127.0.0.1"), client.getPort()));
+
+	CHeardData heard;
+	std::array<unsigned char, 26> raw;
+	raw.fill('A');
+	ASSERT_TRUE(heard.setIcomRepeaterData(raw.data(), raw.size(), in_addr{htonl(INADDR_LOOPBACK)}, handler.getPort()));
+	EXPECT_EQ(heard.getUser(), "AAAAAAAA");
+	EXPECT_EQ(heard.getRepeater(), "AAAAAAAA");
+	EXPECT_EQ(heard.getDestination(), target);
+	const CHeardData copy(heard);
+	EXPECT_EQ(copy.getAddress().s_addr, htonl(INADDR_LOOPBACK));
+	EXPECT_EQ(copy.getPort(), handler.getPort());
+	handler.close();
+}
+
+TEST_F(SocketOpeningIPv6, DCSSendsControlFramesToIPv6Endpoint)
+{
+	CDCSProtocolHandler handler(port, "", "::1");
+	ASSERT_TRUE(handler.open());
+	CUDPReaderWriter receiver("::1", 0);
+	ASSERT_TRUE(receiver.open());
+	const CIPEndpoint peer(CIPAddress("::1"), receiver.getPort());
+	const CIPEndpoint source(CIPAddress("::1"), port);
+	unsigned char raw[32] = {};
+	CIPEndpoint sender;
+	ASSERT_TRUE(handler.writePoll(CPollData("F5ZEE  B", "DCS999 A", DIR_OUTGOING, peer)));
+	ASSERT_EQ(receiver.read(raw, sizeof(raw), sender), 17);
+	EXPECT_EQ(sender, source);
+	ASSERT_TRUE(handler.writeConnect(CConnectData("F5ZEE  B", "DCS999 A", CT_ACK, peer)));
+	ASSERT_EQ(receiver.read(raw, sizeof(raw), sender), 14);
+	EXPECT_EQ(sender, source);
+	EXPECT_EQ(std::string(reinterpret_cast<const char*>(raw + 10), 3), "ACK");
+	handler.close();
 }
 
 TEST_F(SocketOpeningIPv6, DCSKeepsIPv4PollAfterIPv6Packet)

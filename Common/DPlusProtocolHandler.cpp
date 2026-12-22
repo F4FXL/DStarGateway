@@ -92,7 +92,7 @@ bool CDPlusProtocolHandler::writePoll(const CPollData& poll)
 	CUtils::dump("Sending Poll", buffer, length);
 #endif
 
-	return m_socket.write(buffer, length, poll.getYourAddress(), poll.getYourPort());
+	return m_socket.write(buffer, length, poll.getDestination());
 }
 
 bool CDPlusProtocolHandler::writeConnect(const CConnectData& connect)
@@ -104,7 +104,7 @@ bool CDPlusProtocolHandler::writeConnect(const CConnectData& connect)
 	CUtils::dump("Sending Connect", buffer, length);
 #endif
 
-	return m_socket.write(buffer, length, connect.getYourAddress(), connect.getYourPort());
+	return m_socket.write(buffer, length, connect.getDestination());
 }
 
 void CDPlusProtocolHandler::traverseNat(const std::string& address, unsigned int remotePort)

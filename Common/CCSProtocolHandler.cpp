@@ -28,14 +28,14 @@ const unsigned int BUFFER_LENGTH = 2000U;
 
 CCCSProtocolHandler::CCCSProtocolHandler(unsigned int port, const std::string& addr) :
 m_socket(addr, port),
-m_type(CT_NONE),
-m_buffer(NULL),
-m_length(0U),
-m_yourAddress(),
-m_yourPort(0U),
-m_myPort(port)
+m_buffer(new unsigned char[BUFFER_LENGTH])
 {
-	m_buffer = new unsigned char[BUFFER_LENGTH];
+}
+
+CCCSProtocolHandler::CCCSProtocolHandler(unsigned int port, const std::string& addr, const std::string& addr6) :
+m_socket(addr, addr6, port),
+m_buffer(new unsigned char[BUFFER_LENGTH])
+{
 }
 
 CCCSProtocolHandler::~CCCSProtocolHandler()
@@ -45,12 +45,12 @@ CCCSProtocolHandler::~CCCSProtocolHandler()
 
 bool CCCSProtocolHandler::open()
 {
-	return m_socket.open();
+	return m_socket.openWithIPv4Fallback();
 }
 
 unsigned int CCCSProtocolHandler::getPort() const
 {
-	return m_myPort;
+	return m_socket.getPort();
 }
 
 bool CCCSProtocolHandler::writeData(const CAMBEData& data)
@@ -71,10 +71,10 @@ bool CCCSProtocolHandler::writePoll(const CPollData& poll)
 	unsigned int length = poll.getCCSData(buffer, 30U);
 
 #if defined(DUMP_TX)
-	CUtils::dump(wxT"Sending Poll", buffer, length);
+	CUtils::dump("Sending Poll", buffer, length);
 #endif
 
-	return m_socket.write(buffer, length, poll.getYourAddress(), poll.getYourPort());
+	return m_socket.write(buffer, length, poll.getDestination());
 }
 
 bool CCCSProtocolHandler::writeHeard(const CHeardData& heard)
@@ -86,7 +86,7 @@ bool CCCSProtocolHandler::writeHeard(const CHeardData& heard)
 	CUtils::dump("Sending Heard", buffer, length);
 #endif
 
-	return m_socket.write(buffer, length, heard.getAddress(), heard.getPort());
+	return m_socket.write(buffer, length, heard.getDestination());
 }
 
 bool CCCSProtocolHandler::writeConnect(const CConnectData& connect)
@@ -98,7 +98,7 @@ bool CCCSProtocolHandler::writeConnect(const CConnectData& connect)
 	CUtils::dump("Sending Connect", buffer, length);
 #endif
 
-	return m_socket.write(buffer, length, connect.getYourAddress(), connect.getYourPort());
+	return m_socket.write(buffer, length, connect.getDestination());
 }
 
 bool CCCSProtocolHandler::writeMisc(const CCCSData& data)
@@ -110,7 +110,7 @@ bool CCCSProtocolHandler::writeMisc(const CCCSData& data)
 	CUtils::dump("Sending Misc", buffer, length);
 #endif
 
-	return m_socket.write(buffer, length, data.getYourAddress(), data.getYourPort());
+	return m_socket.write(buffer, length, data.getDestination());
 }
 
 CCS_TYPE CCCSProtocolHandler::read()
@@ -129,16 +129,16 @@ bool CCCSProtocolHandler::readPackets()
 	m_type = CT_NONE;
 
 	// No more data?
-	int length = m_socket.read(m_buffer, BUFFER_LENGTH, m_yourAddress, m_yourPort);
+	int length = m_socket.read(m_buffer, BUFFER_LENGTH, m_sender);
 	if (length <= 0)
 		return false;
 
 	m_length = length;
 
-	if (m_buffer[0] == '0' && m_buffer[1] == '0' && m_buffer[2] == '0' && m_buffer[3] == '1') {
+	if (m_length == 100U && m_buffer[0] == '0' && m_buffer[1] == '0' && m_buffer[2] == '0' && m_buffer[3] == '1') {
 		m_type = CT_DATA;
 		return false;
-	} else if (m_buffer[0] == 'L' && m_buffer[1] == 'L' && m_buffer[2] == 'L') {
+	} else if (m_length >= 3U && m_buffer[0] == 'L' && m_buffer[1] == 'L' && m_buffer[2] == 'L') {
 		return true;
 	} else {
 		switch (m_length) {
@@ -173,7 +173,7 @@ CAMBEData* CCCSProtocolHandler::readData()
 
 	CAMBEData* data = new CAMBEData;
 
-	bool res = data->setCCSData(m_buffer, m_length, m_yourAddress, m_yourPort, m_myPort);
+	bool res = data->setCCSData(m_buffer, m_length, m_sender, getPort());
 	if (!res) {
 		delete data;
 		return NULL;
@@ -189,7 +189,7 @@ CConnectData* CCCSProtocolHandler::readConnect()
 
 	CConnectData* connect = new CConnectData;
 
-	bool res = connect->setCCSData(m_buffer, m_length, m_yourAddress, m_yourPort, m_myPort);
+	bool res = connect->setCCSData(m_buffer, m_length, m_sender, getPort());
 	if (!res) {
 		delete connect;
 		return NULL;
@@ -205,7 +205,7 @@ CPollData* CCCSProtocolHandler::readPoll()
 
 	CPollData* poll = new CPollData;
 
-	bool res = poll->setCCSData(m_buffer, m_length, m_yourAddress, m_yourPort, m_myPort);
+	bool res = poll->setCCSData(m_buffer, m_length, m_sender, getPort());
 	if (!res) {
 		delete poll;
 		return NULL;
@@ -221,7 +221,7 @@ CCCSData* CCCSProtocolHandler::readMisc()
 
 	CCCSData* data = new CCCSData;
 
-	bool res = data->setCCSData(m_buffer, m_length, m_yourAddress, m_yourPort, m_myPort);
+	bool res = data->setCCSData(m_buffer, m_length, m_sender, getPort());
 	if (!res) {
 		delete data;
 		return NULL;

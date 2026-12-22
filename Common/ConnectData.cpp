@@ -1,7 +1,7 @@
 /*
  *   Copyright (C) 2010,2012,2013 by Jonathan Naylor G4KLX
  *   Copyright (c) 2017 by Thomas A. Early N7TAE
- *   Copyright (c) 2021 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -24,6 +24,7 @@
 #include <cctype>
 
 #include "ConnectData.h"
+#include "NetUtils.h"
 #include "DStarDefines.h"
 #include "Version.h"
 #include "Utils.h"
@@ -32,74 +33,94 @@
 const char *HTML = "<table border=\"0\" width=\"95%%\"><tr><td width=\"4%%\"><img border=\"0\" src=%s></td><td width=\"96%%\"><font size=\"2\"><b>%s</b> DStarGateway %s</font></td></tr></table>";
 
 CConnectData::CConnectData(GATEWAY_TYPE gatewayType, const std::string& repeater, const std::string& reflector, CD_TYPE type, const in_addr& yourAddress, unsigned int yourPort, unsigned int myPort) :
+CConnectData(gatewayType, repeater, reflector, type, CNetUtils::fromIPv4(yourAddress, yourPort), myPort)
+{
+}
+
+CConnectData::CConnectData(GATEWAY_TYPE gatewayType, const std::string& repeater, const std::string& reflector, CD_TYPE type, const CIPEndpoint& destination, unsigned int myPort) :
 m_gatewayType(gatewayType),
 m_repeater(repeater),
 m_reflector(reflector),
 m_type(type),
 m_locator(),
-m_yourAddress(yourAddress),
-m_yourPort(yourPort),
+m_destination(destination),
 m_myPort(myPort)
 {
-	assert(yourPort > 0U);
+	assert(destination.getPort() > 0U);
 	assert(repeater.size());
 	assert(reflector.size());
 }
 
 CConnectData::CConnectData(const std::string& repeater, const std::string& reflector, CD_TYPE type, const in_addr& yourAddress, unsigned int yourPort, unsigned int myPort) :
+CConnectData(repeater, reflector, type, CNetUtils::fromIPv4(yourAddress, yourPort), myPort)
+{
+}
+
+CConnectData::CConnectData(const std::string& repeater, const std::string& reflector, CD_TYPE type, const CIPEndpoint& destination, unsigned int myPort) :
 m_gatewayType(GT_REPEATER),
 m_repeater(repeater),
 m_reflector(reflector),
 m_type(type),
 m_locator(),
-m_yourAddress(yourAddress),
-m_yourPort(yourPort),
+m_destination(destination),
 m_myPort(myPort)
 {
-	assert(yourPort > 0U);
+	assert(destination.getPort() > 0U);
 	assert(repeater.size());
 	assert(reflector.size());
 }
 
 CConnectData::CConnectData(const std::string& repeater, CD_TYPE type, const in_addr& yourAddress, unsigned int yourPort, unsigned int myPort) :
+CConnectData(repeater, type, CNetUtils::fromIPv4(yourAddress, yourPort), myPort)
+{
+}
+
+CConnectData::CConnectData(const std::string& repeater, CD_TYPE type, const CIPEndpoint& destination, unsigned int myPort) :
 m_gatewayType(GT_REPEATER),
 m_repeater(repeater),
 m_reflector(),
 m_type(type),
 m_locator(),
-m_yourAddress(yourAddress),
-m_yourPort(yourPort),
+m_destination(destination),
 m_myPort(myPort)
 {
-	assert(yourPort > 0U);
+	assert(destination.getPort() > 0U);
 	assert(repeater.size());
 }
 
 CConnectData::CConnectData(const std::string& repeater, const in_addr& yourAddress, unsigned int yourPort, unsigned int myPort) :
+CConnectData(repeater, CNetUtils::fromIPv4(yourAddress, yourPort), myPort)
+{
+}
+
+CConnectData::CConnectData(const std::string& repeater, const CIPEndpoint& destination, unsigned int myPort) :
 m_gatewayType(GT_REPEATER),
 m_repeater(repeater),
 m_reflector(),
 m_type(CT_UNLINK),
 m_locator(),
-m_yourAddress(yourAddress),
-m_yourPort(yourPort),
+m_destination(destination),
 m_myPort(myPort)
 {
-	assert(yourPort > 0U);
+	assert(destination.getPort() > 0U);
 	assert(repeater.size());
 }
 
 CConnectData::CConnectData(CD_TYPE type, const in_addr& yourAddress, unsigned int yourPort, unsigned int myPort) :
+CConnectData(type, CNetUtils::fromIPv4(yourAddress, yourPort), myPort)
+{
+}
+
+CConnectData::CConnectData(CD_TYPE type, const CIPEndpoint& destination, unsigned int myPort) :
 m_gatewayType(GT_REPEATER),
 m_repeater(),
 m_reflector(),
 m_type(type),
 m_locator(),
-m_yourAddress(yourAddress),
-m_yourPort(yourPort),
+m_destination(destination),
 m_myPort(myPort)
 {
-	assert(yourPort > 0U);
+	assert(destination.getPort() > 0U);
 }
 
 CConnectData::CConnectData() :
@@ -108,8 +129,7 @@ m_repeater("        "),
 m_reflector(),
 m_type(CT_LINK1),
 m_locator(),
-m_yourAddress(),
-m_yourPort(0U),
+m_destination(),
 m_myPort(0U)
 {
 }
@@ -120,9 +140,14 @@ CConnectData::~CConnectData()
 
 bool CConnectData::setDExtraData(const unsigned char* data, unsigned int length, const in_addr& yourAddress, unsigned int yourPort, unsigned int myPort)
 {
+	return setDExtraData(data, length, CNetUtils::fromIPv4(yourAddress, yourPort), myPort);
+}
+
+bool CConnectData::setDExtraData(const unsigned char* data, unsigned int length, const CIPEndpoint& sender, unsigned int myPort)
+{
 	assert(data != NULL);
 	assert(length >= 11U);
-	assert(yourPort > 0U);
+	assert(sender.getPort() > 0U);
 
 	m_repeater = std::string((const char*)data, LONG_CALLSIGN_LENGTH);
 	m_repeater[LONG_CALLSIGN_LENGTH - 1] = data[LONG_CALLSIGN_LENGTH];
@@ -156,8 +181,7 @@ bool CConnectData::setDExtraData(const unsigned char* data, unsigned int length,
 			return false;
 	}
 
-	m_yourAddress = yourAddress;
-	m_yourPort    = yourPort;
+	m_destination = sender;
 	m_myPort      = myPort;
 
 	return true;
@@ -165,9 +189,14 @@ bool CConnectData::setDExtraData(const unsigned char* data, unsigned int length,
 
 bool CConnectData::setDCSData(const unsigned char* data, unsigned int length, const in_addr& yourAddress, unsigned int yourPort, unsigned int myPort)
 {
+	return setDCSData(data, length, CNetUtils::fromIPv4(yourAddress, yourPort), myPort);
+}
+
+bool CConnectData::setDCSData(const unsigned char* data, unsigned int length, const CIPEndpoint& sender, unsigned int myPort)
+{
 	assert(data != NULL);
 	assert(length >= 11U);
-	assert(yourPort > 0U);
+	assert(sender.getPort() > 0U);
 
 	m_repeater = std::string((const char*)data, LONG_CALLSIGN_LENGTH);
 	m_repeater[LONG_CALLSIGN_LENGTH - 1] = data[LONG_CALLSIGN_LENGTH];
@@ -203,8 +232,7 @@ bool CConnectData::setDCSData(const unsigned char* data, unsigned int length, co
 			return false;
 	}
 
-	m_yourAddress = yourAddress;
-	m_yourPort    = yourPort;
+	m_destination = sender;
 	m_myPort      = myPort;
 
 	return true;
@@ -212,9 +240,14 @@ bool CConnectData::setDCSData(const unsigned char* data, unsigned int length, co
 
 bool CConnectData::setCCSData(const unsigned char* data, unsigned int length, const in_addr& yourAddress, unsigned int yourPort, unsigned int myPort)
 {
+	return setCCSData(data, length, CNetUtils::fromIPv4(yourAddress, yourPort), myPort);
+}
+
+bool CConnectData::setCCSData(const unsigned char* data, unsigned int length, const CIPEndpoint& sender, unsigned int myPort)
+{
 	assert(data != NULL);
 	assert(length >= 14U);
-	assert(yourPort > 0U);
+	assert(sender.getPort() > 0U);
 
 	m_repeater = std::string((const char*)data, LONG_CALLSIGN_LENGTH);
 	m_repeater[LONG_CALLSIGN_LENGTH - 1] = data[LONG_CALLSIGN_LENGTH];
@@ -230,8 +263,7 @@ bool CConnectData::setCCSData(const unsigned char* data, unsigned int length, co
 	else
 		return false;
 
-	m_yourAddress = yourAddress;
-	m_yourPort    = yourPort;
+	m_destination = sender;
 	m_myPort      = myPort;
 
 	return true;
@@ -239,9 +271,14 @@ bool CConnectData::setCCSData(const unsigned char* data, unsigned int length, co
 
 bool CConnectData::setDPlusData(const unsigned char* data, unsigned int length, const in_addr& yourAddress, unsigned int yourPort, unsigned int myPort)
 {
+	return setDPlusData(data, length, CNetUtils::fromIPv4(yourAddress, yourPort), myPort);
+}
+
+bool CConnectData::setDPlusData(const unsigned char* data, unsigned int length, const CIPEndpoint& sender, unsigned int myPort)
+{
 	assert(data != NULL);
 	assert(length >= 5U);
-	assert(yourPort > 0U);
+	assert(sender.getPort() > 0U);
 
 	switch (length) {
 		case 5U:
@@ -275,8 +312,7 @@ bool CConnectData::setDPlusData(const unsigned char* data, unsigned int length, 
 			return false;
 	}
 
-	m_yourAddress = yourAddress;
-	m_yourPort    = yourPort;
+	m_destination = sender;
 	m_myPort      = myPort;
 
 	return true;
@@ -517,12 +553,12 @@ unsigned int CConnectData::getDPlusData(unsigned char *data, unsigned int length
 
 in_addr CConnectData::getYourAddress() const
 {
-	return m_yourAddress;
+	return CNetUtils::toIPv4(m_destination.getAddress());
 }
 
 unsigned int CConnectData::getYourPort() const
 {
-	return m_yourPort;
+	return m_destination.getPort();
 }
 
 unsigned int CConnectData::getMyPort() const

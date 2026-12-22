@@ -1,7 +1,7 @@
 /*
  *   Copyright (C) 2010,2012,2013 by Jonathan Naylor G4KLX
  *   Copyright (c) 2017 by Thomas A. Early N7TAE
- *   Copyright (c) 2021 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -22,17 +22,29 @@
 
 #include <string>
 #include <netinet/in.h>
+#include "IPEndpoint.h"
 
 #include "Defs.h"
 
 class CPollData {
 public:
+	CPollData(const std::string& data1, const std::string& data2, DIRECTION direction, const CIPEndpoint& destination, unsigned int myPort = 0U);
+	CPollData(const std::string& data, const CIPEndpoint& destination, unsigned int myPort = 0U);
+	CPollData(const CIPEndpoint& destination, unsigned int myPort = 0U);
+
+	// IPv4 compatibility overloads.
 	CPollData(const std::string& data1, const std::string& data2, DIRECTION direction, const in_addr& yourAddress, unsigned int yourPort, unsigned int myPort = 0U);
 	CPollData(const std::string& data, const in_addr& yourAddress, unsigned int yourPort, unsigned int myPort = 0U);
 	CPollData(const in_addr& yourAddress, unsigned int yourPort, unsigned int myPort = 0U);
 	CPollData();
 	~CPollData();
 
+	bool setDExtraData(const unsigned char* data, unsigned int length, const CIPEndpoint& sender, unsigned int myPort);
+	bool setDPlusData(const unsigned char* data, unsigned int length, const CIPEndpoint& sender, unsigned int myPort);
+	bool setDCSData(const unsigned char* data, unsigned int length, const CIPEndpoint& sender, unsigned int myPort);
+	bool setCCSData(const unsigned char* data, unsigned int length, const CIPEndpoint& sender, unsigned int myPort);
+
+	// IPv4 compatibility overloads.
 	bool setDExtraData(const unsigned char* data, unsigned int length, const in_addr& yourAddress, unsigned int yourPort, unsigned int myPort);
 	bool setDPlusData(const unsigned char* data, unsigned int length, const in_addr& yourAddress, unsigned int yourPort, unsigned int myPort);
 	bool setDCSData(const unsigned char* data, unsigned int length, const in_addr& yourAddress, unsigned int yourPort, unsigned int myPort);
@@ -51,6 +63,9 @@ public:
 
 	bool         isDongle() const;
 
+	void setDestination(const CIPEndpoint& destination) { m_destination = destination; }
+	const CIPEndpoint& getDestination() const { return m_destination; }
+
 	in_addr      getYourAddress() const;
 	unsigned int getYourPort() const;
 	unsigned int getMyPort() const;
@@ -64,8 +79,7 @@ private:
 	DIRECTION    m_direction;
 	bool         m_dongle;
 	unsigned int m_length;
-	in_addr      m_yourAddress;
-	unsigned int m_yourPort;
+	CIPEndpoint  m_destination;
 	unsigned int m_myPort;
 };
 

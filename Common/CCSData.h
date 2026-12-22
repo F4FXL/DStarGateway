@@ -1,7 +1,7 @@
 /*
  *   Copyright (C) 2013 by Jonathan Naylor G4KLX
  *   Copyright (c) 2017 by Thomas A. Early N7TAE
- *   Copyright (c) 2021 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -21,6 +21,7 @@
 #pragma once
 
 #include <netinet/in.h>
+#include "IPEndpoint.h"
 #include <string>
 
 enum CC_TYPE {
@@ -37,9 +38,15 @@ public:
 	CCCSData();
 	~CCCSData();
 
+	bool setCCSData(const unsigned char* data, unsigned int length, const CIPEndpoint& sender, unsigned int myPort);
+
+	// IPv4 compatibility overloads.
 	bool setCCSData(const unsigned char* data, unsigned int length, const in_addr& yourAddress, unsigned int yourPort, unsigned int myPort);
 
 	unsigned int getCCSData(unsigned char* data, unsigned int length) const;
+
+	void setDestination(const CIPEndpoint& destination) { m_destination = destination; }
+	const CIPEndpoint& getDestination() const { return m_destination; }
 
 	void setDestination(const in_addr& address, unsigned int port);
 
@@ -62,7 +69,6 @@ private:
 	std::string  m_description2;
 	std::string  m_url;
 	CC_TYPE      m_type;
-	in_addr      m_yourAddress;
-	unsigned int m_yourPort;
+	CIPEndpoint  m_destination;
 	unsigned int m_myPort;
 };
