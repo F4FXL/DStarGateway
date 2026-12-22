@@ -1,5 +1,5 @@
 /*
- *   Copyright (c) 2021 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (C) 2021-2024 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -16,15 +16,25 @@
  *   Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
  */
 
+#include <vector>
+#include <iostream>
 
-#pragma once
+#include "LogTarget.h"
 
-#include <string>
-
-class CXLXHostsFileDownloader {
+class CFakeLogTarget : public CLogTarget
+{
 public:
-	static std::string download(const std::string & xlxHostsFileURL);
-private:
-	static size_t write_data(void *ptr, size_t size, size_t nmemb, FILE *stream);
-};
+    CFakeLogTarget(LOG_SEVERITY logLevel) :
+    CLogTarget(logLevel)
+    {
 
+    }
+
+    virtual void printLogInt(const std::string& msg)
+    {
+        m_messages.push_back(msg);
+        std::cout << msg;
+    }
+
+    std::vector<std::string> m_messages;
+};

@@ -1,6 +1,6 @@
 [Unit]
 Description=D-STAR Time Server Daemon
-After=network.target,network-online.target
+After=network.target network-online.target
 Wants=network-online.target
 
 [Service]

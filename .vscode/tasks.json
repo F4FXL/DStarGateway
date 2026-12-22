@@ -10,7 +10,6 @@
             "args": [
                 "-j9",
                 "ENABLE_DEBUG=1",
-                "USE_GPSD=1",
                 "all"
             ],
             "group": {
