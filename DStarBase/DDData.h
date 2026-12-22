@@ -27,6 +27,9 @@
 
 class CDDData {
 public:
+	static constexpr unsigned int MAX_FRAME_LENGTH = 2500U;
+	static constexpr unsigned int MAX_HB_LENGTH = 44U + MAX_FRAME_LENGTH;
+
 	CDDData();
 	CDDData(const CDDData& data);
 	~CDDData();

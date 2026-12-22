@@ -283,9 +283,9 @@ bool CDStarGatewayConfig::loadRepeaters(const CConfig & cfg)
 					section.c_str(), repeater->address.c_str(), hb ? "hbAddress" : "icomAddress", local.c_str());
 				validAddresses = false;
 				ret = false;
-			} else if (bindAddress.isIPv6()) {
-				CLog::logWarning("%s: IPv6 configuration accepted, but the %s repeater handler still requires IPv4",
-					section.c_str(), hb ? "Homebrew" : "Icom");
+			} else if (!hb && bindAddress.isIPv6()) {
+				CLog::logWarning("%s: IPv6 configuration accepted, but the Icom repeater handler still requires IPv4",
+					section.c_str());
 			}
 		}
 

@@ -28,14 +28,12 @@
 
 unsigned int ETHERNET_ADDRESS_LENGTH = 6U;
 
-unsigned int BUFFER_LENGTH = 2500U;
-
 CDDData::CDDData() :
 m_header(),
 m_length(0U),
 m_frame(NULL)
 {
-	m_frame = new unsigned char[BUFFER_LENGTH];
+	m_frame = new unsigned char[MAX_FRAME_LENGTH];
 }
 
 CDDData::CDDData(const CDDData& data) :
@@ -43,7 +41,7 @@ m_header(data.m_header),
 m_length(data.m_length),
 m_frame(NULL)
 {
-	m_frame = new unsigned char[BUFFER_LENGTH];
+	m_frame = new unsigned char[MAX_FRAME_LENGTH];
 	::memcpy(m_frame, data.m_frame, data.m_length);
 }
 
@@ -63,7 +61,7 @@ bool CDDData::setIcomRepeaterData(const unsigned char* data, unsigned int length
 		return false;
 
 	const unsigned int size = data[59] * 256U + data[58];
-	if (size > BUFFER_LENGTH || size > length - 60U)
+	if (size > MAX_FRAME_LENGTH || size > length - 60U)
 		return false;
 	if (!m_header.setIcomRepeaterData(data, length, true, sender))
 		return false;
@@ -81,7 +79,7 @@ bool CDDData::setHBRepeaterData(const unsigned char* data, unsigned int length, 
 bool CDDData::setHBRepeaterData(const unsigned char* data, unsigned int length, const CIPEndpoint& sender)
 {
 	// DSRP prefix and type, followed by a 39-byte header without a checksum.
-	if (data == nullptr || length < 60U || length - 44U > BUFFER_LENGTH)
+	if (data == nullptr || length < 60U || length - 44U > MAX_FRAME_LENGTH)
 		return false;
 	if (!m_header.setData(data + 5U, length - 5U, false))
 		return false;
@@ -294,8 +292,8 @@ void CDDData::setEthernetFrame(const unsigned char *frame, unsigned int length)
 	assert(length > 0U);
 
 	m_length = length;
-	if (m_length > BUFFER_LENGTH)
-		m_length = BUFFER_LENGTH;
+	if (m_length > MAX_FRAME_LENGTH)
+		m_length = MAX_FRAME_LENGTH;
 
 	::memcpy(m_frame, frame, m_length);
 }
