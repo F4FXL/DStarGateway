@@ -20,6 +20,15 @@
 #include <gtest/gtest.h>
 #include <algorithm>
 
+TEST(IPAddress, PublicFamily)
+{
+	EXPECT_EQ(CIPAddress().getFamily(), CIPAddress::Family::Invalid) << "An unset address has no family.";
+	EXPECT_EQ(CIPAddress("bad").getFamily(), CIPAddress::Family::Invalid) << "Malformed literals have no family.";
+	EXPECT_EQ(CIPAddress("0.0.0.0").getFamily(), CIPAddress::Family::IPv4) << "An IPv4 wildcard retains its family.";
+	EXPECT_EQ(CIPAddress("::").getFamily(), CIPAddress::Family::IPv6) << "An IPv6 wildcard retains its family.";
+	EXPECT_EQ(CIPAddress("fe80::1%1").getFamily(), CIPAddress::Family::IPv6) << "A scope ID must not change the family.";
+}
+
 TEST(IPAddress, InvalidIsDistinctFromWildcard)
 {
 	const CIPAddress invalid;

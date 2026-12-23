@@ -25,6 +25,8 @@
 
 class CIPAddress {
 public:
+	enum class Family : uint8_t { Invalid, IPv4, IPv6 };
+
 	CIPAddress() = default;
 	// Numeric literals only. An invalid literal produces an invalid address.
 	explicit CIPAddress(const std::string& literal);
@@ -32,6 +34,7 @@ public:
 	// Synchronous DNS lookup. Keep all distinct candidates in resolver order.
 	static std::vector<CIPAddress> resolve(const std::string& host);
 
+	Family getFamily() const { return m_family; }
 	bool isIPv4() const { return m_family == Family::IPv4; }
 	bool isIPv6() const { return m_family == Family::IPv6; }
 	bool isValid() const { return m_family != Family::Invalid; }
@@ -45,7 +48,6 @@ public:
 
 private:
 	friend class CAsioAddress;
-	enum class Family : uint8_t { Invalid, IPv4, IPv6 };
 	std::array<uint8_t, 16> m_bytes{};
 	uint32_t m_scope{0U};
 	Family m_family{Family::Invalid};

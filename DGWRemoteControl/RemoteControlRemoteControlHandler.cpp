@@ -63,8 +63,9 @@ bool CRemoteControlRemoteControlHandler::open()
 bool CRemoteControlRemoteControlHandler::openNext()
 {
 	close();
+	const auto flags = m_preferIPv6 ? IPS_DUAL_PREFER_IPV6 : IPS_DUAL_PREFER_IPV4;
 	while (!m_candidates.empty()) {
-		const auto address = CNetUtils::selectAddress(m_candidates, true, true, m_preferIPv6);
+		const auto address = CNetUtils::selectAddress(m_candidates, flags);
 		if (!address.isValid())
 			break;
 		m_candidates.erase(std::find(m_candidates.begin(), m_candidates.end(), address));

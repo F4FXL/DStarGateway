@@ -29,15 +29,28 @@ bool CNetUtils::isUsableDestination(const CIPAddress& address)
     return address.isValid() && address != any4 && address != any6 && address != broadcast;
 }
 
-CIPAddress CNetUtils::selectAddress(const std::vector<CIPAddress>& addresses, bool ipv4, bool ipv6, bool preferIPv6)
+uint8_t CNetUtils::bindFamilies(const CIPAddress& local4, const CIPAddress& local6)
 {
+    uint8_t flags = IPS_NONE;
+    if (local4.isIPv4())
+        flags |= IPS_IPV4;
+    if (local6.isIPv6())
+        flags |= IPS_IPV6;
+    return flags;
+}
+
+CIPAddress CNetUtils::selectAddress(const std::vector<CIPAddress>& addresses, uint8_t flags)
+{
+    const auto preferred = (flags & IPS_PREFER_IPV6)
+        ? CIPAddress::Family::IPv6 : CIPAddress::Family::IPv4;
     CIPAddress fallback;
     for (const auto& address : addresses) {
         if (!isUsableDestination(address))
             continue;
-        if (address.isIPv6() ? !ipv6 : !ipv4)
+        const auto family = address.isIPv6() ? IPS_IPV6 : IPS_IPV4;
+        if (!(flags & family))
             continue;
-        if (address.isIPv6() == preferIPv6)
+        if (address.getFamily() == preferred)
             return address;
         if (!fallback.isValid())
             fallback = address;

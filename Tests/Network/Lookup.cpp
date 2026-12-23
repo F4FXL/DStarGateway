@@ -100,26 +100,56 @@ TEST(Lookup, SelectAddressRespectsFamilyAndResolverOrder)
 {
 	const CIPAddress v4("192.0.2.17"), v6("2001:db8::17");
 	const std::vector<CIPAddress> candidates{v4, v6, CIPAddress("192.0.2.18"), CIPAddress("2001:db8::18")};
-	EXPECT_EQ(CNetUtils::selectAddress(candidates, true, true, true), v6)
+	EXPECT_EQ(CNetUtils::selectAddress(candidates, IPS_DUAL_PREFER_IPV6), v6)
 		<< "IPv6 preference should select the first AAAA record.";
-	EXPECT_EQ(CNetUtils::selectAddress(candidates, true, true, false), v4)
+	EXPECT_EQ(CNetUtils::selectAddress(candidates, IPS_DUAL_PREFER_IPV4), v4)
 		<< "IPv4 preference should select the first A record.";
-	EXPECT_EQ(CNetUtils::selectAddress(candidates, true, false, true), v4)
+	EXPECT_EQ(CNetUtils::selectAddress(candidates, IPS_IPV4 | IPS_PREFER_IPV6), v4)
 		<< "An IPv4-only socket should override the IPv6 preference.";
-	EXPECT_EQ(CNetUtils::selectAddress(candidates, false, true, false), v6)
+	EXPECT_EQ(CNetUtils::selectAddress(candidates, IPS_IPV6), v6)
 		<< "An IPv6-only socket should override the IPv4 preference.";
-	EXPECT_FALSE(CNetUtils::selectAddress(candidates, false, false, true).isValid())
+	EXPECT_FALSE(CNetUtils::selectAddress(candidates, IPS_NONE).isValid())
 		<< "Closed sockets should leave no usable destination.";
 }
 
 TEST(Lookup, SelectAddressSkipsUnusableDestinations)
 {
 	std::vector<CIPAddress> candidates{CIPAddress(), CIPAddress("::"), CIPAddress("0.0.0.0"), CIPAddress("255.255.255.255")};
-	EXPECT_FALSE(CNetUtils::selectAddress(candidates, true, true, false).isValid())
+	EXPECT_FALSE(CNetUtils::selectAddress(candidates, IPS_DUAL_PREFER_IPV4).isValid())
 		<< "Invalid, wildcard and broadcast addresses should be rejected.";
 	candidates.emplace_back("fe80::1%1");
-	EXPECT_EQ(CNetUtils::selectAddress(candidates, true, true, false), CIPAddress("fe80::1%1"))
+	EXPECT_EQ(CNetUtils::selectAddress(candidates, IPS_DUAL_PREFER_IPV4), CIPAddress("fe80::1%1"))
 		<< "Fallback should retain the scope of the only usable IPv6 destination.";
-	EXPECT_FALSE(CNetUtils::selectAddress(candidates, true, false, false).isValid())
+	EXPECT_FALSE(CNetUtils::selectAddress(candidates, IPS_IPV4).isValid())
 		<< "An IPv4-only socket should reject an IPv6-only result.";
+}
+
+
+TEST(Lookup, SelectionFlagsDoNotEnableExtraFamilies)
+{
+	const CIPAddress v4("192.0.2.17"), v6("2001:db8::17");
+	const std::vector<CIPAddress> candidates{v6, v4};
+	uint8_t flags = IPS_PREFER_IPV6;
+	EXPECT_FALSE(CNetUtils::selectAddress(candidates, flags).isValid())
+		<< "A preference without an enabled family must not select a destination.";
+	flags |= IPS_IPV6;
+	EXPECT_EQ(CNetUtils::selectAddress(candidates, flags), v6)
+		<< "An IPv6-only selection should honor an available IPv6 candidate.";
+	EXPECT_FALSE(CNetUtils::selectAddress({v4}, flags).isValid())
+		<< "IPv6-only selection must not fall back to IPv4.";
+	flags |= IPS_IPV4;
+	EXPECT_EQ(flags, IPS_DUAL_PREFER_IPV6) << "Combining both families should preserve the preference.";
+	EXPECT_EQ(CNetUtils::selectAddress({v4}, flags), v4)
+		<< "Dual mode should fall back when the preferred family has no candidate.";
+	EXPECT_EQ(CNetUtils::selectAddress(candidates, flags & IPS_DUAL), v4)
+		<< "Removing the preference should restore IPv4 priority.";
+}
+
+TEST(Lookup, BindFamiliesMatchConfiguredLocalAddresses)
+{
+	const CIPAddress v4("0.0.0.0"), v6("::"), empty;
+	EXPECT_EQ(CNetUtils::bindFamilies(v4, v6), IPS_DUAL) << "Both wildcard bindings should be enabled.";
+	EXPECT_EQ(CNetUtils::bindFamilies(v4, empty), IPS_IPV4) << "An empty IPv6 bind should disable IPv6.";
+	EXPECT_EQ(CNetUtils::bindFamilies(empty, v6), IPS_IPV6) << "An empty IPv4 bind should disable IPv4.";
+	EXPECT_EQ(CNetUtils::bindFamilies(v6, v4), IPS_NONE) << "Bindings in the wrong slots must not enable a family.";
 }

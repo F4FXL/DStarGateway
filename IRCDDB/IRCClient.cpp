@@ -79,11 +79,12 @@ bool IRCClient::waitTicks(unsigned int ticks)
 
 void IRCClient::Entry()
 {
-	const bool ipv4 = CIPAddress(m_address4).isIPv4();
-	const bool ipv6 = CIPAddress(m_address6).isIPv6();
+	uint8_t flags = CNetUtils::bindFamilies(CIPAddress(m_address4), CIPAddress(m_address6));
+	if (m_preferIPv6)
+		flags |= IPS_PREFER_IPV6;
 	while (!m_terminateThread) {
 		auto candidates = CIPAddress::resolve(m_hostName);
-		auto address = CNetUtils::selectAddress(candidates, ipv4, ipv6, m_preferIPv6);
+		auto address = CNetUtils::selectAddress(candidates, flags);
 		if (!address.isValid())
 			CLog::logWarning("IRCClient: no usable address for %s", m_hostName.c_str());
 
@@ -95,7 +96,7 @@ void IRCClient::Entry()
 				break;
 			}
 			candidates.erase(std::find(candidates.begin(), candidates.end(), address));
-			address = CNetUtils::selectAddress(candidates, ipv4, ipv6, m_preferIPv6);
+			address = CNetUtils::selectAddress(candidates, flags);
 			if (address.isValid() && !waitTicks(2U))
 				return;
 		}

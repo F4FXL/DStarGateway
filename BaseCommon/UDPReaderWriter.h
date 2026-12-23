@@ -33,6 +33,7 @@
 
 #include <memory>
 #include "IPEndpoint.h"
+#include "IPSelection.h"
 
 class CUDPReaderWriter {
 public:
@@ -48,6 +49,7 @@ public:
 	bool openWithIPv4Fallback();
 	bool isIPv4Open() const;
 	bool isIPv6Open() const;
+	uint8_t getIPFamilies() const;
 	// Bind both families on the same port, or leave both closed.
 	bool openDualStack(const CIPAddress& localIPv6);
 	void close();

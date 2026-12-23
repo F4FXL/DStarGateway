@@ -136,6 +136,16 @@ bool CUDPReaderWriter::openWithIPv4Fallback()
 	return openSockets(m_impl->secondary, true);
 }
 
+uint8_t CUDPReaderWriter::getIPFamilies() const
+{
+	uint8_t flags = IPS_NONE;
+	if (isIPv4Open())
+		flags |= IPS_IPV4;
+	if (isIPv6Open())
+		flags |= IPS_IPV6;
+	return flags;
+}
+
 bool CUDPReaderWriter::isIPv4Open() const { return m_impl->v4.is_open(); }
 bool CUDPReaderWriter::isIPv6Open() const { return m_impl->v6.is_open(); }
 

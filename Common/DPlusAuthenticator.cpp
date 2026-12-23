@@ -233,8 +233,10 @@ bool CDPlusAuthenticator::poll(const std::string& hostname, unsigned int port, u
 	if (!socket.openWithIPv4Fallback())
 		return false;
 
-	const auto address = CNetUtils::selectAddress(CIPAddress::resolve(hostname),
-	                                             socket.isIPv4Open(), socket.isIPv6Open(), m_preferIPv6);
+	uint8_t flags = socket.getIPFamilies();
+	if (m_preferIPv6)
+		flags |= IPS_PREFER_IPV6;
+	const auto address = CNetUtils::selectAddress(CIPAddress::resolve(hostname), flags);
 	if (!address.isValid())
 		return false;
 

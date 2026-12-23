@@ -63,6 +63,7 @@ TEST(Network, IPv4Compatibility)
 {
 	CUDPReaderWriter socket("127.0.0.1", 0);
 	ASSERT_TRUE(socket.open()) << "The legacy socket should bind to IPv4 loopback.";
+	EXPECT_EQ(socket.getIPFamilies(), IPS_IPV4) << "The legacy socket should report only IPv4.";
 	in_addr address = CUDPReaderWriter::lookup("127.0.0.1");
 	unsigned int port = 42;
 	unsigned char byte = 17;
@@ -100,8 +101,10 @@ TEST(Network, DualStack)
 	ASSERT_EQ(status, 0) << "The OS should bind the probe to ::1.";
 	CUDPReaderWriter client("::1", 0);
 	ASSERT_TRUE(client.open()) << "The client should bind to IPv6 loopback.";
+	EXPECT_EQ(client.getIPFamilies(), IPS_IPV6) << "The IPv6 client should report only IPv6.";
 	CUDPReaderWriter server("127.0.0.1", 0);
 	ASSERT_TRUE(server.openDualStack(v6)) << "The server should open both families on one port.";
+	EXPECT_EQ(server.getIPFamilies(), IPS_DUAL) << "Both open sockets should be reported without preference.";
 	auto port = server.getPort();
 	ASSERT_NE(port, 0U) << "The OS should assign a nonzero port.";
 	unsigned char byte = 8;
@@ -136,6 +139,7 @@ TEST(Network, FailedOpenAndReopen)
 	ASSERT_TRUE(socket.open()) << "The initial IPv4 bind should succeed.";
 	EXPECT_FALSE(socket.openDualStack(v4)) << "An IPv4 address cannot serve as the IPv6 bind address.";
 	EXPECT_EQ(socket.getPort(), 0U) << "A failed dual-stack bind should clear the assigned port.";
+	EXPECT_EQ(socket.getIPFamilies(), IPS_NONE) << "Failed binding should leave no family enabled.";
 	ASSERT_TRUE(socket.open()) << "The socket should reopen after a failed bind.";
 	unsigned char byte = 1;
 	EXPECT_FALSE(socket.write(&byte, 1, CIPEndpoint())) << "Sending to an unset endpoint should fail.";

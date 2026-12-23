@@ -81,8 +81,8 @@ bool CCacheManager::updateAddress(const std::string& gateway, const CIPAddress& 
 bool CCacheManager::updateHost(const std::string& gateway, const std::vector<CIPAddress>& addresses, DSTAR_PROTOCOL protocol, bool addrLock)
 {
 	// A host refresh replaces both families, including a removed A or AAAA record.
-	const auto address4 = CNetUtils::selectAddress(addresses, true, false, false);
-	const auto address6 = CNetUtils::selectAddress(addresses, false, true, true);
+	const auto address4 = CNetUtils::selectAddress(addresses, IPS_IPV4);
+	const auto address6 = CNetUtils::selectAddress(addresses, IPS_IPV6);
 	std::lock_guard<std::mutex> lock(mux);
 	const auto* record = m_gatewayCache.find(gateway);
 	if ((record != nullptr && record->isLocked()) || !selectAddress(address4, address6, protocol).isValid())

@@ -34,7 +34,7 @@ public:
 	// Keep IPv4 first for existing dual-stack names. Never duplicate a transmission.
 	static CIPEndpoint resolve(const std::string& host)
 	{
-		const auto address = CNetUtils::selectAddress(CIPAddress::resolve(host), true, true, false);
+		const auto address = CNetUtils::selectAddress(CIPAddress::resolve(host), IPS_DUAL_PREFER_IPV4);
 		return address.isValid() ? CIPEndpoint(address, G2_DV_PORT) : CIPEndpoint();
 	}
 

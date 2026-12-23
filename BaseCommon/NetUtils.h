@@ -20,6 +20,7 @@
 #pragma once
 
 #include "IPEndpoint.h"
+#include "IPSelection.h"
 #include <string>
 #include <vector>
 #include <netdb.h>
@@ -39,8 +40,9 @@ class CNetUtils
 {
 public:
     static bool isUsableDestination(const CIPAddress& address);
+    static uint8_t bindFamilies(const CIPAddress& local4, const CIPAddress& local6);
     // Keep resolver order within each family. Return an invalid address if none is usable.
-    static CIPAddress selectAddress(const std::vector<CIPAddress>& addresses, bool ipv4, bool ipv6, bool preferIPv6);
+    static CIPAddress selectAddress(const std::vector<CIPAddress>& addresses, uint8_t flags);
 
     // Temporary bridge for legacy IPv4 handlers. Ports are in host byte order.
     static CIPEndpoint fromIPv4(const in_addr& address, unsigned int port);
