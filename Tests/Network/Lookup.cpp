@@ -18,52 +18,50 @@
 
 #include "IPAddress.h"
 #include "NetUtils.h"
-#include "UDPReaderWriter.h"
 #include <gtest/gtest.h>
 #include <algorithm>
 #include <cstdlib>
 
-TEST(Lookup, LegacyIPv4UsesNetworkByteOrder)
+TEST(Lookup, IPv4Literal)
 {
-	const auto addr = CUDPReaderWriter::lookup("192.0.2.17");
-	EXPECT_EQ(ntohl(addr.s_addr), 0xC0000211U) << "Legacy lookup should return 192.0.2.17 in network byte order.";
+	const auto results = CIPAddress::resolve("192.0.2.17");
+	ASSERT_EQ(results.size(), 1U) << "An IPv4 literal should yield one candidate.";
+	EXPECT_EQ(CNetUtils::selectAddress(results, IPS_IPV4).toString(), "192.0.2.17")
+		<< "The selected address should preserve the IPv4 octets.";
 }
 
-TEST(Lookup, LegacyIPv4RejectsIPv6OnlyResult)
+TEST(Lookup, IPv4RejectsIPv6OnlyResult)
 {
 	const auto results = CIPAddress::resolve("2001:db8::17");
 	ASSERT_EQ(results.size(), 1U) << "An IPv6 literal should yield exactly one candidate.";
 	ASSERT_TRUE(results.front().isIPv6()) << "The candidate should retain its IPv6 family.";
-	EXPECT_EQ(CUDPReaderWriter::lookup("2001:db8::17").s_addr, INADDR_NONE)
-		<< "IPv4 lookup should return INADDR_NONE for an IPv6-only result.";
+	EXPECT_FALSE(CNetUtils::selectAddress(results, IPS_IPV4).isValid())
+		<< "IPv4 selection should reject an IPv6-only result.";
 }
 
 TEST(Lookup, InvalidInputReturnsNoCandidates)
 {
 	for (const auto* host : {"", "invalid::address::literal"}) {
 		SCOPED_TRACE(host);
-		EXPECT_TRUE(CIPAddress::resolve(host).empty()) << "Invalid input should produce no address candidates.";
-		EXPECT_EQ(CUDPReaderWriter::lookup(host).s_addr, INADDR_NONE)
-			<< "Legacy lookup should report invalid input with INADDR_NONE.";
+		const auto results = CIPAddress::resolve(host);
+		EXPECT_TRUE(results.empty()) << "Invalid input should produce no address candidates.";
+		EXPECT_FALSE(CNetUtils::selectAddress(results, IPS_IPV4).isValid())
+			<< "No address should be selected for invalid input.";
 	}
 }
 
-TEST(Lookup, LegacyLookupSelectsFirstIPv4Candidate)
+TEST(Lookup, SelectFirstIPv4Candidate)
 {
 	const auto results = CIPAddress::resolve("localhost");
 	ASSERT_FALSE(results.empty()) << "localhost should provide at least one candidate.";
 	const auto first = std::find_if(results.begin(), results.end(),
 		[](const CIPAddress& address) { return address.isIPv4(); });
-	const auto addr = CUDPReaderWriter::lookup("localhost");
+	const auto addr = CNetUtils::selectAddress(results, IPS_IPV4);
 	if (first == results.end()) {
-		EXPECT_EQ(addr.s_addr, INADDR_NONE) << "Without an IPv4 candidate legacy lookup should return INADDR_NONE.";
+		EXPECT_FALSE(addr.isValid()) << "Without an IPv4 candidate selection should fail.";
 	} else {
 		EXPECT_TRUE(first->isLoopback()) << "The first IPv4 localhost candidate should be a loopback address.";
-		char text[INET_ADDRSTRLEN]{};
-		ASSERT_NE(inet_ntop(AF_INET, &addr, text, sizeof(text)), nullptr)
-			<< "The legacy result should convert to dotted decimal.";
-		EXPECT_EQ(CIPAddress(text), *first)
-			<< "Legacy lookup should select the first IPv4 candidate in resolver order.";
+		EXPECT_EQ(addr, *first) << "Selection should preserve IPv4 resolver order.";
 	}
 }
 
@@ -92,8 +90,8 @@ TEST(Lookup, DualStackHost)
 	EXPECT_TRUE(std::any_of(results.begin(), results.end(),
 		[](const CIPAddress& address) { return address.isIPv6(); }))
 		<< "The dual-stack host should provide an IPv6 address.";
-	EXPECT_NE(CUDPReaderWriter::lookup(host).s_addr, INADDR_NONE)
-		<< "Legacy lookup should find an IPv4 address for the dual-stack host.";
+	EXPECT_TRUE(CNetUtils::selectAddress(results, IPS_IPV4).isIPv4())
+		<< "IPv4 selection should find an IPv4 address for the dual-stack host.";
 }
 
 TEST(Lookup, SelectAddressRespectsFamilyAndResolverOrder)

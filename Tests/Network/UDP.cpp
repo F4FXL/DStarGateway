@@ -20,6 +20,9 @@
 #include "UDPReaderWriter.h"
 #include <chrono>
 #include <array>
+#include <cerrno>
+#include <netinet/in.h>
+#include <sys/socket.h>
 #include <unistd.h>
 #include <thread>
 
@@ -59,27 +62,19 @@ TEST(Network, Addresses)
 	EXPECT_FALSE(CIPAddress::resolve("localhost").empty()) << "localhost should resolve locally.";
 }
 
-TEST(Network, IPv4Compatibility)
+TEST(Network, IPv4Loopback)
 {
 	CUDPReaderWriter socket("127.0.0.1", 0);
-	ASSERT_TRUE(socket.open()) << "The legacy socket should bind to IPv4 loopback.";
-	EXPECT_EQ(socket.getIPFamilies(), IPS_IPV4) << "The legacy socket should report only IPv4.";
-	in_addr address = CUDPReaderWriter::lookup("127.0.0.1");
-	unsigned int port = 42;
+	ASSERT_TRUE(socket.open()) << "The socket should bind to IPv4 loopback.";
+	EXPECT_EQ(socket.getIPFamilies(), IPS_IPV4) << "The socket should report only IPv4.";
+	const CIPEndpoint target(v4, socket.getPort());
+	CIPEndpoint sender;
 	unsigned char byte = 17;
-	EXPECT_EQ(socket.read(&byte, 1, address, port), 0) << "An idle read should return zero.";
-	EXPECT_EQ(port, 42U) << "An idle read should leave the caller's port unchanged.";
-	ASSERT_TRUE(socket.write(&byte, 1, address, socket.getPort()))
-		<< "The IPv4 writer should send one byte to its own port.";
-	sockaddr_storage sender{};
+	ASSERT_TRUE(socket.write(&byte, 1, target)) << "The socket should send one byte to its own port.";
+	byte = 0;
 	ASSERT_EQ(waitPacket([&]{ return socket.read(&byte, 1, sender); }), 1)
-		<< "The sockaddr reader should receive one byte.";
-	EXPECT_EQ(sender.ss_family, AF_INET) << "The sender should be an IPv4 socket address.";
-	ASSERT_TRUE(socket.write(&byte, 1, sender)) << "The sockaddr writer should reply to the original sender.";
-	ASSERT_EQ(waitPacket([&]{ return socket.read(&byte, 1, address, port); }), 1)
-		<< "The legacy reader should receive the one-byte reply.";
-	EXPECT_EQ(ntohl(address.s_addr), INADDR_LOOPBACK) << "The reply should come from IPv4 loopback.";
-	EXPECT_EQ(port, socket.getPort()) << "The reply should originate from the bound port.";
+		<< "The socket should receive one byte.";
+	EXPECT_EQ(sender, target) << "The datagram should originate from the bound endpoint.";
 	EXPECT_EQ(byte, 17) << "The payload should survive the round trip.";
 }
 
@@ -102,8 +97,8 @@ TEST(Network, DualStack)
 	CUDPReaderWriter client("::1", 0);
 	ASSERT_TRUE(client.open()) << "The client should bind to IPv6 loopback.";
 	EXPECT_EQ(client.getIPFamilies(), IPS_IPV6) << "The IPv6 client should report only IPv6.";
-	CUDPReaderWriter server("127.0.0.1", 0);
-	ASSERT_TRUE(server.openDualStack(v6)) << "The server should open both families on one port.";
+	CUDPReaderWriter server("127.0.0.1", "::1", 0);
+	ASSERT_TRUE(server.open()) << "The server should open both families on one port.";
 	EXPECT_EQ(server.getIPFamilies(), IPS_DUAL) << "Both open sockets should be reported without preference.";
 	auto port = server.getPort();
 	ASSERT_NE(port, 0U) << "The OS should assign a nonzero port.";
@@ -135,11 +130,15 @@ TEST(Network, FailedOpenAndReopen)
 		<< "An invalid bind address should prevent opening the socket.";
 	EXPECT_FALSE(CUDPReaderWriter("", 65536).open())
 		<< "Port 65536 should be rejected before conversion to 16 bits.";
-	CUDPReaderWriter socket("127.0.0.1", 0);
-	ASSERT_TRUE(socket.open()) << "The initial IPv4 bind should succeed.";
-	EXPECT_FALSE(socket.openDualStack(v4)) << "An IPv4 address cannot serve as the IPv6 bind address.";
-	EXPECT_EQ(socket.getPort(), 0U) << "A failed dual-stack bind should clear the assigned port.";
-	EXPECT_EQ(socket.getIPFamilies(), IPS_NONE) << "Failed binding should leave no family enabled.";
+	CUDPReaderWriter invalid("127.0.0.1", "127.0.0.1", 0);
+	EXPECT_FALSE(invalid.open()) << "An IPv4 address cannot serve as the IPv6 bind address.";
+	EXPECT_EQ(invalid.getPort(), 0U) << "An invalid dual-stack bind should leave the port unassigned.";
+	EXPECT_EQ(invalid.getIPFamilies(), IPS_NONE) << "Failed binding should leave no family enabled.";
+	CUDPReaderWriter blocker("127.0.0.1", 0);
+	ASSERT_TRUE(blocker.open()) << "The first socket should reserve a port.";
+	CUDPReaderWriter socket("127.0.0.1", blocker.getPort());
+	ASSERT_FALSE(socket.open()) << "The reserved port should prevent a second bind.";
+	blocker.close();
 	ASSERT_TRUE(socket.open()) << "The socket should reopen after a failed bind.";
 	unsigned char byte = 1;
 	EXPECT_FALSE(socket.write(&byte, 1, CIPEndpoint())) << "Sending to an unset endpoint should fail.";
@@ -163,48 +162,43 @@ TEST(Network, IdleReadPreservesSenderAndBuffer)
 	EXPECT_EQ(sender, original) << "A failed read should preserve the sender endpoint.";
 }
 
-TEST(Network, BinaryRoundTripBetweenLegacyAndNewAPI)
+TEST(Network, BinaryRoundTrip)
 {
 	CUDPReaderWriter client("127.0.0.1", 0);
 	CUDPReaderWriter server("127.0.0.1", 0);
-	ASSERT_TRUE(client.open()) << "The legacy client should bind to loopback.";
+	ASSERT_TRUE(client.open()) << "The client should bind to loopback.";
 	ASSERT_TRUE(server.open()) << "The endpoint server should bind to loopback.";
 	ASSERT_NE(client.getPort(), server.getPort()) << "Client and server should receive different ephemeral ports.";
-	const in_addr loopback{htonl(INADDR_LOOPBACK)};
+	const CIPEndpoint target(v4, server.getPort());
 	const std::array<unsigned char, 8> payload{{0x44, 0x53, 0x56, 0x54, 0x00, 0xFF, 0x80, 0x01}};
-	ASSERT_TRUE(client.write(payload.data(), payload.size(), loopback, server.getPort()))
-		<< "The legacy writer should send the binary payload.";
+	ASSERT_TRUE(client.write(payload.data(), payload.size(), target))
+		<< "The client should send the binary payload.";
 
 	CIPEndpoint sender;
 	std::array<unsigned char, 8> buffer{};
 	ASSERT_EQ(waitPacket([&]{ return server.read(buffer.data(), buffer.size(), sender); }), 8)
 		<< "The endpoint reader should receive all eight bytes.";
-	EXPECT_EQ(buffer, payload) << "Embedded zero and high-bit bytes should survive the legacy send.";
+	EXPECT_EQ(buffer, payload) << "Embedded zero and high-bit bytes should survive the UDP send.";
 	ASSERT_EQ(sender, CIPEndpoint(v4, client.getPort()))
 		<< "The endpoint should identify the IPv4 client and its port.";
 	ASSERT_TRUE(server.write(buffer.data(), buffer.size(), sender))
 		<< "The endpoint writer should echo the packet to the client.";
 
 	buffer.fill(0);
-	in_addr address{};
-	unsigned int port = 0;
-	ASSERT_EQ(waitPacket([&]{ return client.read(buffer.data(), buffer.size(), address, port); }), 8)
-		<< "The legacy reader should receive all eight bytes.";
+	ASSERT_EQ(waitPacket([&]{ return client.read(buffer.data(), buffer.size(), sender); }), 8)
+		<< "The client should receive all eight bytes.";
 	EXPECT_EQ(buffer, payload) << "The echoed payload should match the original byte for byte.";
-	EXPECT_EQ(address.s_addr, loopback.s_addr) << "The legacy reader should report the loopback address.";
-	EXPECT_EQ(port, server.getPort()) << "The legacy reader should report the server port.";
+	EXPECT_EQ(sender, target) << "The reply should identify the server address and port.";
 }
 
-TEST(Network, LegacyWriteRejectsInvalidPortAndFamily)
+TEST(Network, WriteRejectsUnavailableFamily)
 {
 	CUDPReaderWriter socket("127.0.0.1", 0);
-	ASSERT_TRUE(socket.open()) << "The socket should open before testing invalid destinations.";
+	ASSERT_TRUE(socket.open()) << "The socket should bind to IPv4 loopback.";
 	const unsigned char byte = 1;
-	const in_addr loopback{htonl(INADDR_LOOPBACK)};
-	EXPECT_FALSE(socket.write(&byte, 1, loopback, 65536U)) << "The legacy writer should reject ports above 65535.";
-	sockaddr_storage invalid{};
-	invalid.ss_family = AF_UNSPEC;
-	EXPECT_FALSE(socket.write(&byte, 1, invalid)) << "The legacy writer should reject AF_UNSPEC.";
+	EXPECT_FALSE(socket.write(&byte, 1, CIPEndpoint(v6, socket.getPort())))
+		<< "An IPv4 socket cannot send to an IPv6 destination.";
+	EXPECT_EQ(socket.getIPFamilies(), IPS_IPV4) << "A rejected write should leave the IPv4 socket open.";
 }
 
 TEST(Network, DestructorReleasesPort)

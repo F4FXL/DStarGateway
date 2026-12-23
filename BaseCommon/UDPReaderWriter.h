@@ -21,18 +21,7 @@
 #pragma once
 
 #include <string>
-#include <netdb.h>
-#include <sys/time.h>
-#include <sys/types.h>
-#include <sys/socket.h>
-#include <unistd.h>
-#include <netinet/in.h>
-#include <arpa/inet.h>
-#include <errno.h>
-
-
 #include <memory>
-#include <optional>
 #include "IPEndpoint.h"
 #include "IPSelection.h"
 
@@ -46,17 +35,15 @@ public:
 	CUDPReaderWriter();
 	~CUDPReaderWriter();
 
-	// The legacy single-address constructor treats an empty address as 0.0.0.0.
+	// The single-address constructor treats an empty address as 0.0.0.0.
 	bool open();
 	// Keep IPv4 only when the requested IPv6 address or family is unavailable.
 	bool openWithIPv4Fallback();
 	bool isIPv4Open() const;
 	bool isIPv6Open() const;
 	uint8_t getIPFamilies() const;
-	// Bind both families on the same port, or leave both closed.
-	bool openDualStack(const CIPAddress& localIPv6);
 	void close();
-	// Legacy primary port (IPv4 when both are configured), or its request before binding.
+	// Primary port (IPv4 when both are configured), or its request before binding.
 	unsigned int getPort() const;
 	// Effective port, or zero when the requested family is closed.
 	unsigned int getPort(CIPAddress::Family family) const;
@@ -65,16 +52,8 @@ public:
 	int read(unsigned char* buffer, unsigned int length, CIPEndpoint& sender);
 	bool write(const unsigned char* buffer, unsigned int length, const CIPEndpoint& destination);
 
-	// Compatibility API for handlers still using POSIX addresses.
-	static in_addr lookup(const std::string& hostName);
-	int read(unsigned char* buffer, unsigned int length, struct sockaddr_storage& addr);
-	// IPv4-only decoder: consumes and ignores IPv6 datagrams.
-	int read(unsigned char* buffer, unsigned int length, in_addr& address, unsigned int& port);
-	bool write(const unsigned char* buffer, unsigned int length, const in_addr& address, unsigned int port);
-	bool write(const unsigned char* buffer, unsigned int length, const struct sockaddr_storage& addr);
-
 private:
-	bool openSockets(const CIPAddress& secondary, bool allowFallback, std::optional<unsigned int> secondaryPort = std::nullopt);
+	bool openSockets(bool allowFallback);
 	class CImpl;
 	std::unique_ptr<CImpl> m_impl;
 };

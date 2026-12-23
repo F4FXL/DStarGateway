@@ -23,7 +23,7 @@
 
 #include <boost/asio/ip/udp.hpp>
 #include <boost/asio/ip/v6_only.hpp>
-#include <cstring>
+#include <optional>
 
 using boost::asio::ip::udp;
 using boost::system::error_code;
@@ -59,13 +59,13 @@ public:
 		return ec;
 	}
 
-	int receive(unsigned char* buffer, unsigned int length, udp::endpoint& sender, bool ipv4Only)
+	int receive(unsigned char* buffer, unsigned int length, udp::endpoint& sender)
 	{
-		if (!v4.is_open() && (ipv4Only || !v6.is_open()))
+		if (!v4.is_open() && !v6.is_open())
 			return -1;
 		// Alternate the first socket after each packet to avoid starvation.
-		for (unsigned int i = 0; i < (ipv4Only ? 1U : 2U); ++i) {
-			bool useV6 = !ipv4Only && (v6First != (i != 0U));
+		for (unsigned int i = 0; i < 2U; ++i) {
+			const bool useV6 = i == 0U ? v6First : !v6First;
 			auto& socket = useV6 ? v6 : v4;
 			if (!socket.is_open())
 				continue;
@@ -138,12 +138,12 @@ CUDPReaderWriter::~CUDPReaderWriter() = default;
 
 bool CUDPReaderWriter::open()
 {
-	return openSockets(m_impl->secondary, false, m_impl->secondaryPort);
+	return openSockets(false);
 }
 
 bool CUDPReaderWriter::openWithIPv4Fallback()
 {
-	return openSockets(m_impl->secondary, true, m_impl->secondaryPort);
+	return openSockets(true);
 }
 
 uint8_t CUDPReaderWriter::getIPFamilies() const
@@ -159,18 +159,11 @@ uint8_t CUDPReaderWriter::getIPFamilies() const
 bool CUDPReaderWriter::isIPv4Open() const { return m_impl->v4.is_open(); }
 bool CUDPReaderWriter::isIPv6Open() const { return m_impl->v6.is_open(); }
 
-bool CUDPReaderWriter::openDualStack(const CIPAddress& localIPv6)
-{
-	if (!m_impl->local.isIPv4() || !localIPv6.isIPv6()) {
-		close();
-		return false;
-	}
-	return openSockets(localIPv6, false);
-}
-
-bool CUDPReaderWriter::openSockets(const CIPAddress& secondary, bool allowFallback, std::optional<unsigned int> secondaryPort)
+bool CUDPReaderWriter::openSockets(bool allowFallback)
 {
 	close();
+	const auto& secondary = m_impl->secondary;
+	const auto& secondaryPort = m_impl->secondaryPort;
 	if (!m_impl->local.isValid() || m_impl->requestedPort > UINT16_MAX ||
 	    (secondaryPort && *secondaryPort > UINT16_MAX)) {
 		CLog::logError("Invalid local UDP address or port");
@@ -236,7 +229,7 @@ unsigned int CUDPReaderWriter::getPort(CIPAddress::Family family) const
 int CUDPReaderWriter::read(unsigned char* buffer, unsigned int length, CIPEndpoint& sender)
 {
 	udp::endpoint peer;
-	int size = m_impl->receive(buffer, length, peer, false);
+	int size = m_impl->receive(buffer, length, peer);
 	if (size > 0)
 		sender = CIPEndpoint(CAsioAddress::fromNative(peer.address()), peer.port());
 	return size;
@@ -248,59 +241,4 @@ bool CUDPReaderWriter::write(const unsigned char* buffer, unsigned int length, c
 		return false;
 	return m_impl->send(buffer, length, udp::endpoint(
 		CAsioAddress::toNative(destination.getAddress()), destination.getPort()));
-}
-
-in_addr CUDPReaderWriter::lookup(const std::string& hostname)
-{
-	for (const auto& address : CIPAddress::resolve(hostname)) {
-		if (address.isIPv4())
-			return in_addr{htonl(CAsioAddress::toNative(address).to_v4().to_uint())};
-	}
-	CLog::logWarning("Cannot find IPv4 address for host %s", hostname.c_str());
-	return in_addr{INADDR_NONE};
-}
-
-int CUDPReaderWriter::read(unsigned char* buffer, unsigned int length, sockaddr_storage& addr)
-{
-	udp::endpoint peer;
-	int size = m_impl->receive(buffer, length, peer, false);
-	if (size > 0) {
-		addr = {};
-		std::memcpy(&addr, peer.data(), peer.size());
-	}
-	return size;
-}
-
-int CUDPReaderWriter::read(unsigned char* buffer, unsigned int length, in_addr& address, unsigned int& port)
-{
-	udp::endpoint peer;
-	// Legacy decoders can only represent IPv4 senders. Drain at most one
-	// IPv6 packet per call and still check IPv4 in the same polling cycle.
-	int size = m_impl->receive(buffer, length, peer, false);
-	if (size > 0 && peer.address().is_v6()) {
-		if (!isIPv4Open())
-			return 0;
-		size = m_impl->receive(buffer, length, peer, true);
-	}
-	if (size > 0) {
-		address.s_addr = htonl(peer.address().to_v4().to_uint());
-		port = peer.port();
-	}
-	return size;
-}
-
-bool CUDPReaderWriter::write(const unsigned char* buffer, unsigned int length, const in_addr& address, unsigned int port)
-{
-	if (port > UINT16_MAX)
-		return false;
-	return m_impl->send(buffer, length, udp::endpoint(boost::asio::ip::address_v4(ntohl(address.s_addr)), port));
-}
-
-bool CUDPReaderWriter::write(const unsigned char* buffer, unsigned int length, const sockaddr_storage& addr)
-{
-	if (addr.ss_family != AF_INET && addr.ss_family != AF_INET6)
-		return false;
-	udp::endpoint peer(addr.ss_family == AF_INET6 ? udp::v6() : udp::v4(), 0);
-	std::memcpy(peer.data(), &addr, peer.size());
-	return m_impl->send(buffer, length, peer);
 }

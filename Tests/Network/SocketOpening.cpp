@@ -24,6 +24,9 @@
 #include <gtest/gtest.h>
 #include <array>
 #include <memory>
+#include <cerrno>
+#include <netinet/in.h>
+#include <sys/socket.h>
 #include <unistd.h>
 
 namespace {

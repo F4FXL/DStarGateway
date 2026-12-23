@@ -20,6 +20,9 @@
 #include "UDPReaderWriter.h"
 #include <gtest/gtest.h>
 #include <fstream>
+#include <cerrno>
+#include <netinet/in.h>
+#include <sys/socket.h>
 #include <unistd.h>
 
 namespace {
