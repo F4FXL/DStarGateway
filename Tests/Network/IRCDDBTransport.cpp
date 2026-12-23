@@ -23,6 +23,8 @@
 #include <arpa/inet.h>
 #include <poll.h>
 #include <unistd.h>
+#include <cerrno>
+#include <cstring>
 #include <chrono>
 #include <thread>
 
@@ -101,35 +103,55 @@ public:
 
 };
 
-TEST(IRCDDBTransport, IndependentNetworksAndFragmentedIPv6Prefix)
+void checkIndependentNetworks(int family)
 {
-	IRCListener v4, v6;
+	IRCListener v4, second;
 	ASSERT_TRUE(v4.listenOn(AF_INET)) << "IPv4 loopback server must listen.";
-	ASSERT_TRUE(v6.listenOn(AF_INET6)) << "IPv6 loopback server must listen.";
-	IRCDDBApp app4("#dstar"), app6("#dstar");
-	app6.setCurrentNick("test-6");
+	if (!second.listenOn(family)) {
+		const int error = errno;
+		if (family == AF_INET6 && (error == EAFNOSUPPORT || error == EPROTONOSUPPORT || error == EADDRNOTAVAIL))
+			GTEST_SKIP() << "IPv6 loopback unavailable: " << std::strerror(error);
+		FAIL() << "Cannot start the second IRC listener: " << std::strerror(error);
+	}
+
+	const char* host = family == AF_INET6 ? "::1" : "127.0.0.1";
+	const char* bind4 = family == AF_INET ? host : "";
+	const char* bind6 = family == AF_INET6 ? host : "";
+	IRCDDBApp app4("#dstar"), secondApp("#dstar");
+	secondApp.setCurrentNick("test-6");
 	IRCClient a(&app4, "#dstar", "127.0.0.1", v4.port, "TEST-4", "four", "", "127.0.0.1", "", true);
-	IRCClient b(&app6, "#dstar", "::1", v6.port, "TEST-6", "six", "", "", "::1", false);
+	IRCClient b(&secondApp, "#dstar", host, second.port, "TEST-6", "six", "", bind4, bind6, false);
 	a.startWork();
 	b.startWork();
 	ASSERT_TRUE(v4.acceptClient()) << "IPv4-only IRC should connect despite IPv6 preference.";
-	ASSERT_TRUE(v6.acceptClient()) << "IPv6-only IRC should connect despite IPv4 preference.";
+	ASSERT_TRUE(second.acceptClient()) << "The second IRC client should connect to its own listener.";
 	EXPECT_EQ("PASS :four\r\n", v4.readLine()) << "IPv4 must use its own password.";
 	EXPECT_EQ("NICK :test-4\r\n", v4.readLine()) << "IPv4 must use its own nickname.";
-	EXPECT_EQ("PASS :six\r\n", v6.readLine()) << "IPv6 must use its own password.";
-	EXPECT_EQ("NICK :test-6\r\n", v6.readLine()) << "IPv6 must use its own nickname.";
-	ASSERT_TRUE(v6.sendText(":peer!user@2001:db8:")) << "Send the first half of a synthetic IPv6 prefix.";
+	EXPECT_EQ("PASS :six\r\n", second.readLine()) << "The second client must use its own password.";
+	EXPECT_EQ("NICK :test-6\r\n", second.readLine()) << "The second client must use its own nickname.";
+	ASSERT_TRUE(second.sendText(":peer!user@2001:db8:")) << "Send the first half of a synthetic IPv6 prefix.";
 	std::this_thread::sleep_for(120ms);
-	ASSERT_TRUE(v6.sendText(":42 PRIVMSG test-6 :NATTRAVERSAL_G2\r\nPING :six\r\n")) << "Complete the prefix and send a second command.";
+	ASSERT_TRUE(second.sendText(":42 PRIVMSG test-6 :NATTRAVERSAL_G2\r\nPING :six\r\n")) << "Complete the prefix and send a second command.";
 	ASSERT_TRUE(v4.sendText("PING :four\r\n")) << "IPv4 must remain usable.";
 	EXPECT_EQ("PONG :four\r\n", v4.readLine()) << "The IPv4 token must return on IPv4.";
-	EXPECT_EQ("PONG :six\r\n", v6.readLine()) << "The IPv6 token must return on IPv6.";
-	std::unique_ptr<IRCMessage> msg(app6.getReplyMessage());
+	EXPECT_EQ("PONG :six\r\n", second.readLine()) << "The second token must return on its own connection.";
+	std::unique_ptr<IRCMessage> msg(secondApp.getReplyMessage());
 	ASSERT_NE(nullptr, msg) << "The fragmented query should reach the ircDDB application.";
 	EXPECT_EQ("NATTRAVERSAL_G2", msg->getCommand()) << "Preserve the NAT traversal command.";
 	ASSERT_EQ(1, msg->getParamCount()) << "The complete address is one parameter.";
 	EXPECT_EQ("2001:db8::42", msg->getParam(0)) << "Keep the compressed IPv6 host intact.";
-	EXPECT_EQ(IDRT_NONE, app4.getReplyMessageType()) << "An IPv6 message must not leak to the IPv4 network.";
+	EXPECT_EQ(IDRT_NONE, app4.getReplyMessageType()) << "The query must not leak to the first network.";
+}
+
+TEST(IRCDDBTransport, IndependentNetworksAndFragmentedIPv6Prefix)
+{
+	checkIndependentNetworks(AF_INET6);
+}
+
+TEST(IRCDDBTransport, FragmentedIPv6PrefixOverIPv4)
+{
+	// An IRC prefix can contain an IPv6 address even on an IPv4 connection.
+	checkIndependentNetworks(AF_INET);
 }
 
 TEST(IRCDDBTransport, FallbackToIPv4)
