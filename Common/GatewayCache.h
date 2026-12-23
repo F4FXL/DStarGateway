@@ -22,7 +22,6 @@
 
 #include <string>
 #include <unordered_map>
-#include <vector>
 #include "IPAddress.h"
 
 #include "DStarDefines.h"
@@ -30,9 +29,10 @@
 
 class CGatewayRecord {
 public:
-	CGatewayRecord(const std::string& gateway, const std::vector<CIPAddress>& addresses, DSTAR_PROTOCOL protocol, bool addrLock, bool protoLock) :
+	CGatewayRecord(const std::string& gateway, const CIPAddress& address4, const CIPAddress& address6, DSTAR_PROTOCOL protocol, bool addrLock, bool protoLock) :
 	m_gateway(gateway),
-	m_addresses(addresses),
+	m_address4(address4),
+	m_address6(address6),
 	m_protocol(DP_UNKNOWN),
 	m_addrLock(addrLock),
 	m_protoLock(false)
@@ -48,9 +48,14 @@ public:
 		return m_gateway;
 	}
 
-	const std::vector<CIPAddress>& getAddresses() const
+	const CIPAddress& getAddress4() const
 	{
-		return m_addresses;
+		return m_address4;
+	}
+
+	const CIPAddress& getAddress6() const
+	{
+		return m_address6;
 	}
 
 	DSTAR_PROTOCOL getProtocol() const
@@ -63,10 +68,11 @@ public:
 		return m_addrLock && m_protoLock;
 	}
 
-	void setData(const std::vector<CIPAddress>& addresses, DSTAR_PROTOCOL protocol, bool addrLock, bool protoLock)
+	void setData(const CIPAddress& address4, const CIPAddress& address6, DSTAR_PROTOCOL protocol, bool addrLock, bool protoLock)
 	{
 		if (!m_addrLock) {
-			m_addresses = addresses;
+			m_address4 = address4;
+			m_address6 = address6;
 			m_addrLock = addrLock;
 		}
 
@@ -80,7 +86,8 @@ public:
 
 private:
 	std::string       m_gateway;
-	std::vector<CIPAddress> m_addresses;
+	CIPAddress        m_address4;
+	CIPAddress        m_address6;
 	DSTAR_PROTOCOL m_protocol;
 	bool           m_addrLock;
 	bool           m_protoLock;
@@ -93,7 +100,7 @@ public:
 
 	CGatewayRecord* find(const std::string& gateway);
 
-	void update(const std::string& gateway, const std::vector<CIPAddress>& addresses, DSTAR_PROTOCOL protocol, bool addrLock, bool protoLock);
+	void update(const std::string& gateway, const CIPAddress& address4, const CIPAddress& address6, DSTAR_PROTOCOL protocol, bool addrLock, bool protoLock);
 
 	unsigned int getCount() const;
 

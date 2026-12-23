@@ -23,6 +23,7 @@
 #include <string>
 #include <mutex>
 #include <set>
+#include <vector>
 #include "IPAddress.h"
 
 #include "RepeaterCache.h"
@@ -151,8 +152,8 @@ public:
 	void updateGateway(const std::string& gateway, const std::string& address, DSTAR_PROTOCOL protocol, bool addrLock, bool protoLock);
 
 private:
-	CIPAddress selectAddress(const std::vector<CIPAddress>& addresses, DSTAR_PROTOCOL protocol) const;
-	bool updateAddress(const std::string& gateway, const std::vector<CIPAddress>& addresses, DSTAR_PROTOCOL protocol, bool addrLock, bool protoLock);
+	CIPAddress selectAddress(const CIPAddress& address4, const CIPAddress& address6, DSTAR_PROTOCOL protocol) const;
+	bool updateAddress(const std::string& gateway, const CIPAddress& address, DSTAR_PROTOCOL protocol, bool addrLock, bool protoLock);
 
 	bool m_ipv4{true};
 	bool m_ipv6{false};

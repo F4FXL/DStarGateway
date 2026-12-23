@@ -123,6 +123,100 @@ TEST(HostCache, UnusableHostsDoNotReplaceAnExistingRoute)
 	EXPECT_EQ(gateway->getAddress(), ipv4) << "The original IPv4 route should still be selected.";
 }
 
+TEST(HostCache, FirstUsableAddressOfEachFamily)
+{
+	CCacheManager cache;
+	cache.setNetwork(true, true, false);
+	ASSERT_TRUE(cache.updateHost("XLX208 G", {CIPAddress("::"), CIPAddress("0.0.0.0"), ipv6, ipv4,
+		CIPAddress("192.0.2.9"), CIPAddress("2001:db8::9")}, DP_DCS, false))
+		<< "Unusable addresses must not mask later A and AAAA records.";
+	std::unique_ptr<CGatewayData> route(cache.findGateway("XLX208 G"));
+	ASSERT_NE(route, nullptr) << "The first usable A record should be cached.";
+	EXPECT_EQ(route->getAddress(), ipv4) << "Later A records must not replace the first usable one.";
+	cache.setNetwork(true, true, true);
+	route.reset(cache.findGateway("XLX208 G"));
+	ASSERT_NE(route, nullptr) << "Changing the preference should reuse the cached AAAA record.";
+	EXPECT_EQ(route->getAddress(), ipv6) << "Later AAAA records must not replace the first usable one.";
+}
+
+TEST(HostCache, LocalBindingReplacesBothFamilies)
+{
+	CCacheManager cache;
+	cache.setNetwork(true, true, true);
+	cache.updateGateway("F4FXL  G", "2001:db8::208", DP_DEXTRA, false, false);
+	cache.updateRepeater("F4FXL  B", "F4FXL  G", "127.0.0.1", DP_LOOPBACK, true, true);
+	cache.updateGateway("F4FXL  G", "2001:db8::9", DP_DEXTRA, false, false);
+	std::unique_ptr<CRepeaterData> route(cache.findRepeater("F4FXL  B"));
+	ASSERT_NE(route, nullptr) << "A locked local route must remain usable in dual mode.";
+	EXPECT_EQ(route->getProtocol(), DP_LOOPBACK) << "A directory announcement must not unlock a local route.";
+	EXPECT_EQ(route->getAddress(), CIPAddress("127.0.0.1")) << "The local binding must discard any older IPv6 address.";
+}
+
+TEST(HostCache, DirectoryOrderDoesNotChooseTheFamily)
+{
+	for (bool firstIPv6 : {false, true}) {
+		CCacheManager cache;
+		cache.setNetwork(true, true, false);
+		cache.updateRepeater("KN4RSC A", "KN4RSC G", firstIPv6 ? "2001:db8::208" : "192.0.2.208", DP_DEXTRA, false, false);
+		cache.updateRepeater("KN4RSC A", "KN4RSC G", firstIPv6 ? "192.0.2.208" : "2001:db8::208", DP_DEXTRA, false, false);
+		for (bool preferIPv6 : {true, false}) {
+			cache.setNetwork(true, true, preferIPv6);
+			std::unique_ptr<CRepeaterData> route(cache.findRepeater("KN4RSC A", DP_G2));
+			ASSERT_NE(route, nullptr) << "Both announcement orders should produce a G2 route.";
+			EXPECT_EQ(route->getAddress(), preferIPv6 ? ipv6 : ipv4)
+				<< "The lookup preference should win regardless of the last announcement.";
+		}
+	}
+}
+
+TEST(HostCache, RefreshOnlyTheAnnouncedFamily)
+{
+	CCacheManager cache;
+	cache.setNetwork(true, true, true);
+	cache.updateGateway("KN4RSC G", "192.0.2.1", DP_DEXTRA, false, false);
+	cache.updateRepeater("KN4RSC B", "KN4RSC G", "2001:db8::1", DP_DEXTRA, false, false);
+	cache.updateGateway("KN4RSC G", "2001:db8::208", DP_DEXTRA, false, false);
+	cache.updateGateway("KN4RSC G", "192.0.2.208", DP_DEXTRA, false, false);
+	cache.updateGateway("KN4RSC G", "::", DP_DEXTRA, false, false);
+	std::unique_ptr<CGatewayData> gateway(cache.findGateway("KN4RSC G"));
+	ASSERT_NE(gateway, nullptr) << "Invalid input must leave the last valid addresses intact.";
+	EXPECT_EQ(gateway->getAddress(), ipv6) << "A newer IPv4 announcement must preserve the refreshed IPv6 address.";
+	cache.disableIPv6(DP_G2);
+	std::unique_ptr<CRepeaterData> route(cache.findRepeater("KN4RSC B", DP_G2));
+	ASSERT_NE(route, nullptr) << "G2 should still have an IPv4 candidate.";
+	EXPECT_EQ(route->getAddress(), ipv4) << "The latest IPv4 address should replace the original one.";
+}
+
+TEST(HostCache, UserMovesWithoutCarryingOverGatewayAddresses)
+{
+	CCacheManager cache;
+	cache.setNetwork(true, true, true);
+	cache.updateUser("F4FXL   ", "F5ZEE  B", "F5ZEE  G", "2001:db8::208", "2026-12-23 18:59:01", DP_DEXTRA, false, false);
+	cache.updateUser("F4FXL   ", "F5ZEE  B", "F5ZEE  G", "192.0.2.208", "2026-12-23 18:59:01", DP_DEXTRA, false, false);
+	std::unique_ptr<CUserData> user(cache.findUser("F4FXL   ", DP_G2));
+	ASSERT_NE(user, nullptr) << "Two reports of one transmission should provide a route.";
+	EXPECT_EQ(user->getAddress(), ipv6) << "Equal timestamps can still supply complementary gateway addresses.";
+
+	cache.updateUser("F4FXL   ", "F5ZOW  B", "F5ZOW  G", "192.0.2.42", "2026-12-23 18:59:03", DP_DEXTRA, false, false);
+	cache.updateUser("F4FXL   ", "F5ZEE  B", "F5ZEE  G", "2001:db8::208", "2026-12-23 18:59:02", DP_DEXTRA, false, false);
+	user.reset(cache.findUser("F4FXL   ", DP_G2));
+	ASSERT_NE(user, nullptr) << "The newer user location should be routable.";
+	EXPECT_EQ(user->getRepeater(), "F5ZOW  B") << "A delayed report must not reverse the move.";
+	EXPECT_EQ(user->getGateway(), "F5ZOW  G") << "The new repeater determines the gateway.";
+	EXPECT_EQ(user->getAddress(), CIPAddress("192.0.2.42")) << "The old gateway's IPv6 address must stay with that gateway.";
+}
+
+TEST(HostCache, HostRefreshStillReplacesTheEntireSnapshot)
+{
+	CCacheManager cache;
+	cache.setNetwork(true, true, true);
+	ASSERT_TRUE(cache.updateHost("XLX208 G", {ipv4, ipv6}, DP_DCS, false)) << "Accept both DNS results.";
+	ASSERT_TRUE(cache.updateHost("XLX208 G", {ipv4}, DP_DCS, false)) << "Accept a refreshed IPv4-only host.";
+	std::unique_ptr<CGatewayData> gateway(cache.findGateway("XLX208 G"));
+	ASSERT_NE(gateway, nullptr) << "The refreshed record should exist.";
+	EXPECT_EQ(gateway->getAddress(), ipv4) << "A removed AAAA record must not survive a full host refresh.";
+}
+
 class HostCacheFile : public ::testing::Test {
 protected:
 	CCacheManager cache;

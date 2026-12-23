@@ -36,15 +36,15 @@ CGatewayRecord* CGatewayCache::find(const std::string& gateway)
 	return it == m_cache.end() ? nullptr : it->second;
 }
 
-void CGatewayCache::update(const std::string& gateway, const std::vector<CIPAddress>& addresses, DSTAR_PROTOCOL protocol, bool addrLock, bool protoLock)
+void CGatewayCache::update(const std::string& gateway, const CIPAddress& address4, const CIPAddress& address6, DSTAR_PROTOCOL protocol, bool addrLock, bool protoLock)
 {
-	if (addresses.empty())
+	if (!address4.isIPv4() && !address6.isIPv6())
 		return;
 	auto* rec = find(gateway);
 	if (rec == nullptr)
-		m_cache[gateway] = new CGatewayRecord(gateway, addresses, protocol, addrLock, protoLock);
+		m_cache[gateway] = new CGatewayRecord(gateway, address4, address6, protocol, addrLock, protoLock);
 	else
-		rec->setData(addresses, protocol, addrLock, protoLock);
+		rec->setData(address4, address6, protocol, addrLock, protoLock);
 }
 
 unsigned int CGatewayCache::getCount() const
