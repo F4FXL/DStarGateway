@@ -1,6 +1,6 @@
 /*
  *   Copyright (C) 2014 by Jonathan Naylor G4KLX
- *   Copyright (C) 2022 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -130,8 +130,6 @@ void CDGWTimeServerApp::run()
 
 bool CDGWTimeServerApp::createThread()
 {
-	m_thread = new CTimeServerThread();
-
 	TTimeServer timeserver;
 	m_config->getTimeServer(timeserver);
 

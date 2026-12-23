@@ -28,7 +28,7 @@
 #include "TimeServerThread.h"
 #include "DStarDefines.h"
 #include "Utils.h"
-#include "NetUtils.h"
+#include "G2Destination.h"
 #include "StringUtils.h"
 #include "Log.h"
 
@@ -41,8 +41,7 @@ CThread("Time Server"),
 m_callsign(),
 m_repeaters(),
 m_callsignG(),
-m_address(),
-m_addressStr(),
+m_destination(),
 m_language(LANG_ENGLISH_UK_1),
 m_format(FORMAT_VOICE_TIME),
 m_interval(INTERVAL_15MINS),
@@ -52,7 +51,6 @@ m_dataPath(""),
 m_ambeFileReader(nullptr)
 {
 	CHeaderData::initialise();
-	m_address.s_addr = INADDR_NONE; 
 }
 
 CTimeServerThread::~CTimeServerThread()
@@ -62,16 +60,12 @@ CTimeServerThread::~CTimeServerThread()
 
 	m_data.clear();
 
-	delete[] m_ambeFileReader;
+	delete m_ambeFileReader;
 }
 
 void * CTimeServerThread::Entry()
 {
-	// Wait here until we have the essentials to run
-	while (!m_killed && m_address.s_addr == INADDR_NONE && m_repeaters.size() == 0U)
-		Sleep(500UL);		// 1/2 sec
-
-	if (m_killed)
+	if (m_killed || !m_destination.getAddress().isValid() || m_repeaters.empty())
 		return nullptr;
 
 	if (m_format != FORMAT_TEXT_TIME) {
@@ -124,6 +118,12 @@ void CTimeServerThread::kill()
 
 bool CTimeServerThread::setGateway(const std::string& callsign, const std::string& rpt1, const std::string& rpt2, const std::string& rpt3, const std::string& rpt4, const std::string& address, const std::string& dataPath)
 {
+	m_destination = CG2Destination::resolve(address);
+	if (!m_destination.getAddress().isValid()) {
+		CLog::logError("Invalid or unresolved G2 gateway '%s'", address.c_str());
+		return false;
+	}
+
 	m_callsign = callsign;
 	m_callsign.resize(LONG_CALLSIGN_LENGTH - 1U, (' '));
 
@@ -148,9 +148,7 @@ bool CTimeServerThread::setGateway(const std::string& callsign, const std::strin
 
 	m_callsign.push_back(' ');
 
-	m_addressStr.assign(address);
 	m_dataPath.assign(dataPath);
-	m_address = CUDPReaderWriter::lookup(address);
 
 	return true;
 }
@@ -208,7 +206,8 @@ void CTimeServerThread::sendTime(unsigned int hour, unsigned int min)
 			break;
 	}
 
-	send(words, hour, min);
+	if (!send(words, hour, min))
+		CLog::logError("Time announcement to %s failed", m_destination.toString().c_str());
 }
 
 std::vector<std::string> CTimeServerThread::sendTimeEnGB1(unsigned int hour, unsigned int min)
@@ -988,7 +987,7 @@ bool CTimeServerThread::loadAMBE()
 	bool ret = m_ambeFileReader->read();
 
 	if (!ret) {
-		delete[] m_ambeFileReader;
+		delete m_ambeFileReader;
 		m_ambeFileReader = nullptr;
 		return false;
 	}
@@ -1023,7 +1022,7 @@ void CTimeServerThread::buildAudio(const std::vector<std::string>& words, CSlowD
 
 		// add the slow data
 		for(unsigned int i = 0U; i < m_data.size(); i++) {
-			m_data[i]->setDestination(m_address, G2_DV_PORT);
+			m_data[i]->setDestination(m_destination);
 			m_data[i]->setSeq(seqNo);
 
 			unsigned char buffer[DV_FRAME_LENGTH_BYTES];
@@ -1047,7 +1046,7 @@ void CTimeServerThread::buildAudio(const std::vector<std::string>& words, CSlowD
 		for (unsigned int i = 0U; i < 21U; i++, seqNo++) {
 			CAMBEData* dataOut = new CAMBEData;
 			unsigned char buffer[DV_FRAME_LENGTH_BYTES];
-			dataOut->setDestination(m_address, G2_DV_PORT);
+			dataOut->setDestination(m_destination);
 			dataOut->setSeq(i);
 
 			::memcpy(buffer + 0U, NULL_AMBE_DATA_BYTES, VOICE_FRAME_LENGTH_BYTES);
@@ -1072,7 +1071,7 @@ void CTimeServerThread::buildAudio(const std::vector<std::string>& words, CSlowD
 
 	CAMBEData* dataOut = new CAMBEData;
 	dataOut->setData(END_PATTERN_BYTES, DV_FRAME_LENGTH_BYTES);
-	dataOut->setDestination(m_address, G2_DV_PORT);
+	dataOut->setDestination(m_destination);
 	dataOut->setSeq(seqNo);
 	dataOut->setEnd(true);
 
@@ -1088,7 +1087,7 @@ bool CTimeServerThread::send(const std::vector<std::string> &words, unsigned int
 	header.setRptCall1(m_callsignG);
 	header.setRptCall2(m_callsign);		// Just for the slow data header
 	header.setYourCall("CQCQCQ  ");
-	header.setDestination(m_address, G2_DV_PORT);
+	header.setDestination(m_destination);
 
 	std::string slowData;
 	switch (m_language) {
@@ -1169,20 +1168,23 @@ bool CTimeServerThread::send(const std::vector<std::string> &words, unsigned int
 	std::vector<unsigned int> ids;
 	std::vector<CUDPReaderWriter *> sockets;
 	for(auto rpt : m_repeaters) {
-		auto socket = new CUDPReaderWriter("", 0U);
+		auto socket = new CUDPReaderWriter(CG2Destination::bindAddress(m_destination), 0U);
 		sockets.push_back(socket);
 		ids.push_back(CHeaderData::createId());
 	}
 
 	// open them all
-	bool allOpen = std::all_of(sockets.begin(), sockets.end(), [](CUDPReaderWriter* s) { return s->open(); });
-	if(allOpen) {
+	bool success = std::all_of(sockets.begin(), sockets.end(), [](CUDPReaderWriter* s) { return s->open(); });
+	if(success) {
 		//send headers
 		for(unsigned int i = 0; i < m_repeaters.size(); i++) {
 			CHeaderData headerCopy(header);
 			headerCopy.setId(ids[i]);
 			headerCopy.setRptCall2(m_repeaters[i]);
-			sendHeader(*(sockets[i]), headerCopy);
+			if (!sendHeader(*sockets[i], headerCopy)) {
+				success = false;
+				break;
+			}
 			Sleep(5);
 		}
 
@@ -1191,20 +1193,21 @@ bool CTimeServerThread::send(const std::vector<std::string> &words, unsigned int
 		unsigned int out = 0U;
 		auto start = std::chrono::high_resolution_clock::now();
 
-		while(loop) {
+		while(loop && success) {
 			unsigned int needed = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::high_resolution_clock::now() - start).count();
 			needed /= DSTAR_FRAME_TIME_MS;
 
-			while (out < needed) {
+			while (out < needed && success) {
 				for(unsigned int i = 0; i < m_repeaters.size(); i++) {
 					CAMBEData data(*(m_data[out]));
 					data.setId(ids[i]);
-					sendData(*(sockets[i]), data);
+					if (!sendData(*sockets[i], data)) {
+						success = false;
+						break;
+					}
 					Sleep(5);
 				}
 
-				delete m_data[out];
-				m_data[out] = nullptr;
 				out++;
 
 				if (out >= m_data.size()) {
@@ -1215,6 +1218,8 @@ bool CTimeServerThread::send(const std::vector<std::string> &words, unsigned int
 		}
 	}
 
+	for (auto frame : m_data)
+		delete frame;
 	m_data.clear();
 
 	for(auto socket : sockets) {
@@ -1222,7 +1227,7 @@ bool CTimeServerThread::send(const std::vector<std::string> &words, unsigned int
 		delete socket;
 	}
 
-	return true;
+	return success;
 }
 
 
