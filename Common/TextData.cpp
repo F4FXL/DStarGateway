@@ -24,17 +24,6 @@
 #include "TextData.h"
 #include "DStarDefines.h"
 #include "Utils.h"
-#include "NetUtils.h"
-
-CTextData::CTextData(LINK_STATUS status, const std::string& reflector, const std::string& text, const in_addr& address, unsigned int port, bool temporary) :
-CTextData(status, reflector, text, CNetUtils::fromIPv4(address, port), temporary)
-{
-}
-
-CTextData::CTextData(const std::string& text, const in_addr& address, unsigned int port, bool temporary) :
-CTextData(text, CNetUtils::fromIPv4(address, port), temporary)
-{
-}
 
 CTextData::CTextData(const std::string& text, const CIPEndpoint& destination, bool temporary) :
 CTextData(LS_NONE, "", text, destination, temporary)
@@ -92,11 +81,6 @@ unsigned int CTextData::getHBRepeaterData(unsigned char *data, unsigned int leng
 		::memcpy(data + 26U, m_reflector, 8U);
 		return 34U;
 	}
-}
-
-in_addr CTextData::getAddress() const
-{
-	return CNetUtils::toIPv4(m_destination.getAddress());
 }
 
 unsigned int CTextData::getPort() const

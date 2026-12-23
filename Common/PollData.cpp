@@ -22,14 +22,8 @@
 #include <cstring>
 
 #include "PollData.h"
-#include "NetUtils.h"
 #include "DStarDefines.h"
 #include "Utils.h"
-
-CPollData::CPollData(const std::string& data1, const std::string& data2, DIRECTION direction, const in_addr& yourAddress, unsigned int yourPort, unsigned int myPort) :
-CPollData(data1, data2, direction, CNetUtils::fromIPv4(yourAddress, yourPort), myPort)
-{
-}
 
 CPollData::CPollData(const std::string& data1, const std::string& data2, DIRECTION direction, const CIPEndpoint& destination, unsigned int myPort) :
 m_data1(data1),
@@ -43,11 +37,6 @@ m_myPort(myPort)
 	assert(destination.getPort() > 0U);
 }
 
-CPollData::CPollData(const std::string& data, const in_addr& yourAddress, unsigned int yourPort, unsigned int myPort) :
-CPollData(data, CNetUtils::fromIPv4(yourAddress, yourPort), myPort)
-{
-}
-
 CPollData::CPollData(const std::string& data, const CIPEndpoint& destination, unsigned int myPort) :
 m_data1(data),
 m_data2(),
@@ -58,11 +47,6 @@ m_destination(destination),
 m_myPort(myPort)
 {
 	assert(destination.getPort() > 0U);
-}
-
-CPollData::CPollData(const in_addr& yourAddress, unsigned int yourPort, unsigned int myPort) :
-CPollData(CNetUtils::fromIPv4(yourAddress, yourPort), myPort)
-{
 }
 
 CPollData::CPollData(const CIPEndpoint& destination, unsigned int myPort) :
@@ -92,11 +76,6 @@ CPollData::~CPollData()
 {
 }
 
-bool CPollData::setDExtraData(const unsigned char* data, unsigned int length, const in_addr& yourAddress, unsigned int yourPort, unsigned int myPort)
-{
-	return setDExtraData(data, length, CNetUtils::fromIPv4(yourAddress, yourPort), myPort);
-}
-
 bool CPollData::setDExtraData(const unsigned char* data, unsigned int length, const CIPEndpoint& sender, unsigned int myPort)
 {
 	assert(data != NULL);
@@ -113,11 +92,6 @@ bool CPollData::setDExtraData(const unsigned char* data, unsigned int length, co
 	m_myPort      = myPort;
 
 	return true;
-}
-
-bool CPollData::setDCSData(const unsigned char* data, unsigned int length, const in_addr& yourAddress, unsigned int yourPort, unsigned int myPort)
-{
-	return setDCSData(data, length, CNetUtils::fromIPv4(yourAddress, yourPort), myPort);
 }
 
 bool CPollData::setDCSData(const unsigned char* data, unsigned int length, const CIPEndpoint& sender, unsigned int myPort)
@@ -151,11 +125,6 @@ bool CPollData::setDCSData(const unsigned char* data, unsigned int length, const
 	return true;
 }
 
-bool CPollData::setCCSData(const unsigned char* data, unsigned int length, const in_addr& yourAddress, unsigned int yourPort, unsigned int myPort)
-{
-	return setCCSData(data, length, CNetUtils::fromIPv4(yourAddress, yourPort), myPort);
-}
-
 bool CPollData::setCCSData(const unsigned char* data, unsigned int length, const CIPEndpoint& sender, unsigned int myPort)
 {
 	assert(data != NULL);
@@ -170,11 +139,6 @@ bool CPollData::setCCSData(const unsigned char* data, unsigned int length, const
 	m_myPort      = myPort;
 
 	return true;
-}
-
-bool CPollData::setDPlusData(const unsigned char* data, unsigned int length, const in_addr& yourAddress, unsigned int yourPort, unsigned int myPort)
-{
-	return setDPlusData(data, length, CNetUtils::fromIPv4(yourAddress, yourPort), myPort);
 }
 
 bool CPollData::setDPlusData(const unsigned char* /*data*/, unsigned int length, const CIPEndpoint& sender, unsigned int myPort)
@@ -292,11 +256,6 @@ void CPollData::setData2(const std::string& data)
 bool CPollData::isDongle() const
 {
 	return m_dongle;
-}
-
-in_addr CPollData::getYourAddress() const
-{
-	return CNetUtils::toIPv4(m_destination.getAddress());
 }
 
 unsigned int CPollData::getYourPort() const

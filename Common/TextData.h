@@ -21,7 +21,6 @@
 #pragma once
 
 #include <string>
-#include <netinet/in.h>
 #include "IPEndpoint.h"
 
 #include "Defs.h"
@@ -31,16 +30,12 @@ public:
 	CTextData(LINK_STATUS status, const std::string& reflector, const std::string& text, const CIPEndpoint& destination, bool temporary = false);
 	CTextData(const std::string& text, const CIPEndpoint& destination, bool temporary = true);
 
-	CTextData(LINK_STATUS status, const std::string& reflector, const std::string& text, const in_addr& address, unsigned int port, bool temporary = false);
-	CTextData(const std::string& text, const in_addr& address, unsigned int port, bool temporary = true);
 	virtual ~CTextData();
 
 	unsigned int getHBRepeaterData(unsigned char* data, unsigned int length) const;
 
 	const CIPEndpoint& getDestination() const { return m_destination; }
 
-	// Compatibility with IPv4-only controllers.
-	in_addr      getAddress() const;
 	unsigned int getPort() const;
 
 private:

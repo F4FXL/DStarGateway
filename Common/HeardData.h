@@ -19,7 +19,6 @@
  */
 
 #pragma once
-#include <netinet/in.h>
 
 #include "DStarDefines.h"
 #include "HeaderData.h"
@@ -33,7 +32,6 @@ public:
 	~CHeardData();
 
 	bool setIcomRepeaterData(const unsigned char* data, unsigned int length, const CIPEndpoint& sender);
-	bool setIcomRepeaterData(const unsigned char* data, unsigned int length, const in_addr& address, unsigned int port);
 
 	unsigned int getCCSData(unsigned char* data, unsigned int length) const;
 
@@ -43,9 +41,6 @@ public:
 	void setDestination(const CIPEndpoint& destination) { m_destination = destination; }
 	const CIPEndpoint& getDestination() const { return m_destination; }
 
-	void setDestination(const in_addr& address, unsigned int port);
-
-	in_addr      getAddress() const;
 	unsigned int getPort() const;
 
 private:

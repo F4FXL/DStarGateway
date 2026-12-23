@@ -1,5 +1,5 @@
 /*
- *   Copyright (C) 2021-2023 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -30,16 +30,16 @@ namespace HeardDataTests
     {
         CHeardData hdata;
 
-        in_addr addr;
-        addr.s_addr=123;
+        const CIPEndpoint sender(CIPAddress("192.0.2.123"), 456U);
 
         std::string data("0123456789abcdefghijklmnopqrstuvwxyz");
 
-        hdata.setIcomRepeaterData((const unsigned char*)data.c_str(), data.length(), addr, 456U);
+        ASSERT_TRUE(hdata.setIcomRepeaterData((const unsigned char*)data.c_str(), data.length(), sender))
+            << "The Icom heard frame should decode successfully.";
 
         EXPECT_STREQ(hdata.getUser().c_str(),     "abcdefgh") << "User not correctly set";
         EXPECT_STREQ(hdata.getRepeater().c_str(), "ijklmnop") << "Repeater not correctly set";
-        EXPECT_EQ(hdata.getAddress().s_addr, 123) << "Addr not correctly set";
+        EXPECT_EQ(hdata.getDestination(), sender) << "The Icom sender should be preserved";
         EXPECT_EQ(hdata.getPort(), 456) << "Port not correctly set";
     }
 }

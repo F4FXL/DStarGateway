@@ -23,7 +23,6 @@
 
 #include "DStarDefines.h"
 #include "CCSData.h"
-#include "NetUtils.h"
 #include "Utils.h"
 
 CCCSData::CCCSData(const std::string& local, double latitude, double longitude, double frequency, double offset, const std::string& description1, const std::string& description2, const std::string& url, CC_TYPE type) :
@@ -76,11 +75,6 @@ m_myPort(0U)
 
 CCCSData::~CCCSData()
 {
-}
-
-bool CCCSData::setCCSData(const unsigned char *data, unsigned int length, const in_addr& yourAddress, unsigned int yourPort, unsigned int myPort)
-{
-	return setCCSData(data, length, CNetUtils::fromIPv4(yourAddress, yourPort), myPort);
 }
 
 bool CCCSData::setCCSData(const unsigned char *data, unsigned int length, const CIPEndpoint& sender, unsigned int myPort)
@@ -180,16 +174,6 @@ std::string CCCSData::getRemote() const
 CC_TYPE CCCSData::getType() const
 {
 	return m_type;
-}
-
-void CCCSData::setDestination(const in_addr& address, unsigned int port)
-{
-	setDestination(CNetUtils::fromIPv4(address, port));
-}
-
-in_addr CCCSData::getYourAddress() const
-{
-	return CNetUtils::toIPv4(m_destination.getAddress());
 }
 
 unsigned int CCCSData::getYourPort() const

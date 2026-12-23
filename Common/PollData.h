@@ -21,7 +21,6 @@
 #pragma once
 
 #include <string>
-#include <netinet/in.h>
 #include "IPEndpoint.h"
 
 #include "Defs.h"
@@ -32,10 +31,6 @@ public:
 	CPollData(const std::string& data, const CIPEndpoint& destination, unsigned int myPort = 0U);
 	CPollData(const CIPEndpoint& destination, unsigned int myPort = 0U);
 
-	// IPv4 compatibility overloads.
-	CPollData(const std::string& data1, const std::string& data2, DIRECTION direction, const in_addr& yourAddress, unsigned int yourPort, unsigned int myPort = 0U);
-	CPollData(const std::string& data, const in_addr& yourAddress, unsigned int yourPort, unsigned int myPort = 0U);
-	CPollData(const in_addr& yourAddress, unsigned int yourPort, unsigned int myPort = 0U);
 	CPollData();
 	~CPollData();
 
@@ -43,12 +38,6 @@ public:
 	bool setDPlusData(const unsigned char* data, unsigned int length, const CIPEndpoint& sender, unsigned int myPort);
 	bool setDCSData(const unsigned char* data, unsigned int length, const CIPEndpoint& sender, unsigned int myPort);
 	bool setCCSData(const unsigned char* data, unsigned int length, const CIPEndpoint& sender, unsigned int myPort);
-
-	// IPv4 compatibility overloads.
-	bool setDExtraData(const unsigned char* data, unsigned int length, const in_addr& yourAddress, unsigned int yourPort, unsigned int myPort);
-	bool setDPlusData(const unsigned char* data, unsigned int length, const in_addr& yourAddress, unsigned int yourPort, unsigned int myPort);
-	bool setDCSData(const unsigned char* data, unsigned int length, const in_addr& yourAddress, unsigned int yourPort, unsigned int myPort);
-	bool setCCSData(const unsigned char* data, unsigned int length, const in_addr& yourAddress, unsigned int yourPort, unsigned int myPort);
 
 	unsigned int getDExtraData(unsigned char* data, unsigned int length) const;
 	unsigned int getDPlusData(unsigned char* data, unsigned int length) const;
@@ -66,7 +55,6 @@ public:
 	void setDestination(const CIPEndpoint& destination) { m_destination = destination; }
 	const CIPEndpoint& getDestination() const { return m_destination; }
 
-	in_addr      getYourAddress() const;
 	unsigned int getYourPort() const;
 	unsigned int getMyPort() const;
 

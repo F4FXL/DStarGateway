@@ -20,7 +20,6 @@
 
 #pragma once
 
-#include <netinet/in.h>
 #include "IPEndpoint.h"
 #include <string>
 
@@ -40,21 +39,15 @@ public:
 
 	bool setCCSData(const unsigned char* data, unsigned int length, const CIPEndpoint& sender, unsigned int myPort);
 
-	// IPv4 compatibility overloads.
-	bool setCCSData(const unsigned char* data, unsigned int length, const in_addr& yourAddress, unsigned int yourPort, unsigned int myPort);
-
 	unsigned int getCCSData(unsigned char* data, unsigned int length) const;
 
 	void setDestination(const CIPEndpoint& destination) { m_destination = destination; }
 	const CIPEndpoint& getDestination() const { return m_destination; }
 
-	void setDestination(const in_addr& address, unsigned int port);
-
 	std::string  getLocal() const;
 	std::string  getRemote() const;
 	CC_TYPE      getType() const;
 
-	in_addr      getYourAddress() const;
 	unsigned int getYourPort() const;
 	unsigned int getMyPort() const;
 

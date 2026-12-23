@@ -115,23 +115,22 @@ TEST_F(RepeaterEndpoints, SendsToConfiguredPeer)
 
 TEST(RepeaterFrames, TextAndStatusWireFormat)
 {
-	const auto legacy = CNetUtils::toIPv4(v4.getAddress());
 	CTextData text(LS_LINKED_DCS, "XLX208 C", "Linked", v6);
-	CTextData old(LS_LINKED_DCS, "XLX208 C", "Linked", legacy, v4.getPort());
+	CTextData text4(LS_LINKED_DCS, "XLX208 C", "Linked", v4);
 	std::array<unsigned char, 34> bytes{}, expected{};
 	ASSERT_EQ(text.getHBRepeaterData(bytes.data(), bytes.size()), 34U) << "Permanent text is 34 bytes.";
-	ASSERT_EQ(old.getHBRepeaterData(expected.data(), expected.size()), 34U) << "The legacy constructor should still work.";
+	ASSERT_EQ(text4.getHBRepeaterData(expected.data(), expected.size()), 34U) << "Permanent text should also occupy 34 bytes over IPv4.";
 	EXPECT_EQ(bytes, expected) << "Changing the transport must not alter text bytes.";
 	EXPECT_EQ(text.getDestination(), v6) << "Permanent text should carry the IPv6 endpoint.";
-	EXPECT_EQ(old.getDestination(), v4) << "The IPv4 adapter should preserve the port.";
-	EXPECT_EQ(text.getAddress().s_addr, INADDR_NONE) << "IPv6 must not be truncated into an IPv4 address.";
+	EXPECT_EQ(text4.getDestination(), v4) << "Permanent text should carry the IPv4 endpoint.";
 	CTextData temporary("Ready", v6);
 	EXPECT_EQ(temporary.getHBRepeaterData(bytes.data(), bytes.size()), 25U) << "Temporary text is 25 bytes.";
 	EXPECT_EQ(bytes[4], 1U) << "The temporary text flag should be set.";
 	CStatusData status("Ready", 2U);
-	status.setDestination(legacy, v4.getPort());
-	EXPECT_EQ(status.getDestination(), v4) << "Legacy status destinations should use host-order ports.";
+	status.setDestination(v4);
+	EXPECT_EQ(status.getDestination(), v4) << "The status should carry the IPv4 endpoint.";
 	status.setDestination(v6);
+	EXPECT_EQ(status.getDestination(), v6) << "The status should retain the scoped IPv6 destination.";
 	ASSERT_EQ(status.getHBRepeaterData(bytes.data(), bytes.size()), 26U) << "Status is 26 bytes.";
 	EXPECT_EQ(bytes[5], 2U) << "The status index should stay in byte five.";
 	EXPECT_EQ(std::string(bytes.begin() + 6, bytes.begin() + 26), "Ready               ")

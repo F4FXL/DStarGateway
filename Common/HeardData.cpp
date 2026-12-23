@@ -22,7 +22,6 @@
 #include <cstring>
 
 #include "HeardData.h"
-#include "NetUtils.h"
 
 CHeardData::CHeardData() :
 m_reflector(),
@@ -55,11 +54,6 @@ m_destination()
 
 CHeardData::~CHeardData()
 {
-}
-
-bool CHeardData::setIcomRepeaterData(const unsigned char *data, unsigned int length, const in_addr& address, unsigned int port)
-{
-	return setIcomRepeaterData(data, length, CNetUtils::fromIPv4(address, port));
 }
 
 bool CHeardData::setIcomRepeaterData(const unsigned char *data, unsigned int length, const CIPEndpoint& sender)
@@ -122,16 +116,6 @@ std::string CHeardData::getRepeater() const
 std::string CHeardData::getUser() const
 {
 	return m_user;
-}
-
-void CHeardData::setDestination(const in_addr& address, unsigned int port)
-{
-	setDestination(CNetUtils::fromIPv4(address, port));
-}
-
-in_addr CHeardData::getAddress() const
-{
-	return CNetUtils::toIPv4(m_destination.getAddress());
 }
 
 unsigned int CHeardData::getPort() const

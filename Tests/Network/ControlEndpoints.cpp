@@ -31,17 +31,14 @@ template<class Frame>
 void checkPeer(const Frame& frame, const CIPEndpoint& peer)
 {
 	EXPECT_EQ(frame.getDestination(), peer) << "The control frame should retain the remote address and port.";
-	EXPECT_EQ(frame.getYourPort(), peer.getPort()) << "The compatibility getter should return the remote port.";
+	EXPECT_EQ(frame.getYourPort(), peer.getPort()) << "The remote port should match the destination.";
 	EXPECT_EQ(frame.getMyPort(), localPort) << "The local port should remain independent of the remote port.";
-	EXPECT_EQ(frame.getYourAddress().s_addr, peer == peer4 ? htonl(0xC0000201U) : INADDR_NONE)
-		<< "The legacy address should preserve IPv4 or return INADDR_NONE for IPv6.";
 }
 
-TEST(ControlEndpoints, LegacyAndCopies)
+TEST(ControlEndpoints, ChangeFamilyAndCopy)
 {
-	const in_addr address{htonl(0xC0000201U)};
-	CConnectData connect(CT_LINK1, address, peer4.getPort(), localPort);
-	CPollData poll(address, peer4.getPort(), localPort);
+	CConnectData connect(CT_LINK1, peer4, localPort);
+	CPollData poll(peer4, localPort);
 	checkPeer(connect, peer4);
 	checkPeer(poll, peer4);
 	connect.setDestination(peer6);
@@ -51,6 +48,8 @@ TEST(ControlEndpoints, LegacyAndCopies)
 	savedPoll = poll;
 	connect.setDestination(peer4);
 	poll.setDestination(peer4);
+	checkPeer(connect, peer4);
+	checkPeer(poll, peer4);
 	checkPeer(savedConnect, peer6);
 	checkPeer(savedPoll, peer6);
 }
@@ -136,7 +135,7 @@ TEST(ControlEndpoints, CCSMessage)
 	EXPECT_EQ(data.getRemote(), "F5ZEE  B") << "The remote callsign should preserve its padding and module B.";
 	checkPeer(data, peer6);
 	const auto copy = data;
-	data.setDestination(in_addr{htonl(0xC0000201U)}, peer4.getPort());
+	data.setDestination(peer4);
 	checkPeer(data, peer4);
 	checkPeer(copy, peer6);
 }

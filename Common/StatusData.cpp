@@ -24,7 +24,6 @@
 #include "StatusData.h"
 #include "DStarDefines.h"
 #include "Utils.h"
-#include "NetUtils.h"
 
 CStatusData::CStatusData(const std::string& text, unsigned int n) :
 m_data(NULL),
@@ -60,16 +59,6 @@ unsigned int CStatusData::getHBRepeaterData(unsigned char *data, unsigned int le
 	::memcpy(data + 6U, m_data, 20U);
 
 	return 26U;
-}
-
-void CStatusData::setDestination(const in_addr& address, unsigned int port)
-{
-	setDestination(CNetUtils::fromIPv4(address, port));
-}
-
-in_addr CStatusData::getAddress() const
-{
-	return CNetUtils::toIPv4(m_destination.getAddress());
 }
 
 unsigned int CStatusData::getPort() const

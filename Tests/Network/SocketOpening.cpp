@@ -459,13 +459,13 @@ TEST(SocketOpening, CCSIPv4AndIcomHeard)
 	CHeardData heard;
 	std::array<unsigned char, 26> raw;
 	raw.fill('A');
-	ASSERT_TRUE(heard.setIcomRepeaterData(raw.data(), raw.size(), in_addr{htonl(INADDR_LOOPBACK)}, handler.getPort()))
+	ASSERT_TRUE(heard.setIcomRepeaterData(raw.data(), raw.size(), target))
 		<< "The Icom decoder should accept fixed-width callsigns without terminators.";
 	EXPECT_EQ(heard.getUser(), "AAAAAAAA") << "The user field should contain exactly AAAAAAAA.";
 	EXPECT_EQ(heard.getRepeater(), "AAAAAAAA") << "The repeater field should contain exactly AAAAAAAA.";
 	EXPECT_EQ(heard.getDestination(), target) << "The Icom frame should retain the supplied IPv4 endpoint.";
 	const CHeardData copy(heard);
-	EXPECT_EQ(copy.getAddress().s_addr, htonl(INADDR_LOOPBACK))
+	EXPECT_EQ(copy.getDestination(), target)
 		<< "Copying the heard frame should preserve IPv4 loopback.";
 	EXPECT_EQ(copy.getPort(), handler.getPort()) << "Copying the heard frame should preserve the UDP port.";
 	handler.close();
@@ -500,7 +500,7 @@ TEST_F(SocketOpeningIPv6, DCSReceivesIPv6AndIPv4Polls)
 	ASSERT_NE(pool.getIncomingHandler(), nullptr) << "The DCS pool should open a dual-stack listener.";
 	CUDPReaderWriter client("127.0.0.1", "::1", 0);
 	ASSERT_TRUE(client.open()) << "The DCS client should bind both loopback families.";
-	CPollData outgoing("F5ZEE  B", "DCS999 A", DIR_OUTGOING, in_addr{htonl(INADDR_LOOPBACK)}, port);
+	CPollData outgoing("F5ZEE  B", "DCS999 A", DIR_OUTGOING, CIPEndpoint(CIPAddress("127.0.0.1"), port));
 	std::array<unsigned char, 22> poll{};
 	auto length = outgoing.getDCSData(poll.data(), poll.size());
 	ASSERT_EQ(length, 17U) << "The encoded DCS poll should contain 17 bytes.";

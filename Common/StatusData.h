@@ -21,7 +21,6 @@
 #pragma once
 
 #include <string>
-#include <netinet/in.h>
 #include "IPEndpoint.h"
 
 class CStatusData {
@@ -32,12 +31,9 @@ public:
 	unsigned int getHBRepeaterData(unsigned char* data, unsigned int length) const;
 
 	void setDestination(const CIPEndpoint& destination) { m_destination = destination; }
-	void setDestination(const in_addr& address, unsigned int port);
 
 	const CIPEndpoint& getDestination() const { return m_destination; }
 
-	// Compatibility with IPv4-only controllers.
-	in_addr      getAddress() const;
 	unsigned int getPort() const;
 
 private:
