@@ -24,17 +24,18 @@
 - [5. Contributing](#5-contributing)
   - [5.1. Work Flow](#51-work-flow)
   - [5.2. Continuous Integration](#52-continuous-integration)
-- [6. Version History](#6-version-history)
-  - [6.1. Version 1.1](#61-version-11)
-  - [6.2. Version 1.0](#62-version-10)
-  - [6.3. Version 0.7](#63-version-07)
-  - [6.4. Version 0.6](#64-version-06)
-  - [6.5. Version 0.5](#65-version-05)
-  - [6.6. Version 0.4](#66-version-04)
-  - [6.7. Version 0.3](#67-version-03)
-  - [6.8. Version 0.2](#68-version-02)
-  - [6.9. Version 0.1](#69-version-01)
-- [7. Future](#7-future)
+- [6. Used ports](#6-used-ports)
+- [7. Version History](#7-version-history)
+  - [7.1. Version 1.1](#71-version-11)
+  - [7.2. Version 1.0](#72-version-10)
+  - [7.3. Version 0.7](#73-version-07)
+  - [7.4. Version 0.6](#74-version-06)
+  - [7.5. Version 0.5](#75-version-05)
+  - [7.6. Version 0.4](#76-version-04)
+  - [7.7. Version 0.3](#77-version-03)
+  - [7.8. Version 0.2](#78-version-02)
+  - [7.9. Version 0.1](#79-version-01)
+- [8. Future](#8-future)
 
 
 # 1. Introduction
@@ -161,11 +162,22 @@ I Use [Git flow](https://danielkummer.github.io/git-flow-cheatsheet/) as my work
 I have added some basic CI using CircleCI [![F4FXL](https://circleci.com/gh/F4FXL/DStarGateway.svg?style=svg)](https://app.circleci.com/pipelines/github/F4FXL/DStarGateway?filter=all) I am trying to rewrite the code so that it can be put into some Behavior Driven Development scheme. This is a long haul task and I'll try do do it on the go while changing/adding stuff.
 The testing framwework used is Google Test.
 
-# 6. Version History
-## 6.1. Version 1.1
+# 6. Used ports
+DStar Gateway uses following ports, it is always ideal to have them open to the outside world.
+| Protocol | IPv4 | IPv6 | Remarks |
+| -------- | -----| ---- | ------- |
+| DPlus    | 20001| 20001|
+| DExtra   | 30001| 30001|
+| DCS      | 30051| 30051|
+| G2       | 40001|  9011| This was originally put into place by N7TAE in QNetGateway
+
+
+# 7. Version History
+## 7.1. Version 1.1
+- [**Improvement**] DStarGateway is now fully dual stack capable ([#35](https://github.com/F4FXL/DStarGateway/issues/35))
 - [**Bugfix**] Fix disabling ircddb logging galso disables cache update ([#75](https://github.com/F4FXL/DStarGateway/issues/75))
 - [**Bugfix**] Fix crash on malformed NAT Traversal irc messag, thanks @V-i-x-x ([#74](https://github.com/F4FXL/DStarGateway/pull/74))
-## 6.2. Version 1.0
+## 7.2. Version 1.0
 - [**Improvement**] Add portugues audio files, thanks @PY4Ei ([#73](https://github.com/F4FXL/DStarGateway/issues/73))
 - [**Bugfix**] Fix crash on empty RS-MS1A sender field, thanks @ewpratten ([#71](https://github.com/F4FXL/DStarGateway/pull/71))
 - [**Bugfix**] Fix duplicate G2 routes ([#64](https://github.com/F4FXL/DStarGateway/issues/64))
@@ -187,13 +199,13 @@ The testing framwework used is Google Test.
 - [**Bugfix**] Fix #38 g++ 13 build ([#38](https://github.com/F4FXL/DStarGateway/issues/38))
 - [**Bugfix**] Add support for libgps API version greater than 10([#39](https://github.com/F4FXL/DStarGateway/issues/39))
 - [**Bugfix**] Fix Dongles requires a Frequency ([#15](https://github.com/F4FXL/DStarGateway/issues/15))
-## 6.3. Version 0.7
+## 7.3. Version 0.7
 - [**Bugfix**] Unknow repeater entries in log when using Icom Hardware ([#34](https://github.com/F4FXL/DStarGateway/issues/34))
 - [**Bugfix**] Malformed callsign in some cases when using DV-G (NMEA) ([#33](https://github.com/F4FXL/DStarGateway/issues/33))
 - [**Bugfix**] Crash on startup with Icom Hardware. Thanks to Josh AB9FT for reporting the issue.([#31](https://github.com/F4FXL/DStarGateway/issues/31))
 - [**Improvement**] Add/Fix DPRS Object support([#28](https://github.com/F4FXL/DStarGateway/issues/28))
 - [**Improvement**] Log incoming DPRS frames so they can be used in e.g. dashboards([#29](https://github.com/F4FXL/DStarGateway/issues/29))
-## 6.4. Version 0.6
+## 7.4. Version 0.6
 - [**Improvement**] Add DRats Support ([#24](https://github.com/F4FXL/DStarGateway/issues/24))
 - [**Improvement**] Add call sign lists ([#22](https://github.com/F4FXL/DStarGateway/issues/22))
 - [**Improvement**] Add a way to override Slow Data in VoiceTransmit ([#23](https://github.com/F4FXL/DStarGateway/issues/23))
@@ -201,7 +213,7 @@ The testing framwework used is Google Test.
 - [**Improvement**] Gracefully exit on SIGINT and SIGTERM ([#21](https://github.com/F4FXL/DStarGateway/issues/21)). DStarGateway can also be run as a "forking" daemon. This might be required for distros still using sysv. Systemd can live without it.
 - [**Improvement**] Add text transmit utility dgwtexttransmit ([#18](https://github.com/F4FXL/DStarGateway/issues/18))
 - [**Improvement**] Add voice transmit utility dgwvoicetransmit ([#18](https://github.com/F4FXL/DStarGateway/issues/18))
-## 6.5. Version 0.5
+## 7.5. Version 0.5
 - [**Improvement**] Add remote control utility dgwremotecontrol ([#17](https://github.com/F4FXL/DStarGateway/issues/17))
 - [**Bugfix**] Two simultaneous incoming G2 streams would fail to be transmitted on dual band repeaters ([#16](https://github.com/F4FXL/DStarGateway/issues/16))
 - [**Improvement**] Add NAT Traversal for G2 and DExtra, using IRCDDB as a Rendez Vous server ([#5](https://github.com/F4FXL/DStarGateway/issues/5))
@@ -209,23 +221,23 @@ The testing framwework used is Google Test.
 - [**Bugfix**] Failed to download XLX Hosts when URL contains a = sign ([#14](https://github.com/F4FXL/DStarGateway/issues/14))
 - [**Bugfix**] Remote control connection failed ([#13](https://github.com/F4FXL/DStarGateway/issues/13))
 - [**Bugfix**] Trying to connect to ghost ircDDB when no ircDDB is configured
-## 6.6. Version 0.4
+## 7.6. Version 0.4
 - [**Improvement**] Add APRS status link feature ([#8](https://github.com/F4FXL/DStarGateway/issues/8))
 - [**Bugfix**] Positions received over radio were not sent to APRS-IS when GPDS connection failed. ([#7](https://github.com/F4FXL/DStarGateway/issues/7))
 - [**Improvement**] Bring back GPSD support ([#6](https://github.com/F4FXL/DStarGateway/issues/6))
 - [**Improvement**] Log enhancements ([#4](https://github.com/F4FXL/DStarGateway/issues/4))
-## 6.7. Version 0.3
+## 7.7. Version 0.3
 - [**Improvement**] Get rid of libconfig++ dependency. When upgrading from earlier version you need to manualy delete the config file before reinstalling.
-## 6.8. Version 0.2
+## 7.8. Version 0.2
 - [**Bugfix**] ircDDBFreeze when repeater not found ([#1](https://github.com/F4FXL/DStarGateway/issues/1))
 - Code sanitization
-## 6.9. Version 0.1
+## 7.9. Version 0.1
 First working version
-# 7. Future
+# 8. Future
 I started this during my 2021 seasons holiday. It took me almost 8 days to get to a workable version. Here are a couple of stuff I'd like to do :
 - &#9745; Better NatTraversal
   - No banging on every gateway: use ircDDB (or something else) as mitigation server to notify peer
-  - Support for all protocols (G2, DExtra, DPlus) DCS does nto make sense as it was historically never used as protocol for linking repeaters
+  - Support for all protocols (G2, DExtra, DPlus, DCS) 
 - &#9745; Send the connection status to APRS-IS as a status frame
 - &#9745; Reinstantiate DRATS
 - &#9745; Migrate all the "accessories" (VoiceTransmit, RemoteControl ...)
