@@ -5,6 +5,8 @@ Copyright (C) 2010-2011   Michael Dirska, DL1BFF (dl1bff@mdx.de)
 Copyright (C) 2011,2012   Jonathan Naylor, G4KLX
 Copyright (c) 2017 by Thomas A. Early
 
+Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
+
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
 the Free Software Foundation, either version 2 of the License, or
@@ -32,12 +34,19 @@ struct CIRCDDBClientPrivate
 };
 
 CIRCDDBClient::CIRCDDBClient(const std::string& hostName, unsigned int port, const std::string& callsign, const std::string& password, const std::string& versionInfo, const std::string& localAddr, bool isQuadNet ) :
+CIRCDDBClient(hostName, port, callsign, password, versionInfo, localAddr.empty() ? "0.0.0.0" : localAddr, "", false, isQuadNet)
+{
+}
+
+CIRCDDBClient::CIRCDDBClient(const std::string& hostName, unsigned int port, const std::string& callsign,
+                             const std::string& password, const std::string& versionInfo, const std::string& address4,
+                             const std::string& address6, bool preferIPv6, bool isQuadNet) :
 m_d(new CIRCDDBClientPrivate),
 m_isQuadNet(isQuadNet)
 {
 	std::string update_channel("#dstar");
 	m_d->m_app = new IRCDDBApp(update_channel);
-	m_d->client = new IRCClient(m_d->m_app, update_channel, hostName, port, callsign, password, versionInfo, localAddr);
+	m_d->client = new IRCClient(m_d->m_app, update_channel, hostName, port, callsign, password, versionInfo, address4, address6, preferIPv6);
 }
 
 CIRCDDBClient::~CIRCDDBClient()

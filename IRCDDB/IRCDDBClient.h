@@ -5,6 +5,8 @@ CIRCDDB - ircDDB client library in C++
 Copyright (C) 2010-2011   Michael Dirska, DL1BFF (dl1bff@mdx.de)
 Copyright (C) 2011,2012   Jonathan Naylor, G4KLX
 
+Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
+
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
 the Free Software Foundation, either version 2 of the License, or
@@ -34,6 +36,9 @@ class CIRCDDBClient : public CIRCDDB{
 public:
 	CIRCDDBClient(const std::string& hostName, unsigned int port, const std::string& callsign, const std::string& password, const std::string& versionInfo,
 		const std::string& localAddr = std::string(""), bool isQuadNet = false);
+	CIRCDDBClient(const std::string& hostName, unsigned int port, const std::string& callsign, const std::string& password,
+	              const std::string& versionInfo, const std::string& address4, const std::string& address6,
+	              bool preferIPv6, bool isQuadNet);
 	~CIRCDDBClient();
 
 	// A false return implies a network error, or unable to log in
@@ -143,5 +148,3 @@ private:
 	struct CIRCDDBClientPrivate * const m_d;
 	bool m_isQuadNet;
 };
-
-
