@@ -18,6 +18,7 @@
 
 #pragma once
 
+#include <list>
 #include <string>
 #include <vector>
 
@@ -45,7 +46,21 @@ public:
 
 private:
     bool readPackets();
-    CG2ProtocolHandler* getHandler(const CIPEndpoint& peer, bool incoming);
+    enum class Lookup { Incoming, Outgoing, Exact };
+    CG2ProtocolHandler* getHandler(const CIPEndpoint& peer, Lookup lookup);
+
+    // A cached IRC route may send its header before the NAT probe arrives.
+    struct OutgoingStream {
+        OutgoingStream(const CHeaderData& original, const CIPEndpoint& target) :
+            header(original), destination(target) { inactivity.start(); }
+
+        CHeaderData header;
+        CIPEndpoint destination;
+        CTimer inactivity{1000U, CG2ProtocolHandler::INACTIVITY_SECONDS};
+    };
+
+    std::list<OutgoingStream> m_streams;
+    std::list<OutgoingStream>::iterator findStream(const CIPEndpoint& peer, unsigned int id);
 
     CUDPReaderWriter m_socket;
     std::vector<CG2ProtocolHandler *> m_pool;

@@ -35,6 +35,8 @@ enum G2_TYPE {
 
 class CG2ProtocolHandler {
 public:
+	static constexpr unsigned int INACTIVITY_SECONDS = 29U;
+
 	CG2ProtocolHandler(CUDPReaderWriter* socket, const CIPEndpoint& destination, unsigned int bufferSize);
 	~CG2ProtocolHandler();
 

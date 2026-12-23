@@ -35,7 +35,7 @@ m_type(GT_NONE),
 m_buffer(nullptr),
 m_length(0U),
 m_address(destination),
-m_inactivityTimer(1000U, 29U),
+m_inactivityTimer(1000U, INACTIVITY_SECONDS),
 m_id(0U)
 {
 	m_inactivityTimer.start();

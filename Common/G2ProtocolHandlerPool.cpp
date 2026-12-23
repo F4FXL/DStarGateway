@@ -16,6 +16,7 @@
  *   Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
  */
 
+#include <algorithm>
 #include <cassert>
 #include <cstring>
 #include "Log.h"
@@ -53,6 +54,7 @@ void CG2ProtocolHandlerPool::close()
         delete handler;
     }
     m_pool.clear();
+    m_streams.clear();
     m_current = nullptr;
     m_socket.close();
 }
@@ -93,7 +95,7 @@ bool CG2ProtocolHandlerPool::readPackets()
 
     if (length == 1 && buffer[0] == 0U) {
         // Remember the mapped port without passing the probe to the DSVT decoder.
-        getHandler(addr, true);
+        getHandler(addr, Lookup::Incoming);
         return true;
     }
 
@@ -103,7 +105,7 @@ bool CG2ProtocolHandlerPool::readPackets()
     if ((buffer[14] & 0x80U) != 0U && length < 56)
         return true;
 
-    m_current = getHandler(addr, true);
+    m_current = getHandler(addr, Lookup::Incoming);
     return m_current->setBuffer(buffer, length);
 }
 
@@ -119,21 +121,67 @@ bool CG2ProtocolHandlerPool::traverseNat(const std::string& host, bool preferIPv
     return m_socket.write(&probe, 1U, CIPEndpoint(destination, G2_DV_PORT));
 }
 
+std::list<CG2ProtocolHandlerPool::OutgoingStream>::iterator
+CG2ProtocolHandlerPool::findStream(const CIPEndpoint& peer, unsigned int id)
+{
+    return std::find_if(m_streams.begin(), m_streams.end(), [&](const OutgoingStream& stream) {
+        return stream.header.getId() == id && stream.header.getDestination() == peer;
+    });
+}
+
 bool CG2ProtocolHandlerPool::writeHeader(const CHeaderData& header)
 {
     const auto& peer = header.getDestination();
-    return peer.getPort() != 0U && supports(peer.getAddress()) && getHandler(peer, false)->writeHeader(header);
+    if (peer.getPort() == 0U || !supports(peer.getAddress()))
+        return false;
+
+    auto previous = findStream(peer, header.getId());
+    if (previous != m_streams.end())
+        m_streams.erase(previous);
+
+    auto* handler = getHandler(peer, Lookup::Outgoing);
+    if (!handler->writeHeader(header))
+        return false;
+
+    if (peer.getPort() == G2_DV_PORT)
+        m_streams.emplace_back(header, handler->getDestination());
+    return true;
 }
 
 bool CG2ProtocolHandlerPool::writeAMBE(const CAMBEData& data)
 {
     const auto& peer = data.getDestination();
-    return peer.getPort() != 0U && supports(peer.getAddress()) && getHandler(peer, false)->writeAMBE(data);
+    if (peer.getPort() == 0U || !supports(peer.getAddress()))
+        return false;
+
+    auto stream = findStream(peer, data.getId());
+    if (stream == m_streams.end())
+        return getHandler(peer, Lookup::Outgoing)->writeAMBE(data);
+
+    // Keep an established mapped port for this stream, even if a second
+    // client behind the same NAT appears before the end of transmission.
+    auto* handler = getHandler(stream->destination, data.isEnd() ? Lookup::Exact : Lookup::Outgoing);
+    if (data.isEnd()) {
+        // Do not start a new transmission solely to send an end marker.
+        m_streams.erase(stream);
+        return handler->writeAMBE(data);
+    }
+
+    if (handler->getDestination() != stream->destination) {
+        // The peer needs the original header before it can decode voice.
+        if (!handler->writeHeader(stream->header))
+            return false;
+        stream->destination = handler->getDestination();
+    }
+    stream->inactivity.start();
+    return handler->writeAMBE(data);
 }
 
-CG2ProtocolHandler* CG2ProtocolHandlerPool::getHandler(const CIPEndpoint& peer, bool incoming)
+CG2ProtocolHandler* CG2ProtocolHandlerPool::getHandler(const CIPEndpoint& peer, Lookup lookup)
 {
-    // Prefer an exact match. Only outgoing traffic may reuse a learned NAT port.
+    const bool incoming = lookup == Lookup::Incoming;
+    const bool allowMapping = lookup == Lookup::Outgoing && peer.getPort() == G2_DV_PORT;
+    CG2ProtocolHandler* exact = nullptr;
     CG2ProtocolHandler* fallback = nullptr;
     bool ambiguous = false;
     for (auto* handler : m_pool) {
@@ -141,16 +189,19 @@ CG2ProtocolHandler* CG2ProtocolHandlerPool::getHandler(const CIPEndpoint& peer, 
         if (candidate == peer) {
             if (incoming)
                 handler->markReceived();
-            return handler;
-        }
-        if (!incoming && peer.getPort() == G2_DV_PORT && handler->hasReceived() &&
-            candidate.getAddress() == peer.getAddress()) {
+            if (!allowMapping || handler->hasReceived())
+                return handler;
+            // A send-only entry does not confirm the remote port.
+            exact = handler;
+        } else if (allowMapping && handler->hasReceived() && candidate.getAddress() == peer.getAddress()) {
             ambiguous = fallback != nullptr;
             fallback = handler;
         }
     }
     if (fallback && !ambiguous)
         return fallback;
+    if (exact)
+        return exact;
 
     auto* handler = new CG2ProtocolHandler(&m_socket, peer, G2_BUFFER_LENGTH);
     if (incoming)
@@ -163,6 +214,11 @@ CG2ProtocolHandler* CG2ProtocolHandlerPool::getHandler(const CIPEndpoint& peer, 
 
 void CG2ProtocolHandlerPool::clock(unsigned int ms)
 {
+    m_streams.remove_if([ms](OutgoingStream& stream) {
+        stream.inactivity.clock(ms);
+        return stream.inactivity.hasExpired();
+    });
+
     for(auto it = m_pool.begin(); it != m_pool.end();) {
         (*it)->clock(ms);
         if((*it)->isInactive()) {
