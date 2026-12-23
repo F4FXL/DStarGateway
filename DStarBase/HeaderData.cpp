@@ -25,7 +25,6 @@
 #include <unistd.h>
 
 #include "HeaderData.h"
-#include "NetUtils.h"
 #include "CCITTChecksum.h"
 #include "DStarDefines.h"
 #include "Utils.h"
@@ -163,11 +162,6 @@ CHeaderData::~CHeaderData()
 	delete[] m_rptCall2;
 }
 
-bool CHeaderData::setIcomRepeaterData(const unsigned char *data, unsigned int length, bool check, const in_addr& yourAddress, unsigned int yourPort)
-{
-	return setIcomRepeaterData(data, length, check, CNetUtils::fromIPv4(yourAddress, yourPort));
-}
-
 bool CHeaderData::setIcomRepeaterData(const unsigned char *data, unsigned int length, bool check, const CIPEndpoint& sender)
 {
 	assert(data != NULL);
@@ -206,11 +200,6 @@ bool CHeaderData::setIcomRepeaterData(const unsigned char *data, unsigned int le
 	}
 }
 
-bool CHeaderData::setHBRepeaterData(const unsigned char *data, unsigned int length, bool check, const in_addr& yourAddress, unsigned int yourPort)
-{
-	return setHBRepeaterData(data, length, check, CNetUtils::fromIPv4(yourAddress, yourPort));
-}
-
 bool CHeaderData::setHBRepeaterData(const unsigned char *data, unsigned int length, bool check, const CIPEndpoint& sender)
 {
 	assert(data != NULL);
@@ -246,11 +235,6 @@ bool CHeaderData::setHBRepeaterData(const unsigned char *data, unsigned int leng
 	}
 }
 
-void CHeaderData::setDCSData(const unsigned char *data, unsigned int length, const in_addr& yourAddress, unsigned int yourPort, unsigned int myPort)
-{
-	setDCSData(data, length, CNetUtils::fromIPv4(yourAddress, yourPort), myPort);
-}
-
 void CHeaderData::setDCSData(const unsigned char *data, unsigned int length, const CIPEndpoint& sender, unsigned int myPort)
 {
 	assert(data != NULL);
@@ -272,11 +256,6 @@ void CHeaderData::setDCSData(const unsigned char *data, unsigned int length, con
 	m_myPort      = myPort;
 }
 
-void CHeaderData::setCCSData(const unsigned char *data, unsigned int length, const in_addr& yourAddress, unsigned int yourPort, unsigned int myPort)
-{
-	setCCSData(data, length, CNetUtils::fromIPv4(yourAddress, yourPort), myPort);
-}
-
 void CHeaderData::setCCSData(const unsigned char *data, unsigned int length, const CIPEndpoint& sender, unsigned int myPort)
 {
 	assert(data != NULL);
@@ -292,11 +271,6 @@ void CHeaderData::setCCSData(const unsigned char *data, unsigned int length, con
 
 	m_destination = sender;
 	m_myPort      = myPort;
-}
-
-bool CHeaderData::setG2Data(const unsigned char *data, unsigned int length, bool check, const in_addr& yourAddress, unsigned int yourPort)
-{
-	return setG2Data(data, length, check, CNetUtils::fromIPv4(yourAddress, yourPort));
 }
 
 bool CHeaderData::setG2Data(const unsigned char *data, unsigned int length, bool check, const CIPEndpoint& sender)
@@ -336,11 +310,6 @@ bool CHeaderData::setG2Data(const unsigned char *data, unsigned int length, bool
 	}
 }
 
-bool CHeaderData::setDExtraData(const unsigned char *data, unsigned int length, bool check, const in_addr& yourAddress, unsigned int yourPort, unsigned int myPort)
-{
-	return setDExtraData(data, length, check, CNetUtils::fromIPv4(yourAddress, yourPort), myPort);
-}
-
 bool CHeaderData::setDExtraData(const unsigned char *data, unsigned int length, bool check, const CIPEndpoint& sender, unsigned int myPort)
 {
 	assert(data != NULL);
@@ -376,11 +345,6 @@ bool CHeaderData::setDExtraData(const unsigned char *data, unsigned int length, 
 	} else {
 		return true;
 	}
-}
-
-bool CHeaderData::setDPlusData(const unsigned char *data, unsigned int length, bool check, const in_addr& yourAddress, unsigned int yourPort, unsigned int myPort)
-{
-	return setDPlusData(data, length, check, CNetUtils::fromIPv4(yourAddress, yourPort), myPort);
 }
 
 bool CHeaderData::setDPlusData(const unsigned char *data, unsigned int length, bool check, const CIPEndpoint& sender, unsigned int myPort)
@@ -934,16 +898,6 @@ unsigned int CHeaderData::getData(unsigned char *data, unsigned int length, bool
 	} else {
 		return RADIO_HEADER_LENGTH_BYTES - 2U;
 	}
-}
-
-void CHeaderData::setDestination(const in_addr& address, unsigned int port)
-{
-	setDestination(CNetUtils::fromIPv4(address, port));
-}
-
-in_addr CHeaderData::getYourAddress() const
-{
-	return CNetUtils::toIPv4(m_destination.getAddress());
 }
 
 unsigned int CHeaderData::getYourPort() const

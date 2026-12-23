@@ -22,7 +22,6 @@
 
 #include <string>
 
-#include <netinet/in.h>
 #include "IPEndpoint.h"
 #include "HeaderData.h"
 
@@ -39,15 +38,6 @@ public:
 	bool setDPlusData(const unsigned char* data, unsigned int length, const CIPEndpoint& sender, unsigned int myPort);
 	bool setDCSData(const unsigned char* data, unsigned int length, const CIPEndpoint& sender, unsigned int myPort);
 	bool setCCSData(const unsigned char* data, unsigned int length, const CIPEndpoint& sender, unsigned int myPort);
-
-	// Compatibility overloads for IPv4 handlers.
-	bool setIcomRepeaterData(const unsigned char* data, unsigned int length, const in_addr& yourAddress, unsigned int yourPort);
-	bool setHBRepeaterData(const unsigned char* data, unsigned int length, const in_addr& yourAddress, unsigned int yourPort);
-	bool setG2Data(const unsigned char* data, unsigned int length, const in_addr& yourAddress, unsigned int yourPort);
-	bool setDExtraData(const unsigned char* data, unsigned int length, const in_addr& yourAddress, unsigned int yourPort, unsigned int myPort);
-	bool setDPlusData(const unsigned char* data, unsigned int length, const in_addr& yourAddress, unsigned int yourPort, unsigned int myPort);
-	bool setDCSData(const unsigned char* data, unsigned int length, const in_addr& yourAddress, unsigned int yourPort, unsigned int myPort);
-	bool setCCSData(const unsigned char* data, unsigned int length, const in_addr& yourAddress, unsigned int yourPort, unsigned int myPort);
 
 	unsigned int getIcomRepeaterData(unsigned char* data, unsigned int length) const;
 	unsigned int getHBRepeaterData(unsigned char* data, unsigned int length) const;
@@ -84,12 +74,8 @@ public:
 	void setDestination(const CIPEndpoint& destination) { m_destination = destination; }
 	const CIPEndpoint& getDestination() const { return m_destination; }
 
-	// IPv4 compatibility. Use getDestination() for family-independent access.
-	void setDestination(const in_addr& address, unsigned int port);
-
 	void setText(const std::string& text);
 
-	in_addr      getYourAddress() const;
 	unsigned int getYourPort() const;
 	unsigned int getMyPort() const;
 

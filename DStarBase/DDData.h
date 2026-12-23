@@ -22,7 +22,6 @@
 
 #include <string>
 
-#include <netinet/in.h>
 #include "HeaderData.h"
 
 class CDDData {
@@ -36,9 +35,6 @@ public:
 
 	bool setIcomRepeaterData(const unsigned char* data, unsigned int length, const CIPEndpoint& sender);
 	bool setHBRepeaterData(const unsigned char* data, unsigned int length, const CIPEndpoint& sender);
-
-	bool setIcomRepeaterData(const unsigned char* data, unsigned int length, const in_addr& yourAddress, unsigned int yourPort);
-	bool setHBRepeaterData(const unsigned char* data, unsigned int length, const in_addr& yourAddress, unsigned int yourPort);
 
 	unsigned int getIcomRepeaterData(unsigned char* data, unsigned int length);
 	unsigned int getHBRepeaterData(unsigned char* data, unsigned int length);
@@ -80,10 +76,6 @@ public:
 	void setDestination(const CIPEndpoint& destination) { m_header.setDestination(destination); }
 	const CIPEndpoint& getDestination() const { return m_header.getDestination(); }
 
-	// Compatibility with IPv4-only controllers.
-	void setDestination(const in_addr& address, unsigned int port);
-
-	in_addr      getYourAddress() const;
 	unsigned int getYourPort() const;
 
 private:

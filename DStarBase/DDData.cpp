@@ -24,7 +24,6 @@
 #include "DStarDefines.h"
 #include "DDData.h"
 #include "Utils.h"
-#include "NetUtils.h"
 
 unsigned int ETHERNET_ADDRESS_LENGTH = 6U;
 
@@ -50,11 +49,6 @@ CDDData::~CDDData()
 	delete[] m_frame;
 }
 
-bool CDDData::setIcomRepeaterData(const unsigned char* data, unsigned int length, const in_addr& address, unsigned int port)
-{
-	return setIcomRepeaterData(data, length, CNetUtils::fromIPv4(address, port));
-}
-
 bool CDDData::setIcomRepeaterData(const unsigned char* data, unsigned int length, const CIPEndpoint& sender)
 {
 	if (data == nullptr || length < 60U)
@@ -69,11 +63,6 @@ bool CDDData::setIcomRepeaterData(const unsigned char* data, unsigned int length
 	m_length = size;
 	::memcpy(m_frame, data + 60U, m_length);
 	return true;
-}
-
-bool CDDData::setHBRepeaterData(const unsigned char* data, unsigned int length, const in_addr& address, unsigned int port)
-{
-	return setHBRepeaterData(data, length, CNetUtils::fromIPv4(address, port));
 }
 
 bool CDDData::setHBRepeaterData(const unsigned char* data, unsigned int length, const CIPEndpoint& sender)
@@ -269,16 +258,6 @@ void CDDData::setRptCall2(const std::string& callsign)
 void CDDData::setRepeaters(const std::string& rpt1, const std::string& rpt2)
 {
 	m_header.setRepeaters(rpt1, rpt2);
-}
-
-void CDDData::setDestination(const in_addr& address, unsigned int port)
-{
-	m_header.setDestination(address, port);
-}
-
-in_addr CDDData::getYourAddress() const
-{
-	return m_header.getYourAddress();
 }
 
 unsigned int CDDData::getYourPort() const

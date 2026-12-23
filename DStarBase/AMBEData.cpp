@@ -24,7 +24,6 @@
 #include "AMBEData.h"
 #include "DStarDefines.h"
 #include "Utils.h"
-#include "NetUtils.h"
 
 CAMBEData::CAMBEData() :
 m_rptSeq(0U),
@@ -66,11 +65,6 @@ CAMBEData::~CAMBEData()
 	delete[] m_data;
 }
 
-bool CAMBEData::setIcomRepeaterData(const unsigned char *data, unsigned int length, const in_addr& yourAddress, unsigned int yourPort)
-{
-	return setIcomRepeaterData(data, length, CNetUtils::fromIPv4(yourAddress, yourPort));
-}
-
 bool CAMBEData::setIcomRepeaterData(const unsigned char *data, unsigned int length, const CIPEndpoint& sender)
 {
 	assert(data != NULL);
@@ -97,11 +91,6 @@ bool CAMBEData::setIcomRepeaterData(const unsigned char *data, unsigned int leng
 	return true;
 }
 
-bool CAMBEData::setHBRepeaterData(const unsigned char *data, unsigned int length, const in_addr& yourAddress, unsigned int yourPort)
-{
-	return setHBRepeaterData(data, length, CNetUtils::fromIPv4(yourAddress, yourPort));
-}
-
 bool CAMBEData::setHBRepeaterData(const unsigned char *data, unsigned int length, const CIPEndpoint& sender)
 {
 	assert(data != NULL);
@@ -125,11 +114,6 @@ bool CAMBEData::setHBRepeaterData(const unsigned char *data, unsigned int length
 	return true;
 }
 
-bool CAMBEData::setG2Data(const unsigned char *data, unsigned int length, const in_addr& yourAddress, unsigned int yourPort)
-{
-	return setG2Data(data, length, CNetUtils::fromIPv4(yourAddress, yourPort));
-}
-
 bool CAMBEData::setG2Data(const unsigned char *data, unsigned int length, const CIPEndpoint& sender)
 {
 	assert(data != NULL);
@@ -149,11 +133,6 @@ bool CAMBEData::setG2Data(const unsigned char *data, unsigned int length, const 
 	return true;
 }
 
-bool CAMBEData::setDExtraData(const unsigned char *data, unsigned int length, const in_addr& yourAddress, unsigned int yourPort, unsigned int myPort)
-{
-	return setDExtraData(data, length, CNetUtils::fromIPv4(yourAddress, yourPort), myPort);
-}
-
 bool CAMBEData::setDExtraData(const unsigned char *data, unsigned int length, const CIPEndpoint& sender, unsigned int myPort)
 {
 	assert(data != NULL);
@@ -171,11 +150,6 @@ bool CAMBEData::setDExtraData(const unsigned char *data, unsigned int length, co
 	m_myPort      = myPort;
 
 	return true;
-}
-
-bool CAMBEData::setDPlusData(const unsigned char *data, unsigned int length, const in_addr& yourAddress, unsigned int yourPort, unsigned int myPort)
-{
-	return setDPlusData(data, length, CNetUtils::fromIPv4(yourAddress, yourPort), myPort);
 }
 
 bool CAMBEData::setDPlusData(const unsigned char *data, unsigned int length, const CIPEndpoint& sender, unsigned int myPort)
@@ -207,11 +181,6 @@ bool CAMBEData::setDPlusData(const unsigned char *data, unsigned int length, con
 	return true;
 }
 
-bool CAMBEData::setDCSData(const unsigned char *data, unsigned int length, const in_addr& yourAddress, unsigned int yourPort, unsigned int myPort)
-{
-	return setDCSData(data, length, CNetUtils::fromIPv4(yourAddress, yourPort), myPort);
-}
-
 bool CAMBEData::setDCSData(const unsigned char *data, unsigned int length, const CIPEndpoint& sender, unsigned int myPort)
 {
 	assert(data != NULL);
@@ -231,11 +200,6 @@ bool CAMBEData::setDCSData(const unsigned char *data, unsigned int length, const
 	m_myPort      = myPort;
 
 	return true;
-}
-
-bool CAMBEData::setCCSData(const unsigned char *data, unsigned int length, const in_addr& yourAddress, unsigned int yourPort, unsigned int myPort)
-{
-	return setCCSData(data, length, CNetUtils::fromIPv4(yourAddress, yourPort), myPort);
 }
 
 bool CAMBEData::setCCSData(const unsigned char *data, unsigned int length, const CIPEndpoint& sender, unsigned int myPort)
@@ -586,19 +550,9 @@ bool CAMBEData::isSync() const
 	return (m_outSeq & 0x1FU) == 0x00U;
 }
 
-void CAMBEData::setDestination(const in_addr& address, unsigned int port)
-{
-	setDestination(CNetUtils::fromIPv4(address, port));
-}
-
 void CAMBEData::setText(const std::string& text)
 {
 	m_text = text;
-}
-
-in_addr CAMBEData::getYourAddress() const
-{
-	return CNetUtils::toIPv4(m_destination.getAddress());
 }
 
 unsigned int CAMBEData::getYourPort() const

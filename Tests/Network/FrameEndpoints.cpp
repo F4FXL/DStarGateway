@@ -31,32 +31,25 @@ template<class Frame>
 void checkFrame(const Frame& frame, const CIPEndpoint& peer, unsigned int local)
 {
 	EXPECT_EQ(frame.getDestination(), peer) << "The frame should retain the complete peer endpoint.";
-	EXPECT_EQ(frame.getYourPort(), peer.getPort()) << "The legacy port getter should report the remote port.";
+	EXPECT_EQ(frame.getYourPort(), peer.getPort()) << "The remote port should match the destination.";
 	EXPECT_EQ(frame.getMyPort(), local) << "The frame should report the local port of the latest decoder.";
 }
 
 template<class Frame>
-void checkLegacy()
+void checkDestinations()
 {
 	Frame frame;
-	in_addr address{htonl(0xC0000201U)};
-	frame.setDestination(address, peer4.getPort());
-	checkFrame(frame, peer4, 0U);
-	EXPECT_EQ(frame.getYourAddress().s_addr, address.s_addr)
-		<< "IPv4 conversion should preserve network byte order.";
-	frame.setDestination(peer6);
-	EXPECT_EQ(frame.getYourAddress().s_addr, INADDR_NONE)
-		<< "An IPv6 peer should yield INADDR_NONE through the IPv4 getter.";
-	frame.setDestination(address, 65536U);
-	EXPECT_FALSE(frame.getDestination().getAddress().isValid())
-		<< "Port 65536 should invalidate the destination instead of wrapping.";
+	for (const auto& peer : {peer4, peer6, CIPEndpoint(), peer4}) {
+		frame.setDestination(peer);
+		checkFrame(frame, peer, 0U);
+	}
 }
 
-TEST(FrameEndpoints, LegacyIPv4)
+TEST(FrameEndpoints, ChangeDestinationFamily)
 {
 	ASSERT_TRUE(peer6.getAddress().isIPv6()) << "The scoped test peer should parse as IPv6.";
-	checkLegacy<CHeaderData>();
-	checkLegacy<CAMBEData>();
+	checkDestinations<CHeaderData>();
+	checkDestinations<CAMBEData>();
 }
 
 TEST(FrameEndpoints, EmbeddedHeadersAndCopies)

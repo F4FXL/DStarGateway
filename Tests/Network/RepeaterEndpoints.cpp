@@ -164,16 +164,24 @@ TEST(RepeaterFrames, DigitalDataRoundTrip)
 	}
 }
 
-TEST(RepeaterFrames, LegacyDigitalDataAndLengths)
+TEST(NetUtils, IPv4EndpointConversion)
+{
+	const in_addr address{htonl(0xC0000223U)};
+	EXPECT_EQ(CNetUtils::fromIPv4(address, v4.getPort()), v4) << "Decode an IPv4 address in network byte order.";
+	EXPECT_EQ(CNetUtils::toIPv4(v4.getAddress()).s_addr, address.s_addr) << "Preserve IPv4 network byte order.";
+	EXPECT_EQ(CNetUtils::toIPv4(v6.getAddress()).s_addr, INADDR_NONE) << "Never truncate an IPv6 address.";
+	EXPECT_FALSE(CNetUtils::fromIPv4(address, 65536U).getAddress().isValid()) << "Reject an overflowing port.";
+}
+
+TEST(RepeaterFrames, DigitalDataAndLengths)
 {
 	CDDData frame;
 	unsigned char bytes[60] = {};
-	const auto address = CNetUtils::toIPv4(v4.getAddress());
-	ASSERT_TRUE(frame.setHBRepeaterData(bytes, sizeof(bytes), address, v4.getPort()))
-		<< "The legacy Homebrew decoder should retain the IPv4 sender.";
-	EXPECT_EQ(frame.getDestination(), v4) << "Legacy Homebrew should expose the full source endpoint.";
-	frame.setDestination(v6);
-	EXPECT_EQ(frame.getYourPort(), v6.getPort()) << "The port remains available through the compatibility API.";
+	ASSERT_TRUE(frame.setHBRepeaterData(bytes, sizeof(bytes), v4)) << "Homebrew should accept the IPv4 sender.";
+	EXPECT_EQ(frame.getDestination(), v4) << "Homebrew should expose the full source endpoint.";
+	frame.setDestination(otherPort);
+	EXPECT_EQ(frame.getDestination(), otherPort) << "Changing the DD destination should retain the IPv6 scope.";
+	EXPECT_EQ(frame.getYourPort(), otherPort.getPort()) << "The DD port should follow the new destination.";
 	EXPECT_FALSE(frame.setHBRepeaterData(bytes, 43U, v6)) << "An incomplete Homebrew header must be rejected.";
 	EXPECT_FALSE(frame.setIcomRepeaterData(bytes, 59U, v6)) << "Both Icom length bytes are required.";
 	bytes[58] = 16U;
