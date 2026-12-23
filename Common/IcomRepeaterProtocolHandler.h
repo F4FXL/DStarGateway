@@ -1,6 +1,6 @@
 /*
  *   Copyright (C) 2010-2014 by Jonathan Naylor G4KLX
- *   Copyright (C) 2021 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -20,7 +20,8 @@
 #ifndef	IcomRepeaterProtocolHandler_H
 #define	IcomRepeaterProtocolHandler_H
 
-#include <netinet/in.h>
+#include "IPEndpoint.h"
+#include <atomic>
 #include <string>
 
 #include "RepeaterProtocolHandler.h"
@@ -147,13 +148,12 @@ public:
 
 private:
 	CUDPReaderWriter         m_socket;
-	in_addr                  m_icomAddress;
-	unsigned int             m_icomPort;
-	bool                     m_over1;
+	const CIPEndpoint        m_controller;
+	std::atomic<bool>        m_over1;
 	uint16_t                 m_seqNo;
 	unsigned int             m_tries;
 	CDataQueue*              m_ackQueue;
-	bool                     m_killed;
+	std::atomic<bool>        m_killed;
 	REPEATER_TYPE            m_type;
 	unsigned char*           m_buffer;
 	CRingBuffer<CDataQueue*> m_rptrQueue;
