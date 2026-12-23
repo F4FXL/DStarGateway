@@ -138,13 +138,10 @@ sudo systemctl restart dstargateway.service
 ```
 or juste configure and run the software and it will download latest host files.
 # 4. Dashboard
-@johnhays K7VE has developed a nice lightweight NodeJS dashboard. Code and instructions can be found on his [GitHub](https://github.com/johnhays/dsgwdashboard). 
+@johnhays K7VE (SK) has developed a nice lightweight NodeJS dashboard. Code and instructions can be found on his [GitHub](https://github.com/johnhays/dsgwdashboard). 
 
-Here are some instances of it:
-- [https://kf7ufz.ampr.org](https://kf7ufz.ampr.org)
-- [https://nw7dr.ampr.org](https://nw7dr.ampr.org)
-- [https://n4arg.arrg.us](https://n4arg.arrg.us)
-- [https://nh6fu.ampr.org](https://nh6fu.ampr.org)
+Here is an instances of it maintained by @richark :
+- [https://n7jn.sjcars.org/](https://n7jn.sjcars.org/)
 
 
 # 5. Contributing
