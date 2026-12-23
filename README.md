@@ -166,7 +166,8 @@ DStar Gateway uses following ports, it is always ideal to have them open to the 
 | DPlus    | 20001| 20001|
 | DExtra   | 30001| 30001|
 | DCS      | 30051| 30051|
-| G2       | 40001|  9011| This was originally put into place by N7TAE in QNetGateway
+| G2       | 40000|  9011| This was originally put into place by N7TAE in QNetGateway
+| DCS      | 40001| 40001|
 
 
 # 7. Version History
