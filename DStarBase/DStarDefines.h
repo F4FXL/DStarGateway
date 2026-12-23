@@ -116,7 +116,9 @@ const unsigned int  DPLUS_PORT  = 20001U;
 const unsigned int  DEXTRA_PORT = 30001U;
 const unsigned int  DCS_PORT    = 30051U;
 const unsigned int  CCS_PORT    = 30062U;		// Port for CCS7
-const unsigned int  G2_DV_PORT  = 40000U;
+// QuadNet uses a different G2 voice routing port for each address family.
+const unsigned int  G2_DV_PORT_IPV4 = 40000U;
+const unsigned int  G2_DV_PORT_IPV6 = 9011U;
 const unsigned int  G2_DD_PORT  = 40001U;
 
 const unsigned int NETWORK_TIMEOUT  = 2U;		// Network timeout for G2, CCS, DCS, DExtra, and D-Plus

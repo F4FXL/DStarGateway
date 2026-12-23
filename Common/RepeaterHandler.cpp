@@ -21,6 +21,7 @@
 #include <boost/algorithm/string.hpp>
 
 #include "RepeaterHandler.h"
+#include "G2Destination.h"
 #include "DExtraHandler.h"
 #include "NetUtils.h"
 #include "DPlusHandler.h"
@@ -1235,7 +1236,7 @@ void CRepeaterHandler::resolveUserInt(const std::string& user, const std::string
 			}
 
 			// User found, update the settings and send the header to the correct place
-			m_g2Destination = CIPEndpoint(route, G2_DV_PORT);
+			m_g2Destination = CG2Destination::fromAddress(route);
 
 			m_g2Repeater = repeater;
 			m_g2Gateway  = gateway;
@@ -1267,7 +1268,7 @@ void CRepeaterHandler::resolveRepeaterInt(const std::string& repeater, const std
 		const CIPAddress route(address);
 		if (m_g2HandlerPool->supports(route)) {
 			// Repeater found, update the settings and send the header to the correct place
-			m_g2Destination = CIPEndpoint(route, G2_DV_PORT);
+			m_g2Destination = CG2Destination::fromAddress(route);
 
 			m_g2Repeater = repeater;
 			m_g2Gateway  = gateway;
@@ -1980,7 +1981,7 @@ void CRepeaterHandler::g2CommandHandler(const std::string& callsign, const std::
 			m_g2Header = new CHeaderData(header);
 			m_queryTimer.start();
 		} else {
-			m_g2Destination = CIPEndpoint(data->getAddress(), G2_DV_PORT);
+			m_g2Destination = CG2Destination::fromAddress(data->getAddress());
 			m_g2Gateway = data->getGateway();
 			header.setDestination(m_g2Destination);
 			header.setRepeaters(m_g2Gateway, m_g2Repeater);
@@ -2020,7 +2021,7 @@ void CRepeaterHandler::g2CommandHandler(const std::string& callsign, const std::
 			}
 
 			m_g2User     = callsign;
-			m_g2Destination  = CIPEndpoint(data->getAddress(), G2_DV_PORT);
+			m_g2Destination  = CG2Destination::fromAddress(data->getAddress());
 			m_g2Repeater = data->getRepeater();
 			m_irc->notifyRepeaterG2NatTraversal(m_g2Repeater);
 			m_g2Gateway  = data->getGateway();

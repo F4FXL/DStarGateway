@@ -205,7 +205,7 @@ void* CDStarGatewayThread::Entry()
 	CHostsFilesManager::setDownloadCallback(CHostsFileDownloader::download);
 	CHostsFilesManager::UpdateHosts();
 
-	m_g2HandlerPool = new CG2ProtocolHandlerPool(G2_DV_PORT, m_gatewayAddress, m_gatewayAddress6);
+	m_g2HandlerPool = new CG2ProtocolHandlerPool(G2_DV_PORT_IPV4, G2_DV_PORT_IPV6, m_gatewayAddress, m_gatewayAddress6);
 	// Retry a failed bind instead of waiting indefinitely on a null pool.
 	while (!m_killed && !m_g2HandlerPool->open()) {
 		CLog::logError("Could not open the G2 protocol handler, retrying in 5 seconds");

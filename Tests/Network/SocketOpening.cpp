@@ -271,6 +271,42 @@ TEST_F(SocketOpeningIPv6, G2ReceivesBothFamiliesWithTheSameStreamId)
 	}
 }
 
+TEST_F(SocketOpeningIPv6, G2UsesFamilyPortsInBothDirections)
+{
+	CUDPReaderWriter check4("127.0.0.1", 40000U);
+	if (!check4.open() || probe6(9011U) == EADDRINUSE)
+		GTEST_SKIP() << "The loopback G2 ports are already in use.";
+	check4.close();
+	CG2ProtocolHandlerPool pool(G2_DV_PORT_IPV4, G2_DV_PORT_IPV6, "127.0.0.1", "::1");
+	ASSERT_TRUE(pool.open()) << "Both G2 listeners must open together.";
+	for (const auto& target : {CIPEndpoint(CIPAddress("127.0.0.1"), 40000U), CIPEndpoint(CIPAddress("::1"), 9011U)}) {
+		CUDPReaderWriter peer(target.getAddress().toString(), 0U);
+		ASSERT_TRUE(peer.open()) << "Bind a peer on the selected family.";
+		const CIPEndpoint source(target.getAddress(), peer.getPort());
+		CHeaderData header;
+		header.setId(123U);
+		unsigned char raw[60]{};
+		const auto length = header.getG2Data(raw, sizeof(raw), true);
+		ASSERT_TRUE(peer.write(raw, length, target)) << "Send a header to the standard G2 port.";
+		ASSERT_EQ(pool.read(), GT_HEADER) << "The pool must receive on the port for this family.";
+		std::unique_ptr<CHeaderData> received(pool.readHeader());
+		ASSERT_NE(received, nullptr) << "Decode the incoming header.";
+		EXPECT_EQ(received->getDestination(), source) << "Remember the actual source endpoint.";
+		ASSERT_TRUE(pool.writeHeader(*received)) << "Return the header to the explicit source port.";
+		CIPEndpoint origin;
+		for (unsigned int i = 0; i < 5U; ++i) {
+			ASSERT_EQ(peer.read(raw, sizeof(raw), origin), 56) << "Receive all five header copies.";
+			EXPECT_EQ(origin, target) << "Each header should originate from the family-specific listener.";
+		}
+		CAMBEData voice;
+		voice.setId(123U);
+		voice.setDestination(source);
+		ASSERT_TRUE(pool.writeAMBE(voice)) << "Send voice to the peer on the same socket.";
+		ASSERT_EQ(peer.read(raw, sizeof(raw), origin), 27) << "Receive one voice datagram.";
+		EXPECT_EQ(origin, target) << "Voice and headers must share the same source port.";
+	}
+}
+
 TEST_F(SocketOpeningIPv6, G2LearnsIPv6NatPortAndHonorsExplicitPorts)
 {
 	CG2ProtocolHandlerPool pool(port, "", "::1");
@@ -278,7 +314,7 @@ TEST_F(SocketOpeningIPv6, G2LearnsIPv6NatPortAndHonorsExplicitPorts)
 	CUDPReaderWriter first("::1", 0), second("::1", 0);
 	ASSERT_TRUE(first.open()) << "The first IPv6 peer should bind.";
 	ASSERT_TRUE(second.open()) << "The second IPv6 peer should use a different port.";
-	if (first.getPort() == G2_DV_PORT || second.getPort() == G2_DV_PORT)
+	if (first.getPort() == G2_DV_PORT_IPV6 || second.getPort() == G2_DV_PORT_IPV6)
 		GTEST_SKIP() << "The NAT test needs two non-standard source ports.";
 	const CIPAddress loopback("::1");
 	const CIPEndpoint target(loopback, port);
@@ -287,7 +323,7 @@ TEST_F(SocketOpeningIPv6, G2LearnsIPv6NatPortAndHonorsExplicitPorts)
 	EXPECT_EQ(pool.read(), GT_NONE) << "A NAT probe should not be decoded as a voice frame.";
 
 	CAMBEData frame;
-	frame.setDestination(CIPEndpoint(loopback, G2_DV_PORT));
+	frame.setDestination(CIPEndpoint(loopback, G2_DV_PORT_IPV6));
 	ASSERT_TRUE(pool.writeAMBE(frame)) << "G2 should reuse the port learned from the NAT probe.";
 	CIPEndpoint sender;
 	ASSERT_EQ(first.read(raw, sizeof(raw), sender), 27) << "The mapped port should receive the G2 voice frame.";
@@ -303,9 +339,9 @@ TEST_F(SocketOpeningIPv6, G2LearnsIPv6NatPortAndHonorsExplicitPorts)
 
 TEST_F(SocketOpeningIPv6, G2SendsIPv6NatProbe)
 {
-	if (port == G2_DV_PORT)
+	if (port == G2_DV_PORT_IPV6)
 		GTEST_SKIP() << "The probe sender and receiver need different ports.";
-	CUDPReaderWriter receiver("::1", G2_DV_PORT);
+	CUDPReaderWriter receiver("::1", G2_DV_PORT_IPV6);
 	if (!receiver.open())
 		GTEST_SKIP() << "The local G2 port is unavailable for the NAT probe test.";
 	CG2ProtocolHandlerPool pool(port, "", "::1");

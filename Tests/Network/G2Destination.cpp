@@ -28,6 +28,16 @@ TEST(G2Destination, LocalTransmitters)
 		<< "Text and voice must target the local gateway without DNS resolution.";
 }
 
+TEST(G2Destination, StandardPortFollowsTheSelectedAddress)
+{
+	EXPECT_EQ(CG2Destination::getPort(CIPAddress()), 0U) << "An invalid address must not imply a family.";
+	EXPECT_EQ(CG2Destination::fromAddress(CIPAddress("::")), CIPEndpoint()) << "A wildcard must not become a destination.";
+	EXPECT_EQ(CG2Destination::fromAddress(CIPAddress("192.0.2.1")), CIPEndpoint(CIPAddress("192.0.2.1"), 40000U))
+		<< "Keep the IPv4 gateway on its legacy UDP port.";
+	EXPECT_EQ(CG2Destination::fromAddress(CIPAddress("2001:db8::1")), CIPEndpoint(CIPAddress("2001:db8::1"), 9011U))
+		<< "An IPv6 gateway should use the QuadNet UDP routing port.";
+}
+
 TEST(G2Destination, RejectInvalidTargets)
 {
 	for (const char* host : {"", "0.0.0.0", "::", "255.255.255.255", "[::1]:40000"}) {
@@ -40,7 +50,7 @@ TEST(G2Destination, LocalHostname)
 {
 	const auto target = CG2Destination::resolve("localhost");
 	EXPECT_TRUE(target.getAddress().isLoopback()) << "localhost should resolve to a loopback address.";
-	EXPECT_EQ(40000U, target.getPort()) << "A hostname should use the standard G2 port.";
+	EXPECT_EQ(target.getAddress().isIPv6() ? 9011U : 40000U, target.getPort()) << "A hostname should use the standard G2 port.";
 	for (const auto& address : CIPAddress::resolve("localhost")) {
 		if (address.isIPv4()) {
 			EXPECT_TRUE(target.getAddress().isIPv4()) << "Prefer IPv4 when localhost supports both families.";
@@ -55,7 +65,7 @@ TEST_P(G2Utility, SendToGateway)
 {
 	const std::string host = GetParam() ? "::1" : "127.0.0.1";
 	auto target = CG2Destination::resolve(host);
-	ASSERT_EQ(CIPEndpoint(CIPAddress(host), 40000U), target) << "Preserve the literal and the G2 port.";
+	ASSERT_EQ(CIPEndpoint(CIPAddress(host), GetParam() ? 9011U : 40000U), target) << "Preserve the literal and the G2 port.";
 	CUDPReaderWriter receiver(host, 0U);
 	if (!receiver.open()) {
 		if (GetParam())
@@ -63,7 +73,7 @@ TEST_P(G2Utility, SendToGateway)
 		FAIL() << "The simulated IPv4 gateway should bind.";
 	}
 
-	// Avoid taking port 40000 from a running gateway.
+	// Avoid taking a standard G2 port from a running gateway.
 	target.setPort(receiver.getPort());
 	CUDPReaderWriter sender(CG2Destination::bindAddress(target), 0U);
 	ASSERT_TRUE(sender.open()) << "The utility should bind a socket for " << host;

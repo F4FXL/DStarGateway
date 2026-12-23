@@ -17,6 +17,7 @@
  */
 
 #include "G2ProtocolHandlerPool.h"
+#include "G2Destination.h"
 #include <gtest/gtest.h>
 #include <memory>
 
@@ -25,8 +26,8 @@ class G2NatTraversal : public ::testing::TestWithParam<bool> {
 protected:
     const std::string host = GetParam() ? "::1" : "127.0.0.1";
     const CIPAddress ip{host};
-    const CIPEndpoint peer{ip, G2_DV_PORT};
-    CUDPReaderWriter standard{host, G2_DV_PORT}, mapped{host, 0U}, other{host, 0U};
+    const CIPEndpoint peer = CG2Destination::fromAddress(ip);
+    CUDPReaderWriter standard{host, peer.getPort()}, mapped{host, 0U}, other{host, 0U};
     std::unique_ptr<CG2ProtocolHandlerPool> pool;
     CIPEndpoint local;
     CHeaderData header;
@@ -81,6 +82,17 @@ protected:
     }
 };
 
+TEST_P(G2NatTraversal, SendProbeToFamilyDefault)
+{
+    ASSERT_TRUE(pool->traverseNat(host, !GetParam())) << "Use the resolved family even if preference is opposite.";
+    unsigned char raw[2]{0xff, 0xff};
+    CIPEndpoint origin;
+    ASSERT_EQ(standard.read(raw, sizeof(raw), origin), 1) << "The probe should reach the family-specific G2 port.";
+    EXPECT_EQ(raw[0], 0U) << "Keep the single zero byte used by NAT traversal.";
+    EXPECT_EQ(origin, local) << "Use the listening socket as the probe source.";
+    EXPECT_EQ(standard.read(raw, sizeof(raw), origin), 0) << "Send just one probe per request.";
+}
+
 TEST_P(G2NatTraversal, LateProbeRestoresHeaderBeforeVoice)
 {
     ASSERT_TRUE(pool->writeHeader(header)) << "Send the initial header immediately.";
@@ -122,6 +134,18 @@ TEST_P(G2NatTraversal, ConfirmedDefaultAndExplicitPortsWin)
     voice.setDestination(CIPEndpoint(ip, other.getPort()));
     ASSERT_TRUE(pool->writeAMBE(voice)) << "Never replace an explicit non-default port.";
     expectPacket(other, 27);
+    expectPacket(mapped, 0);
+}
+
+TEST_P(G2NatTraversal, OtherFamilyStandardPortIsExplicit)
+{
+    CUDPReaderWriter explicitPeer(host, GetParam() ? 40000U : 9011U);
+    if (!explicitPeer.open())
+        GTEST_SKIP() << "The non-default test port is already in use.";
+    probe(mapped);
+    voice.setDestination(CIPEndpoint(ip, explicitPeer.getPort()));
+    ASSERT_TRUE(pool->writeAMBE(voice)) << "An explicit destination must override a learned port.";
+    expectPacket(explicitPeer, 27);
     expectPacket(mapped, 0);
 }
 

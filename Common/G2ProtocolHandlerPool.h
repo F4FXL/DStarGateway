@@ -28,6 +28,7 @@ class CG2ProtocolHandlerPool
 {
 public:
     CG2ProtocolHandlerPool(unsigned short g2Port, const std::string& address = "0.0.0.0", const std::string& address6 = "");
+    CG2ProtocolHandlerPool(unsigned short port4, unsigned short port6, const std::string& address4, const std::string& address6);
     ~CG2ProtocolHandlerPool();
 
     bool open();

@@ -25,17 +25,31 @@ class CG2Destination {
 public:
 	CG2Destination() = delete;
 
+	static uint16_t getPort(const CIPAddress& address)
+	{
+		switch (address.getFamily()) {
+			case CIPAddress::Family::IPv4: return G2_DV_PORT_IPV4;
+			case CIPAddress::Family::IPv6: return G2_DV_PORT_IPV6;
+			default: return 0U;
+		}
+	}
+
+	static CIPEndpoint fromAddress(const CIPAddress& address)
+	{
+		return CNetUtils::isUsableDestination(address) ? CIPEndpoint(address, getPort(address)) : CIPEndpoint();
+	}
+
 	// Text and voice transmitters only send to the local gateway.
 	static CIPEndpoint local()
 	{
-		return CIPEndpoint(CIPAddress("127.0.0.1"), G2_DV_PORT);
+		return fromAddress(CIPAddress("127.0.0.1"));
 	}
 
 	// Keep IPv4 first for existing dual-stack names. Never duplicate a transmission.
 	static CIPEndpoint resolve(const std::string& host)
 	{
 		const auto address = CNetUtils::selectAddress(CIPAddress::resolve(host), IPS_DUAL_PREFER_IPV4);
-		return address.isValid() ? CIPEndpoint(address, G2_DV_PORT) : CIPEndpoint();
+		return fromAddress(address);
 	}
 
 	static const char* bindAddress(const CIPEndpoint& destination)
