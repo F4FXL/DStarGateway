@@ -132,6 +132,76 @@ protected:
 	}
 };
 
+TEST_F(SocketOpeningIPv6, IndependentPortsPreserveSourceAndDestination)
+{
+	using Family = CIPAddress::Family;
+	CUDPReaderWriter reserve("127.0.0.1", 0U);
+	ASSERT_TRUE(reserve.open()) << "Reserve an IPv4 port for the dual listener.";
+	const auto port4 = reserve.getPort();
+	reserve.close();
+	if (port4 == port)
+		GTEST_SKIP() << "The two independent ports must differ for this test.";
+	CUDPReaderWriter listener("127.0.0.1", "::1", port4, port);
+	ASSERT_TRUE(listener.open()) << "Open the two distinct loopback ports.";
+	EXPECT_EQ(listener.getPort(), port4) << "The legacy getter should report the primary port.";
+	EXPECT_EQ(listener.getPort(Family::Invalid), 0U) << "An invalid family has no binding.";
+	for (const auto& target : {CIPEndpoint(CIPAddress("127.0.0.1"), port4), CIPEndpoint(CIPAddress("::1"), port)}) {
+		EXPECT_EQ(listener.getPort(target.getAddress().getFamily()), target.getPort()) << "Report the actual family port.";
+		CUDPReaderWriter peer(target.getAddress().toString(), 0U);
+		ASSERT_TRUE(peer.open()) << "Open an independent peer.";
+		unsigned char byte = 35U;
+		CIPEndpoint sender;
+		ASSERT_TRUE(peer.write(&byte, 1U, target)) << "Send to the family-specific listener.";
+		ASSERT_EQ(listener.read(&byte, 1U, sender), 1) << "Receive the datagram on the selected port.";
+		ASSERT_TRUE(listener.write(&byte, 1U, sender)) << "Reply from the original listener.";
+		ASSERT_EQ(peer.read(&byte, 1U, sender), 1) << "Receive the reply.";
+		EXPECT_EQ(sender, target) << "The source endpoint must match the original target.";
+	}
+	listener.close();
+	EXPECT_EQ(listener.getPort(Family::IPv4), 0U) << "Closing must clear the IPv4 binding.";
+	EXPECT_EQ(listener.getPort(Family::IPv6), 0U) << "Closing must clear the IPv6 binding.";
+	ASSERT_TRUE(listener.open()) << "The same two requested ports should reopen.";
+	EXPECT_EQ(listener.getPort(Family::IPv6), port) << "Reopening should preserve the IPv6 request.";
+}
+
+TEST_F(SocketOpeningIPv6, SharedAndIndependentEphemeralBindings)
+{
+	using Family = CIPAddress::Family;
+	CUDPReaderWriter shared("127.0.0.1", "::1", 0U);
+	ASSERT_TRUE(shared.open()) << "Legacy dual binding should allocate a shared ephemeral port.";
+	EXPECT_NE(shared.getPort(), 0U) << "The shared port should be assigned.";
+	EXPECT_EQ(shared.getPort(Family::IPv4), shared.getPort(Family::IPv6)) << "Legacy callers require the same port.";
+	shared.close();
+	CUDPReaderWriter only6("", "::1", 0U, port);
+	ASSERT_TRUE(only6.open()) << "IPv6 alone should bind the fourth argument.";
+	EXPECT_EQ(only6.getPort(), port) << "IPv6 should be primary when IPv4 is disabled.";
+	EXPECT_EQ(only6.getPort(Family::IPv4), 0U) << "A disabled family has no port.";
+	only6.close();
+	CUDPReaderWriter split("127.0.0.1", "::1", 0U, port);
+	ASSERT_TRUE(split.open()) << "An ephemeral IPv4 port may accompany a fixed IPv6 port.";
+	EXPECT_NE(split.getPort(Family::IPv4), 0U) << "IPv4 should receive a dynamic port.";
+	EXPECT_EQ(split.getPort(Family::IPv6), port) << "IPv6 should retain the requested fixed port.";
+}
+
+TEST_F(SocketOpeningIPv6, SplitPortsRespectFallbackAndRollback)
+{
+	using Family = CIPAddress::Family;
+	CUDPReaderWriter occupied("::1", 0U);
+	ASSERT_TRUE(occupied.open()) << "Reserve an exclusive IPv6 port.";
+	CUDPReaderWriter split("127.0.0.1", "::1", 0U, occupied.getPort());
+	EXPECT_FALSE(split.openWithIPv4Fallback()) << "A conflict on the separate IPv6 port must remain fatal.";
+	EXPECT_EQ(split.getIPFamilies(), IPS_NONE) << "A conflict must release the primary binding.";
+	EXPECT_EQ(split.getPort(Family::IPv4), 0U) << "Rollback must clear the actual IPv4 port.";
+	EXPECT_FALSE(CUDPReaderWriter("127.0.0.1", "::1", 0U, 65536U).openWithIPv4Fallback())
+		<< "Reject an invalid second port before converting to 16 bits.";
+	CUDPReaderWriter fallback("127.0.0.1", "2001:db8:ffff:ffff::35", 0U, port);
+	if (fallback.open())
+		GTEST_SKIP() << "Non-local binding enabled or test address configured";
+	ASSERT_TRUE(fallback.openWithIPv4Fallback()) << "An unavailable IPv6 address should allow IPv4 fallback.";
+	EXPECT_NE(fallback.getPort(Family::IPv4), 0U) << "Fallback should keep the actual IPv4 port.";
+	EXPECT_EQ(fallback.getPort(Family::IPv6), 0U) << "An unavailable IPv6 listener must report no bound port.";
+}
+
 TEST_F(SocketOpeningIPv6, DCS) { checkPool<CDCSProtocolHandlerPool>(); }
 TEST_F(SocketOpeningIPv6, DExtra) { checkPool<CDExtraProtocolHandlerPool>(); }
 TEST_F(SocketOpeningIPv6, DPlus) { checkPool<CDPlusProtocolHandlerPool>(); }

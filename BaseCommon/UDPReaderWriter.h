@@ -32,6 +32,7 @@
 
 
 #include <memory>
+#include <optional>
 #include "IPEndpoint.h"
 #include "IPSelection.h"
 
@@ -40,6 +41,8 @@ public:
 	CUDPReaderWriter(const std::string& address, unsigned int port);
 	// An empty address disables that family. At least one address is required.
 	CUDPReaderWriter(const std::string& address4, const std::string& address6, unsigned int port);
+	// Separate ports. Zero requests an ephemeral port independently for that family.
+	CUDPReaderWriter(const std::string& address4, const std::string& address6, unsigned int port4, unsigned int port6);
 	CUDPReaderWriter();
 	~CUDPReaderWriter();
 
@@ -53,7 +56,10 @@ public:
 	// Bind both families on the same port, or leave both closed.
 	bool openDualStack(const CIPAddress& localIPv6);
 	void close();
+	// Legacy primary port (IPv4 when both are configured), or its request before binding.
 	unsigned int getPort() const;
+	// Effective port, or zero when the requested family is closed.
+	unsigned int getPort(CIPAddress::Family family) const;
 
 	// Non-blocking: positive byte count, zero when idle, -1 on error.
 	int read(unsigned char* buffer, unsigned int length, CIPEndpoint& sender);
@@ -68,7 +74,7 @@ public:
 	bool write(const unsigned char* buffer, unsigned int length, const struct sockaddr_storage& addr);
 
 private:
-	bool openSockets(const CIPAddress& secondary, bool allowFallback);
+	bool openSockets(const CIPAddress& secondary, bool allowFallback, std::optional<unsigned int> secondaryPort = std::nullopt);
 	class CImpl;
 	std::unique_ptr<CImpl> m_impl;
 };
