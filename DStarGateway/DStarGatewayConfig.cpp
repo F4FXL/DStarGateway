@@ -18,6 +18,7 @@
  *   Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
  */
 
+#include <boost/algorithm/string/predicate.hpp>
 #include <string>
 #include <sstream>
 #include <iostream>
@@ -351,6 +352,7 @@ bool CDStarGatewayConfig::loadIrcDDB(const CConfig & cfg)
 		
 		TircDDB * ircddb = new TircDDB;
 		ret = cfg.getValue(section, "hostname", ircddb->hostname, 0, 1024, "ircv4.openquad.net") && ret;
+		ircddb->isQuadNet = boost::algorithm::icontains(ircddb->hostname, "openquad");
 		ret = cfg.getValue(section, "username", ircddb->username, 0, LONG_CALLSIGN_LENGTH - 1, m_gateway.callsign) && ret;
 		ret = cfg.getValue(section, "password", ircddb->password, 0, 1024, "") && ret;
 

@@ -32,6 +32,7 @@ protected:
 	TGateway gateway{};
 	TNetwork network{};
 	TAPRS aprs{};
+	std::vector<TircDDB> networks;
 #ifdef USE_GPSD
 	TGPSD gpsd{};
 #endif
@@ -63,6 +64,9 @@ protected:
 		config.getGateway(gateway);
 		config.getNetwork(network);
 		config.getAPRS(aprs);
+		networks.resize(config.getIrcDDBCount());
+		for (unsigned int i = 0; i < networks.size(); ++i)
+			config.getIrcDDB(i, networks[i]);
 #ifdef USE_GPSD
 		config.getGPSD(gpsd);
 #endif
@@ -72,6 +76,28 @@ protected:
 		return true;
 	}
 };
+
+TEST_F(GatewayNetwork, DetectQuadNetPerHostname)
+{
+	ASSERT_TRUE(load("ipMode=dual\n[ircddb_1]\nenabled=true\nhostname=ircv6.openquad.net\n"
+	                 "[ircddb_2]\nenabled=true\nhostname=irc.example.org\n"
+	                 "[ircddb_3]\nenabled=true\nhostname=relay.OpenQuad-test.example\n"
+	                 "[ircddb_4]\nenabled=true\nhostname=2001:db8::1\n"));
+	ASSERT_EQ(4U, networks.size());
+	EXPECT_TRUE(networks[0].isQuadNet);
+	EXPECT_FALSE(networks[1].isQuadNet) << "Each network must be classified independently.";
+	EXPECT_TRUE(networks[2].isQuadNet) << "Match openquad anywhere, ignoring case.";
+	EXPECT_EQ("relay.OpenQuad-test.example", networks[2].hostname) << "Preserve the configured hostname.";
+	EXPECT_FALSE(networks[3].isQuadNet) << "An IPv6 address alone does not identify QuadNet.";
+}
+
+TEST_F(GatewayNetwork, DetectQuadNetFromDefaultHostname)
+{
+	ASSERT_TRUE(load("[ircddb_1]\nenabled=true\n"));
+	ASSERT_EQ(1U, networks.size());
+	EXPECT_EQ("ircv4.openquad.net", networks[0].hostname);
+	EXPECT_TRUE(networks[0].isQuadNet) << "Classify the effective hostname, including the default.";
+}
 
 TEST_F(GatewayNetwork, APRSUsesGatewayNetworkSettings)
 {
