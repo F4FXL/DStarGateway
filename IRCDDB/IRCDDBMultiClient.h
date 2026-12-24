@@ -4,7 +4,7 @@ CIRCDDB - ircDDB client library in C++
 
 Copyright (C) 2010-2011   Michael Dirska, DL1BFF (dl1bff@mdx.de)
 Copyright (C) 2011,2012   Jonathan Naylor, G4KLX
-Copyright (c) 2021 by Thomas Geoffrey Merck F4FXL / KC3FRA
+Copyright (c) 2021-2026 by Thomas Geoffrey Merck F4FXL / KC3FRA
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -96,21 +96,22 @@ public:
 		return m_responseCount;
 	}
 
-	/*
-		Updates the entry, but only if the timestamp is newer. 
-	*/
 	void Update(const std::string& user, const std::string& repeater, const std::string& gateway, const std::string& address, const std::string& timestamp, const std::string& remotePort)
 	{
-		//wxLogMessage("Before : %s"), toString());
-		if (timestamp.empty() || timestamp.compare(m_timestamp) >= 0) {
-			m_user = user;
-			m_repeater = repeater;
-			m_gateway = gateway;
-			m_timestamp = timestamp;
-			m_remotePort = remotePort;
-			m_address = address;
-		}
-		//wxLogMessage("After : %s"), toString());
+		// A negative reply must not erase a route from another network.
+		if (!m_address.empty() && address.empty())
+			return;
+
+		// Only compare timestamps once a route is available.
+		if (!m_address.empty() && !timestamp.empty() && timestamp < m_timestamp)
+			return;
+
+		m_user = user;
+		m_repeater = repeater;
+		m_gateway = gateway;
+		m_timestamp = timestamp;
+		m_remotePort = remotePort;
+		m_address = address;
 	}
 
 	IRCDDB_RESPONSE_TYPE getType()
