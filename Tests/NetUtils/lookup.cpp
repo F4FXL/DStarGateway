@@ -1,5 +1,5 @@
 /*
- *   Copyright (C) 2021-2022 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -16,44 +16,24 @@
  *   Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
  */
 
+#include "NetUtils.h"
+#include <cstdlib>
 #include <gtest/gtest.h>
 
-#include <netdb.h>
-
-#include "NetUtils.h"
-
-namespace NetUtilsTests
+TEST(NetUtils_lookup, DualStackHost)
 {
-    class NetUtils_lookup: public ::testing::Test {
-    
-    };
+    const char* host = std::getenv("DSTARGW_TEST_DUALSTACK_HOST");
+    if (host == nullptr)
+        host = "google.fr";
+    const auto addresses = CIPAddress::resolve(host);
+    EXPECT_TRUE(CNetUtils::selectAddress(addresses, IPS_DUAL).isValid())
+        << "Expected a usable address for IPS_DUAL from " << host;
+}
 
-    TEST_F(NetUtils_lookup, googleShallAlwaysSucceed)
-    {
-        sockaddr_storage addr;
-        struct addrinfo hints;
-        ::memset(&hints, 0, sizeof(hints));
-
-        bool res = CNetUtils::lookup("google.fr", addr, hints);
-
-        bool familyOk = addr.ss_family == AF_INET6 || addr.ss_family == AF_INET;
-        EXPECT_TRUE(familyOk);
-        EXPECT_TRUE(res);
-    }
-
-    TEST_F(NetUtils_lookup, erroneousAddress)
-    {
-        sockaddr_storage addr;
-        struct addrinfo hints;
-        ::memset(&hints, 0, sizeof(hints));
-
-        bool res = CNetUtils::lookup("gfilufgclqsegfuligyhfcguyhfguilfguils4df64sdw46fcq6sfgvd6f6d7f67d6f7c6sd7f6s7gfv6fc7d6f76tf.fr", addr, hints);
-
-        EXPECT_EQ(addr.ss_family, AF_INET);
-
-        auto ptr = (sockaddr_in*)(&addr);
-
-        EXPECT_EQ((uint32_t)(ptr->sin_addr.s_addr), (uint32_t)INADDR_NONE);
-        EXPECT_FALSE(res);
-    }
+TEST(NetUtils_lookup, erroneousAddress)
+{
+    const auto addresses = CIPAddress::resolve("missing.invalid");
+    EXPECT_TRUE(addresses.empty()) << "The reserved invalid domain should not resolve.";
+    EXPECT_FALSE(CNetUtils::selectAddress(addresses, IPS_DUAL).isValid())
+        << "An unresolved name must not produce a destination.";
 }

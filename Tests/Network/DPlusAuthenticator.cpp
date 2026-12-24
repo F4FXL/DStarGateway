@@ -17,7 +17,8 @@
  */
 
 #include "DPlusAuthenticator.h"
-#include "NetUtils.h"
+#include <netinet/in.h>
+#include <sys/socket.h>
 #include "UDPReaderWriter.h"
 #include <gtest/gtest.h>
 #include <array>
@@ -68,17 +69,22 @@ protected:
 			::close(listener);
 	}
 
-	bool listenOn(const std::string& host)
+	bool listenOn(int family)
 	{
-		sockaddr_storage address{};
-		if (!CNetUtils::lookup(host, address))
-			return false;
-		listener = ::socket(address.ss_family, SOCK_STREAM, 0);
-		auto* raw = reinterpret_cast<sockaddr*>(&address);
-		socklen_t size = address.ss_family == AF_INET6 ? sizeof(sockaddr_in6) : sizeof(sockaddr_in);
+		sockaddr_in v4{};
+		sockaddr_in6 v6{};
+		v4.sin_family = AF_INET;
+		v4.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+		v6.sin6_family = AF_INET6;
+		v6.sin6_addr = in6addr_loopback;
+
+		const bool ipv6 = family == AF_INET6;
+		auto* raw = ipv6 ? reinterpret_cast<sockaddr*>(&v6) : reinterpret_cast<sockaddr*>(&v4);
+		socklen_t size = ipv6 ? sizeof(v6) : sizeof(v4);
+		listener = ::socket(family, SOCK_STREAM, 0);
 		if (listener < 0 || ::bind(listener, raw, size) || ::getsockname(listener, raw, &size))
 			return false;
-		port = ntohs(GETPORT(address));
+		port = ntohs(ipv6 ? v6.sin6_port : v4.sin_port);
 		return ::listen(listener, 1) == 0;
 	}
 
@@ -134,7 +140,7 @@ protected:
 
 TEST_F(DPlusAuth, IPv4DirectoryAndLegacyPoll)
 {
-	ASSERT_TRUE(listenOn("127.0.0.1")) << "The directory should listen on IPv4 loopback.";
+	ASSERT_TRUE(listenOn(AF_INET)) << "The directory should listen on IPv4 loopback.";
 	TestAuthenticator client("", "F5ZEE  G", "127.0.0.1", "", false, &cache);
 	auto reply = packet({entry("REF001", "192.0.2.1"), entry("REF002", "192.0.2.2", false),
 	                     entry("XRF001", "192.0.2.3"), entry("REF003", "invalid"), entry("REF004", "2001:db8::4")});
@@ -157,7 +163,7 @@ TEST_F(DPlusAuth, IPv4DirectoryAndLegacyPoll)
 
 TEST_F(DPlusAuth, IPv6TransportAndMixedDirectory)
 {
-	if (!listenOn("::1"))
+	if (!listenOn(AF_INET6))
 		GTEST_SKIP() << "IPv6 loopback unavailable.";
 	cache.setNetwork(true, true, true);
 	TestAuthenticator client("F5ZEE", "F4FXL  G", "", "::1", true, &cache);
@@ -182,7 +188,7 @@ TEST_F(DPlusAuth, IPv6TransportAndMixedDirectory)
 
 TEST_F(DPlusAuth, DualStackFallbackPreservesLockedHosts)
 {
-	ASSERT_TRUE(listenOn("127.0.0.1")) << "The fallback directory should listen only on IPv4.";
+	ASSERT_TRUE(listenOn(AF_INET)) << "The fallback directory should listen only on IPv4.";
 	cache.setNetwork(true, true, true);
 	cache.updateHost("REF001 G", {CIPAddress("2001:db8:1234:5678::1")}, DP_DPLUS, true);
 	TestAuthenticator client("F5ZEE", "F5ZEE  G", "127.0.0.1", "::1", true, &cache);
@@ -195,7 +201,7 @@ TEST_F(DPlusAuth, DualStackFallbackPreservesLockedHosts)
 
 TEST_F(DPlusAuth, RejectsIncompleteDirectory)
 {
-	ASSERT_TRUE(listenOn("127.0.0.1")) << "The directory should listen on loopback.";
+	ASSERT_TRUE(listenOn(AF_INET)) << "The directory should listen on loopback.";
 	TestAuthenticator client("F5ZEE", "F5ZEE  G", "127.0.0.1", "", false, &cache);
 	EXPECT_FALSE(exchange(client, "127.0.0.1", {})) << "EOF without a directory should not count as registration.";
 	EXPECT_FALSE(exchange(client, "127.0.0.1", {1U, 0xC0U})) << "A packet shorter than its length field should be rejected.";

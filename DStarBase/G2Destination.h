@@ -19,6 +19,7 @@
 #pragma once
 
 #include "DStarDefines.h"
+#include "IPEndpoint.h"
 #include "NetUtils.h"
 
 class CG2Destination {

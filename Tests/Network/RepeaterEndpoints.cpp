@@ -18,7 +18,6 @@
 
 #include "DummyRepeaterProtocolHandler.h"
 #include "RepeaterHandler.h"
-#include "NetUtils.h"
 #include <gtest/gtest.h>
 #include <array>
 
@@ -161,15 +160,6 @@ TEST(RepeaterFrames, DigitalDataRoundTrip)
 			EXPECT_EQ(std::string(result, result + 16), "0123456789ABCDEF") << "Ethernet bytes should round-trip.";
 		}
 	}
-}
-
-TEST(NetUtils, IPv4EndpointConversion)
-{
-	const in_addr address{htonl(0xC0000223U)};
-	EXPECT_EQ(CNetUtils::fromIPv4(address, v4.getPort()), v4) << "Decode an IPv4 address in network byte order.";
-	EXPECT_EQ(CNetUtils::toIPv4(v4.getAddress()).s_addr, address.s_addr) << "Preserve IPv4 network byte order.";
-	EXPECT_EQ(CNetUtils::toIPv4(v6.getAddress()).s_addr, INADDR_NONE) << "Never truncate an IPv6 address.";
-	EXPECT_FALSE(CNetUtils::fromIPv4(address, 65536U).getAddress().isValid()) << "Reject an overflowing port.";
 }
 
 TEST(RepeaterFrames, DigitalDataAndLengths)

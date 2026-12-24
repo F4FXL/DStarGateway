@@ -67,11 +67,12 @@ TEST(Lookup, SelectFirstIPv4Candidate)
 
 TEST(Lookup, GenericLookupAcceptsBothFamilies)
 {
-	sockaddr_storage addr{};
-	ASSERT_TRUE(CNetUtils::lookup("192.0.2.17", addr)) << "Generic lookup should accept an IPv4 literal.";
-	EXPECT_EQ(addr.ss_family, AF_INET) << "The IPv4 result should carry AF_INET.";
-	ASSERT_TRUE(CNetUtils::lookup("2001:db8::17", addr)) << "Generic lookup should accept an IPv6 literal.";
-	EXPECT_EQ(addr.ss_family, AF_INET6) << "The IPv6 result should carry AF_INET6.";
+	for (const auto* literal : {"192.0.2.17", "2001:db8::17"}) {
+		const auto addresses = CIPAddress::resolve(literal);
+		ASSERT_EQ(addresses.size(), 1U) << "Expected a single candidate for " << literal;
+		EXPECT_EQ(CNetUtils::selectAddress(addresses, IPS_DUAL), CIPAddress(literal))
+			<< "Dual-stack selection should preserve " << literal;
+	}
 }
 
 // Use the same DNS fixture as NetUtils. For offline runs, a dual-stack

@@ -20,6 +20,7 @@
 
 #include "TCPReaderWriterClient.h"
 #include "AsioAddress.h"
+#include "IPEndpoint.h"
 #include "NetUtils.h"
 #include "Log.h"
 
