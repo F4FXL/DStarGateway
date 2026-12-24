@@ -83,3 +83,63 @@ TEST(IRCDDBMultiClient, PreserveUserRouteAndAllowMoves)
 	EXPECT_EQ("192.0.2.2", q.getAddress());
 }
 }
+
+namespace {
+class NatReply : public CIRCDDBMultiClient {
+public:
+	NatReply(IRCDDB_RESPONSE_TYPE type, bool success) :
+		CIRCDDBMultiClient({}), m_type(type), m_success(success) {}
+
+	IRCDDB_RESPONSE_TYPE getMessageType() override { return m_type; }
+
+	bool receiveNATTraversalG2(std::string& address) override
+	{
+		m_type = IDRT_NONE;
+		address = "2001:db8::1";
+		return m_success;
+	}
+
+	bool receiveNATTraversalDextra(std::string& address, std::string& port) override
+	{
+		port = "30001";
+		return receiveNATTraversalG2(address);
+	}
+
+	bool receiveNATTraversalDPlus(std::string& address, std::string& port) override
+	{
+		port = "20001";
+		return receiveNATTraversalG2(address);
+	}
+
+private:
+	IRCDDB_RESPONSE_TYPE m_type;
+	bool m_success;
+};
+
+TEST(IRCDDBMultiClient, IgnoreFailedNatReads)
+{
+	for (auto type : {IDRT_NATTRAVERSAL_G2, IDRT_NATTRAVERSAL_DEXTRA, IDRT_NATTRAVERSAL_DPLUS}) {
+		SCOPED_TRACE(type);
+		CIRCDDBMultiClient client({new NatReply(type, false)});
+		EXPECT_EQ(IDRT_NONE, client.getMessageType()) << "A failed read must not enqueue a NAT notification.";
+	}
+}
+
+TEST(IRCDDBMultiClient, DeliverEachNatNotificationOnce)
+{
+	CIRCDDBMultiClient client({new NatReply(IDRT_NATTRAVERSAL_G2, true),
+	                           new NatReply(IDRT_NATTRAVERSAL_DEXTRA, true),
+	                           new NatReply(IDRT_NATTRAVERSAL_DPLUS, true)});
+	std::string address, port;
+	ASSERT_EQ(IDRT_NATTRAVERSAL_G2, client.getMessageType());
+	ASSERT_TRUE(client.receiveNATTraversalG2(address));
+	EXPECT_EQ("2001:db8::1", address);
+	ASSERT_EQ(IDRT_NATTRAVERSAL_DEXTRA, client.getMessageType());
+	ASSERT_TRUE(client.receiveNATTraversalDextra(address, port));
+	EXPECT_EQ("30001", port);
+	ASSERT_EQ(IDRT_NATTRAVERSAL_DPLUS, client.getMessageType());
+	ASSERT_TRUE(client.receiveNATTraversalDPlus(address, port));
+	EXPECT_EQ("20001", port);
+	EXPECT_EQ(IDRT_NONE, client.getMessageType());
+}
+}

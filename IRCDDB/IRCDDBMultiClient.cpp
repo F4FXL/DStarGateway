@@ -4,7 +4,7 @@ CIRCDDBClient - ircDDB client library in C++
 
 Copyright (C) 2010-2011   Michael Dirska, DL1BFF (dl1bff@mdx.de)
 Copyright (C) 2011,2012   Jonathan Naylor, G4KLX
-Copyright (c) 2021 by Thomas Geoffrey Merck F4FXL / KC3FRA
+Copyright (c) 2021-2026 by Thomas Geoffrey Merck F4FXL / KC3FRA
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -221,7 +221,7 @@ bool CIRCDDBMultiClient::receiveNATTraversalG2(std::string& address)
 		return false;
 
 	address = item->getAddress();
-
+	delete item;
 	return true;
 }
 
@@ -233,19 +233,19 @@ bool CIRCDDBMultiClient::receiveNATTraversalDextra(std::string& address, std::st
 
 	address = item->getAddress();
 	remotePort = item->getRemotePort();
-
+	delete item;
 	return true;
 }
 
 bool CIRCDDBMultiClient::receiveNATTraversalDPlus(std::string& address, std::string& remotePort)
 {
-	CIRCDDBMultiClientQuery * item = checkAndGetNextResponse(IDRT_NATTRAVERSAL_DPLUS, "CIRCDDBMultiClient::receiveNATTraversalDextra: unexpected response type");
+	CIRCDDBMultiClientQuery * item = checkAndGetNextResponse(IDRT_NATTRAVERSAL_DPLUS, "CIRCDDBMultiClient::receiveNATTraversalDPlus: unexpected response type");
 	if (item == NULL)
 		return false;
 
 	address = item->getAddress();
 	remotePort = item->getRemotePort();
-
+	delete item;
 	return true;
 }
 
@@ -278,19 +278,19 @@ IRCDDB_RESPONSE_TYPE CIRCDDBMultiClient::getMessageType()
 			}
 			case IDRT_NATTRAVERSAL_G2: {
 				if (!m_clients[i]->receiveNATTraversalG2(address))
-					type = IDRT_NATTRAVERSAL_G2;
+					type = IDRT_NONE;
 				key = "NAT_TRAVERSAL_G2";
 				break;
 			}
 			case IDRT_NATTRAVERSAL_DEXTRA: {
 				if (!m_clients[i]->receiveNATTraversalDextra(address, port))
-					type = IDRT_NATTRAVERSAL_DEXTRA;
+					type = IDRT_NONE;
 				key = "NAT_TRAVERSAL_DEXTRA";
 				break;
 			}
 			case IDRT_NATTRAVERSAL_DPLUS: {
 				if (!m_clients[i]->receiveNATTraversalDPlus(address, port))
-					type = IDRT_NATTRAVERSAL_DEXTRA;
+					type = IDRT_NONE;
 				key = "NAT_TRAVERSAL_DPLUS";
 				break;
 			}
