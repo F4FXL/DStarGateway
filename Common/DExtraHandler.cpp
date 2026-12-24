@@ -308,8 +308,8 @@ void CDExtraHandler::process(const CPollData& poll)
 
 	if (found) {
 		// Return the poll
-		CPollData poll(m_callsign, peer);
-		m_incoming->writePoll(poll);
+		CPollData reply(m_callsign, peer);
+		m_incoming->writePoll(reply);
 	} else {
 		CLog::logError("No space to add new DExtra Dongle, ignoring");
 		delete handler;
@@ -531,9 +531,9 @@ void CDExtraHandler::writeAMBE(IReflectorCallback* handler, CAMBEData& data, DIR
 	}	
 }
 
-void CDExtraHandler::gatewayUpdate(const std::string& reflector, const std::string& address)
+void CDExtraHandler::gatewayUpdate(const std::string& reflectorCallsign, const std::string& address)
 {
-	std::string gateway = reflector;
+	std::string gateway = reflectorCallsign;
 	gateway.resize(LONG_CALLSIGN_LENGTH - 1U);
 
 	for (unsigned int i = 0U; i < m_maxReflectors; i++) {

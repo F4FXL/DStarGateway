@@ -878,9 +878,9 @@ void CDStarGatewayThread::processRepeater(IRepeaterProtocolHandler* handler)
 			case RT_POLL: {
 					CPollData* poll = handler->readPoll();
 					if (poll != NULL) {
-						CRepeaterHandler* handler = CRepeaterHandler::findRepeater(*poll);
-						if (handler != NULL)
-							handler->processRepeater(*poll);
+						CRepeaterHandler* repeaterHandler = CRepeaterHandler::findRepeater(*poll);
+						if (repeaterHandler != NULL)
+							repeaterHandler->processRepeater(*poll);
 						else
 							CRepeaterHandler::pollAllIcom(*poll);
 
@@ -897,11 +897,11 @@ void CDStarGatewayThread::processRepeater(IRepeaterProtocolHandler* handler)
 
 						// Internal controller heard have identical user and repeater values
 						if (repeater != user) {
-							CRepeaterHandler* handler = CRepeaterHandler::findDVRepeater(repeater);
-							if (handler == NULL)
+							CRepeaterHandler* repeaterHandler = CRepeaterHandler::findDVRepeater(repeater);
+							if (repeaterHandler == NULL)
 								CLog::logInfo("Heard received from unknown repeater, %s", repeater.c_str());
 							else
-								handler->processRepeater(*heard);
+								repeaterHandler->processRepeater(*heard);
 
 							delete heard;
 						}

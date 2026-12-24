@@ -293,8 +293,8 @@ void CDPlusHandler::process(CConnectData& connect)
 	}
 
 	if (found) {
-		CConnectData connect(CT_LINK1, peer);
-		m_incoming->writeConnect(connect);
+		CConnectData reply(CT_LINK1, peer);
+		m_incoming->writeConnect(reply);
 	} else {
 		CLog::logError("No space to add new D-Plus dongle, ignoring");
 		delete dplus;

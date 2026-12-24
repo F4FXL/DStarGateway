@@ -431,9 +431,9 @@ void CDCSHandler::writeAMBE(IReflectorCallback* handler, CAMBEData& data, DIRECT
 	}	
 }
 
-void CDCSHandler::gatewayUpdate(const std::string& reflector, const std::string& address)
+void CDCSHandler::gatewayUpdate(const std::string& reflectorCallsign, const std::string& address)
 {
-	std::string gateway = reflector;
+	std::string gateway = reflectorCallsign;
 	gateway.resize(LONG_CALLSIGN_LENGTH - 1U);
 
 	for (unsigned int i = 0U; i < m_maxReflectors; i++) {

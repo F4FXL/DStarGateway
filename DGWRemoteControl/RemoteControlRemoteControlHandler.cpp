@@ -202,7 +202,7 @@ CRemoteControlRepeaterData* CRemoteControlRemoteControlHandler::readRepeater()
 	CRemoteControlRepeaterData* data = new CRemoteControlRepeaterData(callsign, CUtils::swap_endian_be(reconnect), reflector);
 
 	while (pos < m_inLength) {
-		std::string callsign((char*)p, LONG_CALLSIGN_LENGTH);
+		std::string linkCallsign((char*)p, LONG_CALLSIGN_LENGTH);
 		pos += LONG_CALLSIGN_LENGTH;
 		p += LONG_CALLSIGN_LENGTH;
 
@@ -226,7 +226,7 @@ CRemoteControlRepeaterData* CRemoteControlRemoteControlHandler::readRepeater()
 		pos += sizeof(int32_t);
 		p += sizeof(int32_t);
 
-		data->addLink(callsign, CUtils::swap_endian_be(protocol), CUtils::swap_endian_be(linked), CUtils::swap_endian_be(direction), CUtils::swap_endian_be(dongle));
+		data->addLink(linkCallsign, CUtils::swap_endian_be(protocol), CUtils::swap_endian_be(linked), CUtils::swap_endian_be(direction), CUtils::swap_endian_be(dongle));
 	}
 
 	return data;
@@ -261,7 +261,7 @@ CRemoteControlStarNetGroup* CRemoteControlRemoteControlHandler::readStarNetGroup
 	CRemoteControlStarNetGroup* group = new CRemoteControlStarNetGroup(callsign, logoff, CUtils::swap_endian_be(timer), CUtils::swap_endian_be(timeout));
 
 	while (pos < m_inLength) {
-		std::string callsign((char*)p, LONG_CALLSIGN_LENGTH);
+		std::string userCallsign((char*)p, LONG_CALLSIGN_LENGTH);
 		pos += LONG_CALLSIGN_LENGTH;
 		p += LONG_CALLSIGN_LENGTH;
 
@@ -273,7 +273,7 @@ CRemoteControlStarNetGroup* CRemoteControlRemoteControlHandler::readStarNetGroup
 		pos += sizeof(uint32_t);
 		p += sizeof(uint32_t);
 
-		group->addUser(callsign, CUtils::swap_endian_be(timer), CUtils::swap_endian_be(timeout));
+		group->addUser(userCallsign, CUtils::swap_endian_be(timer), CUtils::swap_endian_be(timeout));
 	}
 
 	return group;

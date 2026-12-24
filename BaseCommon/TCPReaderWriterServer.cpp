@@ -46,8 +46,8 @@ std::string legacyAddress(const std::string& host)
 
 class CTCPReaderWriterServer::CImpl {
 public:
-	CImpl(const std::string& address4, const std::string& address6, unsigned int port) :
-		local4(address4), local6(address6), requested(port) {}
+	CImpl(const std::string& address4, const std::string& address6, unsigned int requestedPort) :
+		local4(address4), local6(address6), requested(requestedPort) {}
 
 	const std::string local4, local6;
 	const unsigned int requested;
