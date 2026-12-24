@@ -63,6 +63,11 @@ public:
 		return m_protocol;
 	}
 
+	bool isProtocolLocked() const
+	{
+		return m_protoLock;
+	}
+
 	bool isLocked() const
 	{
 		return m_addrLock && m_protoLock;

@@ -152,6 +152,49 @@ TEST(HostCache, LocalBindingReplacesBothFamilies)
 	EXPECT_EQ(route->getAddress(), CIPAddress("127.0.0.1")) << "The local binding must discard any older IPv6 address.";
 }
 
+TEST(HostCache, DirectoryUpdatesRespectHostLocksAndKeepBothFamilies)
+{
+	for (bool lockAddress : {false, true}) {
+		SCOPED_TRACE(lockAddress);
+		CCacheManager cache;
+		cache.setNetwork(true, true, false);
+		ASSERT_TRUE(cache.updateHost("REF001 G", {ipv4, ipv6}, DP_DPLUS, lockAddress))
+			<< "The Hosts entry should lock the DPlus protocol.";
+
+		auto check = [&](const CIPAddress& expected4, const CIPAddress& expected6) {
+			for (bool preferIPv6 : {false, true}) {
+				SCOPED_TRACE(preferIPv6);
+				cache.setNetwork(true, true, preferIPv6);
+				std::unique_ptr<CRepeaterData> route(cache.findRepeater("REF001 C"));
+				ASSERT_NE(route, nullptr) << "The reflector should remain routable.";
+				EXPECT_EQ(route->getProtocol(), DP_DPLUS) << "Directory reports cannot override the Hosts protocol.";
+				EXPECT_EQ(route->getAddress(), preferIPv6 ? expected6 : expected4)
+					<< "Both families must remain available for routing.";
+			}
+		};
+
+		const CIPAddress new4("192.0.2.1"), new6("2001:db8::1");
+		cache.updateGateway("REF001 G", new4.toString(), DP_DEXTRA, false, false);
+		check(lockAddress ? ipv4 : new4, ipv6);
+		cache.updateRepeater("REF001 C", "REF001 G", new6.toString(), DP_DEXTRA, false, false);
+		check(lockAddress ? ipv4 : new4, lockAddress ? ipv6 : new6);
+		cache.updateUser("F4FXL   ", "REF001 C", "REF001 G", ipv4.toString(), "2026-12-24 04:00:00", DP_DEXTRA, false, false);
+		check(ipv4, lockAddress ? ipv6 : new6);
+	}
+}
+
+TEST(HostCache, UnlockedProtocolChangeDropsPreviousFamily)
+{
+	CCacheManager cache;
+	cache.setNetwork(true, true, true);
+	cache.updateGateway("F5ZEE  G", ipv6.toString(), DP_DPLUS, false, false);
+	cache.updateGateway("F5ZEE  G", ipv4.toString(), DP_DEXTRA, false, false);
+	std::unique_ptr<CGatewayData> gateway(cache.findGateway("F5ZEE  G"));
+	ASSERT_NE(gateway, nullptr) << "The new protocol should have a usable route.";
+	EXPECT_EQ(gateway->getProtocol(), DP_DEXTRA) << "An unlocked protocol should change.";
+	EXPECT_EQ(gateway->getAddress(), ipv4) << "The previous protocol's IPv6 address must not be reused.";
+}
+
 TEST(HostCache, DirectoryOrderDoesNotChooseTheFamily)
 {
 	for (bool firstIPv6 : {false, true}) {

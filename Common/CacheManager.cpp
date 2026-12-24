@@ -65,10 +65,17 @@ bool CCacheManager::updateAddress(const std::string& gateway, const CIPAddress& 
 
 	CIPAddress address4, address6;
 	const auto* record = m_gatewayCache.find(gateway);
-	if (!addrLock && record != nullptr && record->getProtocol() == protocol) {
-		address4 = record->getAddress4();
-		address6 = record->getAddress6();
+	// A directory announcement cannot change a protocol locked by the Hosts file.
+	if (!addrLock && record != nullptr) {
+		const bool protocolChanged = !record->isProtocolLocked() &&
+									record->getProtocol() != protocol;
+
+		if (!protocolChanged) {
+			address4 = record->getAddress4();
+			address6 = record->getAddress6();
+		}
 	}
+	
 	if (address.isIPv4())
 		address4 = address;
 	else
