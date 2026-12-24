@@ -53,3 +53,12 @@ CIPAddress CNetUtils::selectAddress(const std::vector<CIPAddress>& addresses, ui
     }
     return fallback;
 }
+
+CIPAddress CNetUtils::selectAddress(const CIPAddress& address4, const CIPAddress& address6, uint8_t flags)
+{
+    const bool use4 = (flags & IPS_IPV4) && address4.isIPv4() && isUsableDestination(address4);
+    const bool use6 = (flags & IPS_IPV6) && address6.isIPv6() && isUsableDestination(address6);
+    if (use6 && ((flags & IPS_PREFER_IPV6) || !use4))
+        return address6;
+    return use4 ? address4 : CIPAddress();
+}

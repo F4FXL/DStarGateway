@@ -118,7 +118,7 @@ CUserData* CCacheManager::findUser(const std::string& user, DSTAR_PROTOCOL via)
 	if (gr == nullptr)
 		return nullptr;
 	const auto address = selectAddress(gr->getAddress4(), gr->getAddress6(), via == DP_UNKNOWN ? gr->getProtocol() : via);
-	return address.isValid() ? new CUserData(user, ur->getRepeater(), gateway, address) : nullptr;
+	return address.isValid() ? new CUserData(user, ur->getRepeater(), CGatewayData(*gr, address)) : nullptr;
 }
 
 CGatewayData* CCacheManager::findGateway(const std::string& gateway)
@@ -128,7 +128,7 @@ CGatewayData* CCacheManager::findGateway(const std::string& gateway)
 	if (gr == nullptr)
 		return nullptr;
 	const auto address = selectAddress(gr->getAddress4(), gr->getAddress6(), gr->getProtocol());
-	return address.isValid() ? new CGatewayData(gateway, address, gr->getProtocol()) : nullptr;
+	return address.isValid() ? new CGatewayData(*gr, address) : nullptr;
 }
 
 CRepeaterData* CCacheManager::findRepeater(const std::string& repeater, DSTAR_PROTOCOL via)
@@ -147,7 +147,7 @@ CRepeaterData* CCacheManager::findRepeater(const std::string& repeater, DSTAR_PR
 	if (gr == nullptr)
 		return nullptr;
 	const auto address = selectAddress(gr->getAddress4(), gr->getAddress6(), via == DP_UNKNOWN ? gr->getProtocol() : via);
-	return address.isValid() ? new CRepeaterData(repeater, gateway, address, gr->getProtocol()) : nullptr;
+	return address.isValid() ? new CRepeaterData(repeater, CGatewayData(*gr, address)) : nullptr;
 }
 
 void CCacheManager::updateUser(const std::string& user, const std::string& repeater, const std::string& gateway, const std::string& address, const std::string& timestamp, DSTAR_PROTOCOL protocol, bool addrLock, bool protoLock)

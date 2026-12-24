@@ -30,4 +30,5 @@ public:
     static uint8_t bindFamilies(const CIPAddress& local4, const CIPAddress& local6);
     // Keep resolver order within each family. Return an invalid address if none is usable.
     static CIPAddress selectAddress(const std::vector<CIPAddress>& addresses, uint8_t flags);
+    static CIPAddress selectAddress(const CIPAddress& address4, const CIPAddress& address6, uint8_t flags);
 };

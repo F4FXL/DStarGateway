@@ -18,6 +18,7 @@
 
 #include "CacheManager.h"
 #include "HostsFilesManager.h"
+#include "NetUtils.h"
 #include "DCSProtocolHandler.h"
 #include <gtest/gtest.h>
 #include <cstdlib>
@@ -28,6 +29,24 @@
 namespace {
 const CIPAddress ipv4("192.0.2.208");
 const CIPAddress ipv6("2001:db8::208");
+
+TEST(HostCache, GatewaySnapshotKeepsBothFamilies)
+{
+	CCacheManager cache;
+	ASSERT_TRUE(cache.updateHost("XLX208 G", {ipv6, ipv4}, DP_DCS, false));
+	std::unique_ptr<CRepeaterData> route(cache.findRepeater("XLX208 B"));
+	ASSERT_NE(route, nullptr);
+	const auto& gateway = route->getGatewayData();
+	ASSERT_TRUE(cache.updateHost("XLX208 G", {ipv4}, DP_DCS, false));
+	EXPECT_EQ(gateway.getAddress4(), ipv4);
+	EXPECT_EQ(gateway.getAddress6(), ipv6) << "A snapshot must survive a directory refresh.";
+	for (uint8_t flags = 0; flags <= IPS_DUAL_PREFER_IPV6; ++flags) {
+		EXPECT_EQ(CNetUtils::selectAddress(ipv4, ipv6, flags), CNetUtils::selectAddress({ipv6, ipv4}, flags))
+			<< "A pair must follow the same policy as DNS candidates.";
+	}
+	EXPECT_EQ(CNetUtils::selectAddress(ipv4, CIPAddress("::"), IPS_DUAL_PREFER_IPV6), ipv4);
+	EXPECT_FALSE(CNetUtils::selectAddress(ipv4, CIPAddress(), IPS_IPV6).isValid());
+}
 
 TEST(HostCache, FamilyPreferenceAndResolverOrder)
 {

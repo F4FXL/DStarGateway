@@ -30,108 +30,69 @@
 #include "GatewayCache.h"
 #include "UserCache.h"
 
-class CUserData {
+class CGatewayData {
 public:
-	CUserData(const std::string& user, const std::string& repeater, const std::string& gateway, const CIPAddress& address) :
-	m_user(user),
-	m_repeater(repeater),
-	m_gateway(gateway),
-	m_address(address)
+	CGatewayData(const CGatewayRecord& record, const CIPAddress& selected) :
+	m_gateway(record.getGateway()),
+	m_address4(record.getAddress4()),
+	m_address6(record.getAddress6()),
+	m_protocol(record.getProtocol()),
+	m_selected(selected)
 	{
 	}
 
-	std::string getUser() const
-	{
-		return m_user;
-	}
-
-	std::string getRepeater() const
-	{
-		return m_repeater;
-	}
-
-	std::string getGateway() const
-	{
-		return m_gateway;
-	}
-
-	const CIPAddress& getAddress() const
-	{
-		return m_address;
-	}
+	const std::string& getGateway() const { return m_gateway; }
+	const CIPAddress& getAddress4() const { return m_address4; }
+	const CIPAddress& getAddress6() const { return m_address6; }
+	DSTAR_PROTOCOL getProtocol() const { return m_protocol; }
+	const CIPAddress& getAddress() const { return m_selected; }
 
 private:
-	std::string m_user;
-	std::string m_repeater;
 	std::string m_gateway;
-	CIPAddress m_address;
+	CIPAddress m_address4;
+	CIPAddress m_address6;
+	DSTAR_PROTOCOL m_protocol;
+	CIPAddress m_selected;
 };
 
 class CRepeaterData {
 public:
-	CRepeaterData(const std::string& repeater, const std::string& gateway, const CIPAddress& address, DSTAR_PROTOCOL protocol) :
+	CRepeaterData(const std::string& repeater, const CGatewayData& gateway) :
 	m_repeater(repeater),
-	m_gateway(gateway),
-	m_address(address),
-	m_protocol(protocol)
+	m_gateway(gateway)
 	{
 	}
 
-	std::string getRepeater() const
-	{
-		return m_repeater;
-	}
-
-	std::string getGateway() const
-	{
-		return m_gateway;
-	}
-
-	const CIPAddress& getAddress() const
-	{
-		return m_address;
-	}
-
-	DSTAR_PROTOCOL getProtocol() const
-	{
-		return m_protocol;
-	}
+	const std::string& getRepeater() const { return m_repeater; }
+	const CGatewayData& getGatewayData() const { return m_gateway; }
+	const std::string& getGateway() const { return m_gateway.getGateway(); }
+	DSTAR_PROTOCOL getProtocol() const { return m_gateway.getProtocol(); }
+	const CIPAddress& getAddress() const { return m_gateway.getAddress(); }
 
 private:
-	std::string    m_repeater;
-	std::string    m_gateway;
-	CIPAddress m_address;
-	DSTAR_PROTOCOL m_protocol;
+	std::string m_repeater;
+	CGatewayData m_gateway;
 };
 
-class CGatewayData {
+class CUserData {
 public:
-	CGatewayData(const std::string& gateway, const CIPAddress& address, DSTAR_PROTOCOL protocol) :
-	m_gateway(gateway),
-	m_address(address),
-	m_protocol(protocol)
+	CUserData(const std::string& user, const std::string& repeater, const CGatewayData& gateway) :
+	m_user(user),
+	m_repeater(repeater),
+	m_gateway(gateway)
 	{
 	}
 
-	std::string getGateway() const
-	{
-		return m_gateway;
-	}
-
-	const CIPAddress& getAddress() const
-	{
-		return m_address;
-	}
-
-	DSTAR_PROTOCOL getProtocol() const
-	{
-		return m_protocol;
-	}
+	const std::string& getUser() const { return m_user; }
+	const std::string& getRepeater() const { return m_repeater; }
+	const CGatewayData& getGatewayData() const { return m_gateway; }
+	const std::string& getGateway() const { return m_gateway.getGateway(); }
+	const CIPAddress& getAddress() const { return m_gateway.getAddress(); }
 
 private:
-	std::string    m_gateway;
-	CIPAddress m_address;
-	DSTAR_PROTOCOL m_protocol;
+	std::string m_user;
+	std::string m_repeater;
+	CGatewayData m_gateway;
 };
 
 class CCacheManager {
