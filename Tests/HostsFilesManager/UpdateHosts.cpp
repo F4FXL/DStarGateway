@@ -75,6 +75,20 @@ namespace HostsFilesManagerTests
         }
     };
 
+    TEST_F(HostsFilesManager_UpdateHosts, DownloadPathHasOneSeparator)
+    {
+        CHostsFilesManager::setDextra(true, "test");
+        CHostsFilesManager::setDownloadCallback([](const std::string&, const std::string& path) {
+            EXPECT_EQ("/tmp/hosts/DExtra_Hosts.txt", path);
+            return true;
+        });
+        for (const char* directory : {"/tmp/hosts", "/tmp/hosts/"}) {
+            CHostsFilesManager::setHostFilesDirectories(directory, m_customPath);
+            EXPECT_TRUE(CHostsFilesManager::UpdateHostsFromInternet());
+        }
+        CHostsFilesManager::setDownloadCallback(nullptr);
+    }
+
     TEST_F(HostsFilesManager_UpdateHosts, DExtraFromInternet)
     {
         CHostsFilesManager::setDextra(true, "files are actually not downloaded, we want to to check that DEXtra Hosts are stored as DExtra");

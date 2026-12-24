@@ -97,14 +97,21 @@ void CHostsFilesManager::setDownloadTimeout(unsigned int seconds)
 	m_downloadTimer.start(seconds);
 }
 
+static std::string hostFilePath(const std::string& directory, const std::string& fileName)
+{
+    if (!directory.empty() && directory.back() == '/')
+        return directory + fileName;
+    return directory + "/" + fileName;
+}
+
 bool CHostsFilesManager::UpdateHostsFromInternet()
 {
     CLog::logInfo("Updating hosts files from internet");
     bool ret = true;
-    if(m_dextraEnabled && !m_dextraUrl.empty()) ret = m_downloadCallback(m_dextraUrl, m_hostFilesDirectory + "/" + DEXTRA_HOSTS_FILE_NAME) && ret;
-    if(m_dcsEnabled    && !m_dcsUrl.empty())    ret = m_downloadCallback(m_dcsUrl, m_hostFilesDirectory + "/" + DCS_HOSTS_FILE_NAME) && ret;
-    if(m_dplusEnabled  && !m_dplusUrl.empty())  ret = m_downloadCallback(m_dplusUrl, m_hostFilesDirectory + "/" + DPLUS_HOSTS_FILE_NAME) && ret;
-    if(m_xlxEnabled    && !m_xlxUrl.empty())    ret = m_downloadCallback(m_xlxUrl, m_hostFilesDirectory + "/" + XLX_HOSTS_FILE_NAME) && ret;
+    if(m_dextraEnabled && !m_dextraUrl.empty()) ret = m_downloadCallback(m_dextraUrl, hostFilePath(m_hostFilesDirectory, DEXTRA_HOSTS_FILE_NAME)) && ret;
+    if(m_dcsEnabled    && !m_dcsUrl.empty())    ret = m_downloadCallback(m_dcsUrl, hostFilePath(m_hostFilesDirectory, DCS_HOSTS_FILE_NAME)) && ret;
+    if(m_dplusEnabled  && !m_dplusUrl.empty())  ret = m_downloadCallback(m_dplusUrl, hostFilePath(m_hostFilesDirectory, DPLUS_HOSTS_FILE_NAME)) && ret;
+    if(m_xlxEnabled    && !m_xlxUrl.empty())    ret = m_downloadCallback(m_xlxUrl, hostFilePath(m_hostFilesDirectory, XLX_HOSTS_FILE_NAME)) && ret;
 
     if(!ret) CLog::logWarning("Some hosts files failed to downlaod");
 
@@ -136,22 +143,22 @@ std::future<bool> CHostsFilesManager::UpdateHostsAsync()
 void CHostsFilesManager::loadReflectors(const std::string & directory)
 {
     if (m_xlxEnabled) {
-		std::string fileName = directory + "/" + XLX_HOSTS_FILE_NAME;
+		std::string fileName = hostFilePath(directory, XLX_HOSTS_FILE_NAME);
 		loadReflectors(fileName, DP_DCS);
 	}
 	
 	if (m_dplusEnabled) {
-		std::string fileName = directory + "/" + DPLUS_HOSTS_FILE_NAME;
+		std::string fileName = hostFilePath(directory, DPLUS_HOSTS_FILE_NAME);
 		loadReflectors(fileName, DP_DPLUS);
 	}
 
 	if (m_dextraEnabled) {
-		std::string fileName = directory + "/" + DEXTRA_HOSTS_FILE_NAME;
+		std::string fileName = hostFilePath(directory, DEXTRA_HOSTS_FILE_NAME);
 		loadReflectors(fileName, DP_DEXTRA);
 	}
 
 	if (m_dcsEnabled) {
-		std::string fileName = directory + "/" + DCS_HOSTS_FILE_NAME;
+		std::string fileName = hostFilePath(directory, DCS_HOSTS_FILE_NAME);
 		loadReflectors(fileName, DP_DCS);
 	}
 }

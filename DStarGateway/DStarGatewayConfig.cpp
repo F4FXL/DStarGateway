@@ -230,20 +230,17 @@ bool CDStarGatewayConfig::loadPaths(const CConfig & cfg)
 bool CDStarGatewayConfig::loadHostsFiles(const CConfig & cfg)
 {
 	bool ret = cfg.getValue("HostsFiles", "downloadedHostsFiles", m_hostsFiles.downloadedHostFiles, 0, 2048, "/usr/local/share/dstargateway.d/");
-	ret = cfg.getValue("HostsFiles", "customHostsfiles", m_hostsFiles.customHostsFiles, 0, 2048, "/usr/local/share/dstargateway.d/hostsfiles.d/");
-	ret = cfg.getValue("HostsFiles", "downloadTimer", m_hostsFiles.downloadTimeout, 24U, 0xffffffffU, 72U);
+	ret = cfg.getValue("HostsFiles", "customHostsfiles", m_hostsFiles.customHostsFiles, 0, 2048, "/usr/local/share/dstargateway.d/hostsfiles.d/") && ret;
+	ret = cfg.getValue("HostsFiles", "downloadTimer", m_hostsFiles.downloadTimeout, 24U, 0xffffffffU, 72U) && ret;
+	if (!ret)
+		return false;
 
-	if(ret && m_hostsFiles.downloadedHostFiles[m_hostsFiles.downloadedHostFiles.length() - 1] != '/') {
+	if (m_hostsFiles.downloadedHostFiles.back() != '/')
 		m_hostsFiles.downloadedHostFiles.push_back('/');
-	}
+	if (m_hostsFiles.customHostsFiles.back() != '/')
+		m_hostsFiles.customHostsFiles.push_back('/');
 
-	if(ret && m_hostsFiles.customHostsFiles[m_hostsFiles.customHostsFiles.length() - 1] != '/') {
-		m_hostsFiles.downloadedHostFiles.push_back('/');
-	}
-
-	//TODO 20211226 check if directory are accessible
-
-	return ret;
+	return true;
 }
 
 bool CDStarGatewayConfig::loadRepeaters(const CConfig & cfg)

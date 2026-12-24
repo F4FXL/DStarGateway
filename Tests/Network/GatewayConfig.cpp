@@ -32,6 +32,7 @@ protected:
 	TGateway gateway{};
 	TNetwork network{};
 	TAPRS aprs{};
+	THostsFiles hosts{};
 	std::vector<TircDDB> networks;
 #ifdef USE_GPSD
 	TGPSD gpsd{};
@@ -64,6 +65,7 @@ protected:
 		config.getGateway(gateway);
 		config.getNetwork(network);
 		config.getAPRS(aprs);
+		config.getHostsFiles(hosts);
 		networks.resize(config.getIrcDDBCount());
 		for (unsigned int i = 0; i < networks.size(); ++i)
 			config.getIrcDDB(i, networks[i]);
@@ -97,6 +99,31 @@ TEST_F(GatewayNetwork, DetectQuadNetFromDefaultHostname)
 	ASSERT_EQ(1U, networks.size());
 	EXPECT_EQ("ircv4.openquad.net", networks[0].hostname);
 	EXPECT_TRUE(networks[0].isQuadNet) << "Classify the effective hostname, including the default.";
+}
+
+TEST_F(GatewayNetwork, HostsDirectoriesAreIndependent)
+{
+	ASSERT_TRUE(load("[HostsFiles]\ndownloadedHostsFiles=/tmp/downloads\ncustomHostsfiles=/tmp/hostfiles.d\n"));
+	EXPECT_EQ("/tmp/downloads/", hosts.downloadedHostFiles) << "The custom path must not add another slash here.";
+	EXPECT_EQ("/tmp/hostfiles.d/", hosts.customHostsFiles) << "An explicit legacy path must be preserved.";
+	ASSERT_TRUE(load("[HostsFiles]\ndownloadedHostsFiles=/\ncustomHostsfiles=/tmp/custom/\n"));
+	EXPECT_EQ("/", hosts.downloadedHostFiles);
+	EXPECT_EQ("/tmp/custom/", hosts.customHostsFiles);
+}
+
+TEST_F(GatewayNetwork, EmptyHostsSettingsUseExistingDefaults)
+{
+	ASSERT_TRUE(load("[HostsFiles]\ndownloadedHostsFiles=\ncustomHostsfiles=\n"));
+	EXPECT_EQ("/usr/local/share/dstargateway.d/", hosts.downloadedHostFiles);
+	EXPECT_EQ("/usr/local/share/dstargateway.d/hostsfiles.d/", hosts.customHostsFiles);
+	EXPECT_EQ(72U, hosts.downloadTimeout);
+}
+
+TEST_F(GatewayNetwork, InvalidHostsPathsFailEvenWithValidTimer)
+{
+	const std::string longPath(2049U, 'x');
+	EXPECT_FALSE(load("[HostsFiles]\ndownloadedHostsFiles=" + longPath + "\ndownloadTimer=24\n"));
+	EXPECT_FALSE(load("[HostsFiles]\ncustomHostsfiles=" + longPath + "\ndownloadTimer=24\n"));
 }
 
 TEST_F(GatewayNetwork, APRSUsesGatewayNetworkSettings)
