@@ -25,6 +25,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #include "IRCClient.h"
 #include "IRCDDBApp.h"
 #include "Utils.h"
+#include "NetUtils.h"
 #include "Log.h"
 
 struct CIRCDDBClientPrivate
@@ -45,8 +46,11 @@ m_d(new CIRCDDBClientPrivate),
 m_isQuadNet(isQuadNet)
 {
 	std::string update_channel("#dstar");
-	m_d->m_app = new IRCDDBApp(update_channel);
-	m_d->client = new IRCClient(m_d->m_app, update_channel, hostName, port, callsign, password, versionInfo, address4, address6, preferIPv6);
+	auto flags = CNetUtils::bindFamilies(CIPAddress(address4), CIPAddress(address6));
+	if (preferIPv6)
+		flags |= IPS_PREFER_IPV6;
+	m_d->m_app = new IRCDDBApp(update_channel, flags);
+	m_d->client = new IRCClient(m_d->m_app, update_channel, hostName, port, callsign, password, versionInfo, address4, address6, flags);
 }
 
 CIRCDDBClient::~CIRCDDBClient()

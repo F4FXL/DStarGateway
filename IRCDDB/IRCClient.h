@@ -27,6 +27,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #include <thread>
 #include <atomic>   
 
+#include "IPSelection.h"
 #include "IRCReceiver.h"
 #include "IRCMessageQueue.h"
 #include "IRCProtocol.h"
@@ -40,7 +41,7 @@ public:
 	IRCClient(IRCApplication *app, const std::string& update_channel, const std::string& hostName,
 	          unsigned int port, const std::string& callsign, const std::string& password,
 	          const std::string& versionInfo, const std::string& address4, const std::string& address6,
-	          bool preferIPv6);
+	          uint8_t ipFlags);
 	~IRCClient();
 	void startWork();
 	void stopWork();
@@ -55,7 +56,7 @@ private:
 	std::string m_hostName;
 	std::string m_address4;
 	std::string m_address6;
-	bool m_preferIPv6;
+	const uint8_t m_ipFlags;
 	unsigned int m_port;
 	std::atomic<bool> m_terminateThread{false};
 

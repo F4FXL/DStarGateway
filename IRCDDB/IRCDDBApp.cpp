@@ -4,7 +4,7 @@ CIRCDDB - ircDDB client library in C++
 Copyright (C) 2010-2011   Michael Dirska, DL1BFF (dl1bff@mdx.de)
 Copyright (C) 2012        Jonathan Naylor, G4KLX
 Copyright (c) 2017 by Thomas A. Early N7TAE
-Copyright (c) 2021 by Geoffrey Merck F4FXL / KC3FRA
+Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -20,7 +20,6 @@ You should have received a copy of the GNU General Public License
 along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <netdb.h>
 #include <map>
 #include <mutex>
 #include <regex>
@@ -31,6 +30,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "IRCDDBApp.h"
 #include "Utils.h"
+#include "NetUtils.h"
 #include "Log.h"
 
 class IRCDDBAppUserObject
@@ -102,6 +102,7 @@ public:
 	std::string m_currentServer;
 	std::string m_myNick;
 	std::string m_updateChannel;
+	uint8_t m_ipFlags;
 	std::string m_channelTopic;
 	std::string m_bestServer;
 
@@ -131,7 +132,7 @@ public:
 	std::mutex m_moduleWDMutex;
 };
 
-IRCDDBApp::IRCDDBApp(const std::string& u_chan)
+IRCDDBApp::IRCDDBApp(const std::string& u_chan, uint8_t ipFlags)
 	: m_d(new IRCDDBAppPrivate)
 	, m_maxTime((time_t)time(0) - (time_t)(60 * 24 * 60 * 60)) // look 60 days in the past
 {
@@ -145,6 +146,7 @@ IRCDDBApp::IRCDDBApp(const std::string& u_chan)
 	m_d->m_myNick = std::string("none");
 
 	m_d->m_updateChannel = u_chan;
+	m_d->m_ipFlags = ipFlags;
 
 	m_d->m_terminateThread = false;
 }
@@ -505,30 +507,22 @@ bool IRCDDBApp::findGateway(const std::string& gwCall)
 
 static void findReflector(const std::string& rptrCall, IRCDDBAppPrivate *d)
 {
+	// Only XRF lookups can be returned as DExtra routes.
 	std::string zonerp_cs;
 	std::string ipAddr;
-
-	const unsigned int MAXIPV4ADDR = 5;
-	struct sockaddr_in addr[MAXIPV4ADDR];
-	unsigned int numAddr = 0;
-
-	char host_name[80];
-
-	std::string host = rptrCall.substr(0,6) + std::string(".reflector.ircddb.net");
-
-	CUtils::safeStringCopy(host_name, host.c_str(), sizeof host_name);
-
-	if (0 == CUtils::getAllIPV4Addresses(host_name, 0, &numAddr, addr, MAXIPV4ADDR)) {
-		if (numAddr > 0) {
-			unsigned char *a = (unsigned char *)&addr[0].sin_addr;
-			char istr[16];
-			snprintf(istr, 16, "%d.%d.%d.%d", a[0], a[1], a[2], a[3]);
-			std::string ipAddr(istr);
+	if (rptrCall.compare(0, 3, "XRF") != 0) {
+		CLog::logWarning("IRCDDBApp::findReflector: DNS lookup only supports XRF, skipping %s", rptrCall.c_str());
+	} else if (rptrCall.size() == 8U) {
+		const auto addresses = CIPAddress::resolve(rptrCall.substr(0, 6) + ".reflector.ircddb.net");
+		const auto address = CNetUtils::selectAddress(addresses, d->m_ipFlags);
+		if (address.isValid()) {
+			ipAddr = address.toString();
 			zonerp_cs = rptrCall;
 			zonerp_cs[7] = 'G';
 		}
 	}
 
+	// Always complete the pending request, including unsupported prefixes.
 	IRCMessage *m2 = new IRCMessage("IDRT_REPEATER");
 	m2->addParam(rptrCall);
 	m2->addParam(zonerp_cs);

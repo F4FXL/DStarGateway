@@ -117,10 +117,11 @@ void checkIndependentNetworks(int family)
 	const char* host = family == AF_INET6 ? "::1" : "127.0.0.1";
 	const char* bind4 = family == AF_INET ? host : "";
 	const char* bind6 = family == AF_INET6 ? host : "";
-	IRCDDBApp app4("#dstar"), secondApp("#dstar");
+	const auto secondFlags = family == AF_INET6 ? IPS_IPV6 : IPS_IPV4;
+	IRCDDBApp app4("#dstar", IPS_IPV4), secondApp("#dstar", secondFlags);
 	secondApp.setCurrentNick("test-6");
-	IRCClient a(&app4, "#dstar", "127.0.0.1", v4.port, "TEST-4", "four", "", "127.0.0.1", "", true);
-	IRCClient b(&secondApp, "#dstar", host, second.port, "TEST-6", "six", "", bind4, bind6, false);
+	IRCClient a(&app4, "#dstar", "127.0.0.1", v4.port, "TEST-4", "four", "", "127.0.0.1", "", IPS_IPV4);
+	IRCClient b(&secondApp, "#dstar", host, second.port, "TEST-6", "six", "", bind4, bind6, secondFlags);
 	a.startWork();
 	b.startWork();
 	ASSERT_TRUE(v4.acceptClient()) << "IPv4-only IRC should connect despite IPv6 preference.";
@@ -158,8 +159,8 @@ TEST(IRCDDBTransport, FallbackToIPv4)
 {
 	IRCListener v4;
 	ASSERT_TRUE(v4.listenOn(AF_INET)) << "IPv4 fallback listener must start.";
-	IRCDDBApp app("#dstar");
-	IRCClient client(&app, "#dstar", "localhost", v4.port, "test-1", "local", "", "127.0.0.1", "::1", true);
+	IRCDDBApp app("#dstar", IPS_DUAL_PREFER_IPV6);
+	IRCClient client(&app, "#dstar", "localhost", v4.port, "test-1", "local", "", "127.0.0.1", "::1", IPS_DUAL_PREFER_IPV6);
 	client.startWork();
 	ASSERT_TRUE(v4.acceptClient()) << "Try IPv4 when the preferred IPv6 endpoint is unavailable.";
 	EXPECT_EQ("PASS :local\r\n", v4.readLine()) << "The fallback endpoint should receive registration.";
@@ -169,11 +170,27 @@ TEST(IRCDDBTransport, DisabledIPv4CannotBeReenabledByEmptyBind)
 {
 	IRCListener v4;
 	ASSERT_TRUE(v4.listenOn(AF_INET)) << "IPv4 listener must start.";
-	IRCDDBApp app("#dstar");
-	IRCClient client(&app, "#dstar", "127.0.0.1", v4.port, "test-1", "local", "", "", "::1", true);
+	IRCDDBApp app("#dstar", IPS_IPV6);
+	IRCClient client(&app, "#dstar", "127.0.0.1", v4.port, "test-1", "local", "", "", "::1", IPS_IPV6);
 	client.startWork();
 	pollfd fd{v4.listener, POLLIN, 0};
 	EXPECT_EQ(0, ::poll(&fd, 1, 750)) << "IPv6-only IRC must never use an IPv4 wildcard.";
 	client.stopWork();
+}
+
+TEST(IRCDDBTransport, UnsupportedReflectorsReturnNegativeReply)
+{
+	IRCDDBApp app("#dstar", IPS_DUAL);
+	for (const std::string& call : {std::string("DCS208 A"), std::string("REF001 C"), std::string("XLX208 B")}) {
+		SCOPED_TRACE(call);
+		ASSERT_TRUE(app.findRepeater(call));
+		ASSERT_EQ(IDRT_REPEATER, app.getReplyMessageType());
+		std::unique_ptr<IRCMessage> reply(app.getReplyMessage());
+		ASSERT_NE(nullptr, reply);
+		ASSERT_EQ(3, reply->getParamCount());
+		EXPECT_EQ(call, reply->getParam(0));
+		EXPECT_TRUE(reply->getParam(1).empty()) << "An unsupported reflector has no gateway.";
+		EXPECT_TRUE(reply->getParam(2).empty()) << "An unsupported reflector must not yield a DExtra address.";
+	}
 }
 }

@@ -34,11 +34,11 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 IRCClient::IRCClient(IRCApplication *app, const std::string& update_channel, const std::string& hostName,
                      unsigned int port, const std::string& callsign, const std::string& password,
                      const std::string& versionInfo, const std::string& address4, const std::string& address6,
-                     bool preferIPv6) :
+                     uint8_t ipFlags) :
 m_hostName(hostName),
 m_address4(address4),
 m_address6(address6),
-m_preferIPv6(preferIPv6),
+m_ipFlags(ipFlags),
 m_port(port),
 m_app(app)
 {
@@ -79,24 +79,22 @@ bool IRCClient::waitTicks(unsigned int ticks)
 
 void IRCClient::Entry()
 {
-	uint8_t flags = CNetUtils::bindFamilies(CIPAddress(m_address4), CIPAddress(m_address6));
-	if (m_preferIPv6)
-		flags |= IPS_PREFER_IPV6;
 	while (!m_terminateThread) {
 		auto candidates = CIPAddress::resolve(m_hostName);
-		auto address = CNetUtils::selectAddress(candidates, flags);
+		auto address = CNetUtils::selectAddress(candidates, m_ipFlags);
 		if (!address.isValid())
 			CLog::logWarning("IRCClient: no usable address for %s", m_hostName.c_str());
 
 		while (address.isValid() && !m_terminateThread) {
 			// Try one endpoint at a time so stopWork can interrupt a list of retries.
-			CTCPReaderWriterClient socket(address.toString(), m_port, m_address4, m_address6, m_preferIPv6);
+			CTCPReaderWriterClient socket(address.toString(), m_port, m_address4, m_address6,
+			                              (m_ipFlags & IPS_PREFER_IPV6) != 0U);
 			if (socket.open()) {
 				runSession(socket);
 				break;
 			}
 			candidates.erase(std::find(candidates.begin(), candidates.end(), address));
-			address = CNetUtils::selectAddress(candidates, flags);
+			address = CNetUtils::selectAddress(candidates, m_ipFlags);
 			if (address.isValid() && !waitTicks(2U))
 				return;
 		}
