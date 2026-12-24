@@ -1,5 +1,6 @@
 /*
  *	Copyright (C) 2009,2013 Jonathan Naylor, G4KLX
+ *  Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *  Copyright (c) 2017 by Thomas A. Early N7TAE
  *
  *	This program is free software; you can redistribute it and/or modify
@@ -12,8 +13,6 @@
  *	GNU General Public License for more details.
  */
  
-#include <sys/types.h>
-#include <netdb.h>
 #include <cassert>
 #include <cmath>
 #include <cstdio>
@@ -306,77 +305,6 @@ void CUtils::ReplaceChar(std::string &str, char from, char to)
 	for (auto it=str.begin(); it!=str.end(); it++) {
 		if (from == *it)
 			*it = to;
-	}
-}
-
-int CUtils::getAllIPV4Addresses(const char *name, unsigned short port, unsigned int *num, struct sockaddr_in *addr, unsigned int max_addr)
-{
-
-	struct addrinfo hints;
-	struct addrinfo * res;
-
-	memset(&hints, 0x00, sizeof(struct addrinfo));
-	hints.ai_family = AF_INET;
-	hints.ai_socktype = SOCK_STREAM;
-
-	int r = getaddrinfo(name, NULL, &hints, &res);
-
-	if (r == 0) {
-		struct addrinfo * rp;
-		unsigned int numAddr = 0;
-
-		for (rp = res; rp != NULL; rp = rp->ai_next) {
-			if (rp->ai_family == AF_INET)
-				numAddr ++;
-		}
-
-		if (numAddr > 0) {
-			if (numAddr > max_addr)
-				numAddr = max_addr;
-
-			int *shuffle = new int[numAddr];
-
-			unsigned int i;
-
-			for (i=0; i < numAddr; i++)
-				shuffle[i] = i;
-
-			for (i=0; i < (numAddr - 1); i++) {
-				if (rand() & 1) {
-					int tmp;
-					tmp = shuffle[i];
-					shuffle[i] = shuffle[i+1];
-					shuffle[i+1] = tmp;
-				}
-			}
-
-			for (i=(numAddr - 1); i > 0; i--) {
-				if (rand() & 1) {
-					int tmp;
-					tmp = shuffle[i];
-					shuffle[i] = shuffle[i-1];
-					shuffle[i-1] = tmp;
-				}
-			}
-
-			for (rp = res, i=0 ; (rp != NULL) && (i < numAddr); rp = rp->ai_next) {
-				if (rp->ai_family == AF_INET) {
-					memcpy(addr+shuffle[i], rp->ai_addr, sizeof (struct sockaddr_in));
-					addr[shuffle[i]].sin_port = htons(port);
-					i++;
-				}
-			}
-
-			delete[] shuffle;
-		}
-
-		*num = numAddr;
-		freeaddrinfo(res);
-		return 0;
-	} else {
-		std::string e(gai_strerror(r));
-		CLog::logInfo("getaddrinfo: %s\n", e.c_str());
-		return 1;
 	}
 }
 

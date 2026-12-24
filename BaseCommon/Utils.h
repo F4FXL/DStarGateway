@@ -1,5 +1,6 @@
 /*
  *	Copyright (C) 2009,2013 by Jonathan Naylor, G4KLX
+ *  Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *  Copyright (c) 2017 by Thomas A. Early N7TAE
  *
  *	This program is free software; you can redistribute it and/or modify
@@ -14,7 +15,7 @@
 
 #pragma once
 
-#include <sys/socket.h>
+#include <cstdint>
 #include <string>
 #include <vector>
 #include <climits>
@@ -48,7 +49,6 @@ public:
 	static std::string				ToUpper(std::string &str);
 	static std::string				ToLower(std::string &str);
 	static std::string				Trim(std::string &str);
-	static int						getAllIPV4Addresses(const char *name, unsigned short port, unsigned int *num, struct sockaddr_in *addr, unsigned int max_addr);
 	static void						safeStringCopy(char * dest, const char * src, unsigned int buf_size);
 	static std::vector<std::string>	stringTokenizer(const std::string &s);
 	static std::string				getCurrentTime(void);
