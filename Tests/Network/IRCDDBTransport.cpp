@@ -178,6 +178,18 @@ TEST(IRCDDBTransport, DisabledIPv4CannotBeReenabledByEmptyBind)
 	client.stopWork();
 }
 
+TEST(IRCDDBTransport, MaskedHostDoesNotRemoveAnActiveGateway)
+{
+	IRCDDBApp app("#dstar");
+	app.userJoin("f5zow-1", "f5zow", "masked.example");
+	EXPECT_EQ(IDRT_NONE, app.getReplyMessageType());
+	app.userJoin("f5zow-2", "f5zow", "2001:db8::1");
+	ASSERT_EQ(IDRT_GATEWAY, app.getReplyMessageType());
+	std::unique_ptr<IRCMessage> reply(app.getReplyMessage());
+	ASSERT_NE(reply, nullptr);
+	EXPECT_EQ(reply->getParam(1), "2001:db8::1");
+}
+
 TEST(IRCDDBTransport, UnsupportedReflectorsReturnNegativeReply)
 {
 	IRCDDBApp app("#dstar");

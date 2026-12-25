@@ -372,19 +372,19 @@ bool CRepeaterHandler::getRepeater(unsigned int n, std::string& callsign, LINK_S
 	return true;
 }
 
-void CRepeaterHandler::resolveUser(const std::string &user, const std::string& repeater, const std::string& gateway, const std::string &address)
+void CRepeaterHandler::resolveUser(const std::string& user, bool found)
 {
 	for (unsigned int i = 0U; i < m_maxRepeaters; i++) {
 		if (m_repeaters[i] != NULL)
-			m_repeaters[i]->resolveUserInt(user, repeater, gateway, address);
+			m_repeaters[i]->resolveUserInt(user, found);
 	}
 }
 
-void CRepeaterHandler::resolveRepeater(const std::string& repeater, const std::string& gateway, const std::string &address, DSTAR_PROTOCOL protocol)
+void CRepeaterHandler::resolveRepeater(const std::string& repeater, bool found)
 {
 	for (unsigned int i = 0U; i < m_maxRepeaters; i++) {
 		if (m_repeaters[i] != NULL)
-			m_repeaters[i]->resolveRepeaterInt(repeater, gateway, address, protocol);
+			m_repeaters[i]->resolveRepeaterInt(repeater, found);
 	}
 }
 
@@ -1234,15 +1234,17 @@ bool CRepeaterHandler::process(CAMBEData& data, DIRECTION, AUDIO_SOURCE source)
 	return true;
 }
 
-void CRepeaterHandler::resolveUserInt(const std::string& user, const std::string& repeater, const std::string& gateway, const std::string &address)
+void CRepeaterHandler::resolveUserInt(const std::string& user, bool found)
 {
 	if (m_g2Status == G2_USER && m_g2User == user) {
 		m_queryTimer.stop();
 
-		const CIPAddress route(address);
+		// A negative answer must not revive a stale cached location.
+		std::unique_ptr<CUserData> data(found ? m_cache->findUser(user) : nullptr);
+		const auto route = data != nullptr ? selectAddress(data->getGatewayData(), DP_G2) : CIPAddress();
 		if (m_g2HandlerPool->supports(route)) {
 			// No point routing to self
-			if (repeater == m_rptCallsign) {
+			if (data->getRepeater() == m_rptCallsign) {
 				m_g2Status = G2_LOCAL;
 				delete m_g2Header;
 				m_g2Header = NULL;
@@ -1252,8 +1254,8 @@ void CRepeaterHandler::resolveUserInt(const std::string& user, const std::string
 			// User found, update the settings and send the header to the correct place
 			m_g2Destination = CG2Destination::fromAddress(route);
 
-			m_g2Repeater = repeater;
-			m_g2Gateway  = gateway;
+			m_g2Repeater = data->getRepeater();
+			m_g2Gateway  = data->getGateway();
 
 			m_g2Header->setDestination(m_g2Destination);
 			m_g2Header->setRepeaters(m_g2Gateway, m_g2Repeater);
@@ -1274,18 +1276,24 @@ void CRepeaterHandler::resolveUserInt(const std::string& user, const std::string
 	}
 }
 
-void CRepeaterHandler::resolveRepeaterInt(const std::string& repeater, const std::string& gateway, const std::string &address, DSTAR_PROTOCOL protocol)
+void CRepeaterHandler::resolveRepeaterInt(const std::string& repeater, bool found)
 {
-	if (m_g2Status == G2_REPEATER && m_g2Repeater == repeater) {
+	const bool pendingG2 = m_g2Status == G2_REPEATER && m_g2Repeater == repeater;
+	const bool pendingLink = m_linkStatus == LS_PENDING_IRCDDB && m_linkRepeater == repeater;
+	if (!pendingG2 && !pendingLink)
+		return;
+
+	std::unique_ptr<CRepeaterData> data(found ? m_cache->findRepeater(repeater) : nullptr);
+	if (pendingG2) {
 		m_queryTimer.stop();
 
-		const CIPAddress route(address);
+		const auto route = data != nullptr ? selectAddress(data->getGatewayData(), DP_G2) : CIPAddress();
 		if (m_g2HandlerPool->supports(route)) {
 			// Repeater found, update the settings and send the header to the correct place
 			m_g2Destination = CG2Destination::fromAddress(route);
 
 			m_g2Repeater = repeater;
-			m_g2Gateway  = gateway;
+			m_g2Gateway  = data->getGateway();
 
 			m_g2Header->setDestination(m_g2Destination);
 			m_g2Header->setRepeaters(m_g2Gateway, m_g2Repeater);
@@ -1305,16 +1313,17 @@ void CRepeaterHandler::resolveRepeaterInt(const std::string& repeater, const std
 		}
 	}
 
-	if (m_linkStatus == LS_PENDING_IRCDDB && m_linkRepeater == repeater) {
+	if (pendingLink) {
 		m_queryTimer.stop();
 
-		if (!address.empty()) {
-			// Repeater found
-			switch (protocol) {
+		const auto address = data != nullptr ? selectAddress(data->getGatewayData(), data->getProtocol()) : CIPAddress();
+		if (address.isValid()) {
+			const auto& gateway = data->getGateway();
+			switch (data->getProtocol()) {
 				case DP_DPLUS:
 					if (m_dplusEnabled) {
 						m_linkGateway = gateway;
-						linkDPlus(CIPEndpoint(CIPAddress(address), DPLUS_PORT), false);
+						linkDPlus(CIPEndpoint(address, DPLUS_PORT), false);
 					} else {
 						CLog::logInfo("Require D-Plus for linking to %s, but D-Plus is disabled", repeater.c_str());
 						m_linkStatus = LS_NONE;
@@ -1328,7 +1337,7 @@ void CRepeaterHandler::resolveRepeaterInt(const std::string& repeater, const std
 				case DP_DCS:
 					if (m_dcsEnabled) {
 						m_linkGateway = gateway;
-						linkDCS(CIPEndpoint(CIPAddress(address), DCS_PORT), LS_LINKING_DCS, false);
+						linkDCS(CIPEndpoint(address, DCS_PORT), LS_LINKING_DCS, false);
 					} else {
 						CLog::logInfo("Require DCS for linking to %s, but DCS is disabled", repeater.c_str());
 						m_linkStatus = LS_NONE;
@@ -1341,13 +1350,13 @@ void CRepeaterHandler::resolveRepeaterInt(const std::string& repeater, const std
 
 				case DP_LOOPBACK:
 					m_linkGateway = gateway;
-					linkDCS(CIPEndpoint(CIPAddress(address), DCS_PORT), LS_LINKING_LOOPBACK, false);
+					linkDCS(CIPEndpoint(address, DCS_PORT), LS_LINKING_LOOPBACK, false);
 					break;
 
 				default:
 					if (m_dextraEnabled) {
 						m_linkGateway = gateway;
-						linkDExtra(CIPEndpoint(CIPAddress(address), DEXTRA_PORT), false);
+						linkDExtra(CIPEndpoint(address, DEXTRA_PORT), false);
 					} else {
 						CLog::logInfo("Require DExtra for linking to %s, but DExtra is disabled", repeater.c_str());
 						m_linkStatus = LS_NONE;
@@ -2258,11 +2267,11 @@ void CRepeaterHandler::linkInt(const std::string& callsign)
 {
 	// Find the repeater to link to
 	std::unique_ptr<CRepeaterData> data(m_cache->findRepeater(callsign));
-	const auto address = data ? selectAddress(data->getGatewayData(), data->getProtocol()) : CIPAddress();
+	const auto address = data != nullptr ? selectAddress(data->getGatewayData(), data->getProtocol()) : CIPAddress();
 
 	// Are we trying to link to an unknown DExtra, D-Plus, or DCS reflector?
 	if (!address.isValid() && (callsign.substr(0,3U) == "REF" || callsign.substr(0,3U) == "XRF" || callsign.substr(0,3U) == "DCS" || callsign.substr(0,3U) == "XLX")) {
-		CLog::logInfo("%s is unknown, ignoring link request", callsign.c_str());
+		CLog::logInfo("%s has no usable address, ignoring link request", callsign.c_str());
 		triggerInfo();
 		return;
 	}
@@ -2423,7 +2432,7 @@ void CRepeaterHandler::startupInt()
 
 		// Find the repeater to link to
 		std::unique_ptr<CRepeaterData> data(m_cache->findRepeater(m_linkStartup));
-		const auto address = data ? selectAddress(data->getGatewayData(), data->getProtocol()) : CIPAddress();
+		const auto address = data != nullptr ? selectAddress(data->getGatewayData(), data->getProtocol()) : CIPAddress();
 
 		m_linkRepeater = m_linkStartup;
 

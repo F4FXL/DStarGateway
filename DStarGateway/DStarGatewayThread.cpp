@@ -25,7 +25,6 @@
 
 #include "DStarGatewayThread.h"
 #include "IPSelection.h"
-#include <memory>
 #include "DStarGatewayDefs.h"
 #include "RepeaterHandler.h"
 #ifdef USE_STARNET
@@ -780,9 +779,7 @@ void CDStarGatewayThread::processIrcDDB()
 					} else if (m_logIRCDDB) {
 						CLog::logInfo("USER: %s NOT FOUND", user.c_str());
 					}
-					std::unique_ptr<CUserData> data(addresses.empty() ? nullptr : m_cache.findUser(user));
-					const auto route = data != nullptr ? CRepeaterHandler::selectAddress(data->getGatewayData(), DP_G2) : CIPAddress();
-					CRepeaterHandler::resolveUser(user, data != nullptr ? data->getRepeater() : repeater, data != nullptr ? data->getGateway() : gateway, route.toString());
+					CRepeaterHandler::resolveUser(user, !addresses.empty());
 				}
 				break;
 
@@ -799,9 +796,7 @@ void CDStarGatewayThread::processIrcDDB()
 					} else if (m_logIRCDDB) {
 						CLog::logInfo("REPEATER: %s NOT FOUND", repeater.c_str());
 					}
-					std::unique_ptr<CRepeaterData> data(addresses.empty() ? nullptr : m_cache.findRepeater(repeater));
-					const auto route = data != nullptr ? CRepeaterHandler::selectAddress(data->getGatewayData(), DP_G2) : CIPAddress();
-					CRepeaterHandler::resolveRepeater(repeater, data != nullptr ? data->getGateway() : gateway, route.toString(), data != nullptr ? data->getProtocol() : DP_DEXTRA);
+					CRepeaterHandler::resolveRepeater(repeater, !addresses.empty());
 				}
 				break;
 

@@ -329,6 +329,9 @@ void IRCDDBApp::userJoin(const std::string& nick, const std::string& name, const
 		std::string::size_type hyphenPos = nick.find('-');
 
 		if ((hyphenPos >= 4) && (hyphenPos <= 6)) {
+			// A masked IRC host is not a request to remove an active link.
+			if (!CNetUtils::isUsableDestination(CIPAddress(host)))
+				return;
 			std::string gatewayCallsign = nick.substr(0, hyphenPos);
 			CUtils::ToUpper(gatewayCallsign);
 			gatewayCallsign.resize(7, ' ');

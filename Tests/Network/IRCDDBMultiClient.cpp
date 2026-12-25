@@ -17,6 +17,9 @@
  */
 
 #include "IRCDDBMultiClient.h"
+#include "RepeaterHandler.h"
+#include "G2Destination.h"
+#include <memory>
 #include <gtest/gtest.h>
 
 namespace {
@@ -83,6 +86,40 @@ TEST(IRCDDBMultiClient, AggregateBothFamiliesInOneReply)
 		EXPECT_EQ(addresses.getAddress6(), CIPAddress("2001:db8::1"));
 		EXPECT_EQ(IDRT_NONE, client.getMessageType()) << "Only one header should be triggered.";
 	}
+}
+
+TEST(IRCDDBMultiClient, RouteOneReplyThroughDifferentProtocols)
+{
+	CIRCDDBMultiClient client({new RepeaterReply("2001:db8::1"), new RepeaterReply("192.0.2.1")});
+	ASSERT_TRUE(client.findRepeater("F5ZOW  B"));
+	ASSERT_EQ(IDRT_REPEATER, client.getMessageType());
+	std::string repeater, gateway;
+	CIPAddresses addresses;
+	ASSERT_TRUE(client.receiveRepeater(repeater, gateway, addresses));
+
+	CCacheManager cache;
+	cache.updateRepeater(repeater, gateway, addresses, DP_DEXTRA, false, false);
+	std::unique_ptr<CRepeaterData> data(cache.findRepeater(repeater));
+	ASSERT_NE(data, nullptr);
+	const auto& entry = data->getGatewayData();
+	CRepeaterHandler::setIPSelection(DP_G2, IPS_DUAL_PREFER_IPV6);
+	CRepeaterHandler::setIPSelection(DP_DEXTRA, IPS_IPV4);
+	const auto g2 = CRepeaterHandler::selectAddress(entry, DP_G2);
+	EXPECT_EQ(CG2Destination::fromAddress(g2), CIPEndpoint(CIPAddress("2001:db8::1"), 9011U));
+	EXPECT_EQ(CRepeaterHandler::selectAddress(entry, data->getProtocol()), CIPAddress("192.0.2.1"))
+		<< "A failed DExtra IPv6 bind must not affect G2.";
+	CRepeaterHandler::setIPSelection(DP_G2, IPS_IPV4);
+	EXPECT_EQ(CG2Destination::fromAddress(CRepeaterHandler::selectAddress(entry, DP_G2)),
+	          CIPEndpoint(CIPAddress("192.0.2.1"), 40000U));
+}
+
+TEST(IRCDDBMultiClient, DifferentGatewaysNeverShareAddresses)
+{
+	CIRCDDBMultiClientQuery q("", "F5ZOW  B", "F5ZOW  G", CIPAddresses("2001:db8::1"), "", "", IDRT_REPEATER);
+	q.Update("", "F5ZOW  B", "F5ZEE  G", CIPAddresses("192.0.2.1"), "", "");
+	EXPECT_EQ(q.getGateway(), "F5ZEE  G");
+	EXPECT_FALSE(q.getAddresses().getAddress6().isValid());
+	EXPECT_EQ(q.getAddresses().getAddress4(), CIPAddress("192.0.2.1"));
 }
 
 TEST(IRCDDBMultiClient, OlderReportCanOnlyCompleteTheSameRoute)

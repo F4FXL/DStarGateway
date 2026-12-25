@@ -104,8 +104,8 @@ public:
 
 	static void writeStatus(CStatusData& statusData);
 
-	static void resolveUser(const std::string& user, const std::string& repeater, const std::string& gateway, const std::string& address);
-	static void resolveRepeater(const std::string& repeater, const std::string& gateway, const std::string& address, DSTAR_PROTOCOL protocol);
+	static void resolveUser(const std::string& user, bool found);
+	static void resolveRepeater(const std::string& repeater, bool found);
 
 	static void finalise();
 
@@ -144,8 +144,8 @@ protected:
 
 	virtual ~CRepeaterHandler();
 
-	void resolveUserInt(const std::string& user, const std::string& repeater, const std::string& gateway, const std::string& address);
-	void resolveRepeaterInt(const std::string& repeater, const std::string& gateway, const std::string& address, DSTAR_PROTOCOL protocol);
+	void resolveUserInt(const std::string& user, bool found);
+	void resolveRepeaterInt(const std::string& repeater, bool found);
 
 	void startupInt();
 

@@ -176,6 +176,13 @@ enabled=true
 hostname=ircv6.openquad.net
 ```
 
+The gateway keeps one IPv4 and one IPv6 address per gateway callsign.
+An explicit ircDDB lookup can combine replies from independent networks
+when they describe the same route. A negative reply from one network
+does not discard a valid reply from another. G2 and reflector links choose
+an address when routing, using the families available on their own sockets.
+For example, G2 can use IPv6 while DExtra falls back to IPv4.
+
 ### Verify the running gateway
 
 Restart the service when the gateway is idle. Check local listeners and
@@ -226,7 +233,10 @@ DCS208 2001:db8::208
 ```
 
 Put comments on separate lines starting with `#`. Any third field, including
-an inline `#`, locks the entry and can prevent later overrides.
+an inline `#`, locks the entry and can prevent later overrides. The lock
+also applies when the local protocol cannot use that address family.
+For example, a locked IPv6-only entry prevents a later IPv4 override
+even on an IPv4-only gateway.
 
 For a missing XRF entry, the ircDDB client can look up a name such as
 `XRF208.reflector.ircddb.net` for DExtra. REF, DCS and XLX use host files
