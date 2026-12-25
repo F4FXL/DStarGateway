@@ -20,6 +20,7 @@
 #include "UDPReaderWriter.h"
 #include "AsioAddress.h"
 #include "Log.h"
+#include "NetUtils.h"
 
 #include <boost/asio/ip/udp.hpp>
 #include <boost/asio/ip/v6_only.hpp>
@@ -33,7 +34,7 @@ public:
 	CImpl(const std::string& address, unsigned int port) :
 		local(address.empty() ? "0.0.0.0" : address), requestedPort(port) {}
 
-	error_code bindSocket(const CIPAddress& address, uint16_t port)
+	error_code bindSocket(const CIPAddress& address, uint16_t port, IPV6_SOURCE_PREFERENCE source)
 	{
 		udp::endpoint endpoint(CAsioAddress::toNative(address), port);
 		auto& socket = address.isIPv6() ? v6 : v4;
@@ -41,6 +42,8 @@ public:
 		socket.open(endpoint.protocol(), ec);
 		if (!ec && address.isIPv6())
 			socket.set_option(boost::asio::ip::v6_only(true), ec);
+		if (!ec && source == IPV6_SOURCE_PREFER_PUBLIC)
+			CNetUtils::preferPublicIPv6(socket.native_handle(), address);
 		if (!ec && port != 0U)
 			socket.set_option(udp::socket::reuse_address(true), ec);
 		if (!ec)
@@ -138,12 +141,12 @@ CUDPReaderWriter::~CUDPReaderWriter() = default;
 
 bool CUDPReaderWriter::open()
 {
-	return openSockets(false);
+	return openSockets(false, IPV6_SOURCE_DEFAULT);
 }
 
-bool CUDPReaderWriter::openWithIPv4Fallback()
+bool CUDPReaderWriter::openWithIPv4Fallback(IPV6_SOURCE_PREFERENCE source)
 {
-	return openSockets(true);
+	return openSockets(true, source);
 }
 
 uint8_t CUDPReaderWriter::getIPFamilies() const
@@ -159,7 +162,7 @@ uint8_t CUDPReaderWriter::getIPFamilies() const
 bool CUDPReaderWriter::isIPv4Open() const { return m_impl->v4.is_open(); }
 bool CUDPReaderWriter::isIPv6Open() const { return m_impl->v6.is_open(); }
 
-bool CUDPReaderWriter::openSockets(bool allowFallback)
+bool CUDPReaderWriter::openSockets(bool allowFallback, IPV6_SOURCE_PREFERENCE source)
 {
 	close();
 	const auto& secondary = m_impl->secondary;
@@ -170,7 +173,7 @@ bool CUDPReaderWriter::openSockets(bool allowFallback)
 		return false;
 	}
 
-	auto ec = m_impl->bindSocket(m_impl->local, m_impl->requestedPort);
+	auto ec = m_impl->bindSocket(m_impl->local, m_impl->requestedPort, source);
 	if (ec) {
 		CLog::logError("Cannot open UDP socket on %s: %s",
 			CIPEndpoint(m_impl->local, m_impl->requestedPort).toString().c_str(), ec.message().c_str());
@@ -181,7 +184,7 @@ bool CUDPReaderWriter::openSockets(bool allowFallback)
 	if (secondary.isValid()) {
 		// The single-port API shares the actual port even when the OS chose it.
 		const auto port = secondaryPort.value_or(m_impl->boundPort4);
-		ec = m_impl->bindSocket(secondary, port);
+		ec = m_impl->bindSocket(secondary, port, source);
 		if (ec) {
 			const auto endpoint = CIPEndpoint(secondary, port).toString();
 			if (allowFallback && (ec == boost::system::errc::address_family_not_supported ||

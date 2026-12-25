@@ -38,7 +38,7 @@ public:
 	// The single-address constructor treats an empty address as 0.0.0.0.
 	bool open();
 	// Keep IPv4 only when the requested IPv6 address or family is unavailable.
-	bool openWithIPv4Fallback();
+	bool openWithIPv4Fallback(IPV6_SOURCE_PREFERENCE source = IPV6_SOURCE_DEFAULT);
 	bool isIPv4Open() const;
 	bool isIPv6Open() const;
 	uint8_t getIPFamilies() const;
@@ -53,7 +53,7 @@ public:
 	bool write(const unsigned char* buffer, unsigned int length, const CIPEndpoint& destination);
 
 private:
-	bool openSockets(bool allowFallback);
+	bool openSockets(bool allowFallback, IPV6_SOURCE_PREFERENCE source);
 	class CImpl;
 	std::unique_ptr<CImpl> m_impl;
 };

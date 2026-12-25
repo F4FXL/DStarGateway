@@ -21,11 +21,15 @@
 #include "DExtraProtocolHandlerPool.h"
 #include "DPlusProtocolHandlerPool.h"
 #include "G2ProtocolHandlerPool.h"
+#include "NetUtils.h"
 #include <gtest/gtest.h>
 #include <array>
 #include <memory>
 #include <cerrno>
 #include <netinet/in.h>
+#if defined(__linux__) && !defined(IPV6_PREFER_SRC_PUBLIC) && __has_include(<linux/in6.h>)
+#include <linux/in6.h>
+#endif
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -134,6 +138,34 @@ protected:
 		EXPECT_EQ(probe6(port), 0) << "Closing the pool should free the listening port.";
 	}
 };
+
+#if defined(IPV6_ADDR_PREFERENCES) && defined(IPV6_PREFER_SRC_PUBLIC)
+TEST_F(SocketOpeningIPv6, PreferPublicSourceOnlyForWildcardIPv6)
+{
+	for (int type : {SOCK_STREAM, SOCK_DGRAM}) {
+		SCOPED_TRACE(type);
+		const int fd = ::socket(AF_INET6, type, 0);
+		ASSERT_GE(fd, 0);
+		int initial = 0, actual = 0;
+		socklen_t size = sizeof(initial);
+		if (::getsockopt(fd, IPPROTO_IPV6, IPV6_ADDR_PREFERENCES, &initial, &size) != 0) {
+			::close(fd);
+			GTEST_SKIP() << "The kernel does not expose IPv6 source preferences.";
+		}
+
+		for (const char* local : {"0.0.0.0", "::1", "2001:db8::1"}) {
+			CNetUtils::preferPublicIPv6(fd, CIPAddress(local));
+			EXPECT_EQ(::getsockopt(fd, IPPROTO_IPV6, IPV6_ADDR_PREFERENCES, &actual, &size), 0);
+			EXPECT_EQ(actual, initial) << "Leave the socket policy unchanged for " << local;
+		}
+
+		CNetUtils::preferPublicIPv6(fd, CIPAddress("::"));
+		EXPECT_EQ(::getsockopt(fd, IPPROTO_IPV6, IPV6_ADDR_PREFERENCES, &actual, &size), 0);
+		EXPECT_NE(actual & IPV6_PREFER_SRC_PUBLIC, 0) << "Prefer a non-temporary source for wildcard binds.";
+		::close(fd);
+	}
+}
+#endif
 
 TEST_F(SocketOpeningIPv6, IndependentPortsPreserveSourceAndDestination)
 {

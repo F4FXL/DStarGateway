@@ -22,6 +22,7 @@
 
 #include <string>
 #include <memory>
+#include "IPSelection.h"
 
 class CTCPReaderWriterClient {
 public:
@@ -33,7 +34,7 @@ public:
 	~CTCPReaderWriterClient();
 
 	bool open(const std::string& address, unsigned int port, const std::string& localAddress = std::string(""));
-	bool open();
+	bool open(IPV6_SOURCE_PREFERENCE source = IPV6_SOURCE_DEFAULT);
 
 	int  read(unsigned char* buffer, unsigned int length, unsigned int secs, unsigned int msecs = 0U);
 	int readLine(std::string& line, unsigned int secs);

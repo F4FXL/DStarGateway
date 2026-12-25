@@ -285,6 +285,19 @@ may arrive before the probe opens a path through a stateful firewall or NAT.
 A second PTT may be needed. Successful local binding alone does not establish
 external reachability.
 
+With `address6=::`, DStarGateway asks the OS to prefer a non-temporary
+IPv6 source for ircDDB TCP connections and for G2, DExtra and DPlus UDP
+sockets, including outgoing links. This reduces the risk of a peer sending
+its NAT Traversal probe to an old temporary address after the local address rotates.
+It applies even when `preferIPv6=false` and does not change system settings.
+
+The preference uses [RFC 5014](https://datatracker.ietf.org/doc/html/rfc5014)
+where supported. Otherwise the OS keeps its default policy. Different routes
+or prefixes can still select different sources. To use a specific address,
+set `address6` to a non-temporary local IPv6 address and restart the gateway.
+This also restricts other services using that setting. Update it if your
+provider changes the prefix.
+
 RemoteControl is disabled by default. When enabled, restrict its configured
 UDP port (default 4242) to trusted clients on both families.
 [DGWRemoteControl](DGWRemoteControl/README.md) has its own address preference.

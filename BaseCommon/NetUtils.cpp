@@ -18,6 +18,34 @@
  */
 
 #include "NetUtils.h"
+#include "Log.h"
+
+#include <cerrno>
+#include <cstring>
+#include <sys/socket.h>
+#include <netinet/in.h>
+#if defined(__linux__) && !defined(IPV6_PREFER_SRC_PUBLIC) && __has_include(<linux/in6.h>)
+#include <linux/in6.h>
+#endif
+
+void CNetUtils::preferPublicIPv6(int fd, const CIPAddress& local)
+{
+#if defined(IPV6_ADDR_PREFERENCES) && defined(IPV6_PREFER_SRC_PUBLIC)
+    static const CIPAddress any6("::");
+    if (local != any6)
+        return;
+
+    // RFC 5014. Keep IRC and UDP on non-temporary sources across privacy rotations.
+    const int preference = IPV6_PREFER_SRC_PUBLIC;
+    if (::setsockopt(fd, IPPROTO_IPV6, IPV6_ADDR_PREFERENCES, &preference, sizeof(preference)) != 0) {
+        const int error = errno;
+        CLog::logWarning("Cannot prefer a non-temporary IPv6 source (%s), using system policy", std::strerror(error));
+    }
+#else
+    (void)fd;
+    (void)local;
+#endif
+}
 
 bool CNetUtils::isUsableDestination(const CIPAddress& address)
 {

@@ -26,6 +26,8 @@
 class CNetUtils
 {
 public:
+    // Best effort, before bind. Explicit local addresses are never overridden.
+    static void preferPublicIPv6(int fd, const CIPAddress& local);
     static bool isUsableDestination(const CIPAddress& address);
     static uint8_t bindFamilies(const CIPAddress& local4, const CIPAddress& local6);
     // Keep resolver order within each family. Return an invalid address if none is usable.

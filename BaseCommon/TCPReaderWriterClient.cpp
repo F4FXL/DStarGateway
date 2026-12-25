@@ -76,12 +76,14 @@ public:
 		return ec == asio::error::eof ? -2 : -1;
 	}
 
-	bool connect(const CIPAddress& address)
+	bool connect(const CIPAddress& address, IPV6_SOURCE_PREFERENCE source)
 	{
 		const auto& local = address.isIPv6() ? local6 : local4;
 		const tcp::endpoint peer(CAsioAddress::toNative(address), static_cast<unsigned short>(port));
 		error_code ec;
 		socket.open(peer.protocol(), ec);
+		if (!ec && source == IPV6_SOURCE_PREFER_PUBLIC)
+			CNetUtils::preferPublicIPv6(socket.native_handle(), local);
 		if (!ec)
 			socket.bind(tcp::endpoint(CAsioAddress::toNative(local), 0), ec);
 		if (!ec) {
@@ -153,7 +155,7 @@ bool CTCPReaderWriterClient::open(const std::string& address, unsigned int port,
 	return open();
 }
 
-bool CTCPReaderWriterClient::open()
+bool CTCPReaderWriterClient::open(IPV6_SOURCE_PREFERENCE source)
 {
 	if (m_impl->socket.is_open())
 		return true;
@@ -169,7 +171,7 @@ bool CTCPReaderWriterClient::open()
 		const auto address = CNetUtils::selectAddress(candidates, flags);
 		if (!address.isValid())
 			break;
-		if (m_impl->connect(address))
+		if (m_impl->connect(address, source))
 			return true;
 		candidates.erase(std::find(candidates.begin(), candidates.end(), address));
 	}

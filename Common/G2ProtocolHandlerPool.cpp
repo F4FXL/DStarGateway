@@ -53,7 +53,7 @@ bool CG2ProtocolHandlerPool::supports(const CIPAddress& address) const
 
 bool CG2ProtocolHandlerPool::open()
 {
-    return m_socket.openWithIPv4Fallback();
+    return m_socket.openWithIPv4Fallback(IPV6_SOURCE_PREFER_PUBLIC);
 }
 
 void CG2ProtocolHandlerPool::close()

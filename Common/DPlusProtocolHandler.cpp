@@ -44,7 +44,7 @@ CDPlusProtocolHandler::~CDPlusProtocolHandler()
 
 bool CDPlusProtocolHandler::open()
 {
-	return m_socket.openWithIPv4Fallback();
+	return m_socket.openWithIPv4Fallback(IPV6_SOURCE_PREFER_PUBLIC);
 }
 
 unsigned int CDPlusProtocolHandler::getPort() const

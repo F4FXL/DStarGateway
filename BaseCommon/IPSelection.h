@@ -20,6 +20,12 @@
 
 #include <cstdint>
 
+// Source selection is independent of the destination family preference.
+enum IPV6_SOURCE_PREFERENCE {
+	IPV6_SOURCE_DEFAULT,
+	IPV6_SOURCE_PREFER_PUBLIC
+};
+
 // Family flags enable candidates. A preference alone never enables a family.
 enum IP_SELECTION : uint8_t {
 	IPS_NONE             = 0,

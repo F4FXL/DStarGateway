@@ -89,7 +89,7 @@ void IRCClient::Entry()
 			// Try one endpoint at a time so stopWork can interrupt a list of retries.
 			CTCPReaderWriterClient socket(address.toString(), m_port, m_address4, m_address6,
 			                              (m_ipFlags & IPS_PREFER_IPV6) != 0U);
-			if (socket.open()) {
+			if (socket.open(IPV6_SOURCE_PREFER_PUBLIC)) {
 				runSession(socket);
 				break;
 			}
