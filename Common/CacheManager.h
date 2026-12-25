@@ -22,7 +22,6 @@
 
 #include <string>
 #include <mutex>
-#include <set>
 #include <vector>
 #include "IPAddress.h"
 
@@ -32,12 +31,11 @@
 
 class CGatewayData {
 public:
-	CGatewayData(const CGatewayRecord& record, const CIPAddress& selected) :
+	explicit CGatewayData(const CGatewayRecord& record) :
 	m_gateway(record.getGateway()),
 	m_address4(record.getAddress4()),
 	m_address6(record.getAddress6()),
-	m_protocol(record.getProtocol()),
-	m_selected(selected)
+	m_protocol(record.getProtocol())
 	{
 	}
 
@@ -45,14 +43,12 @@ public:
 	const CIPAddress& getAddress4() const { return m_address4; }
 	const CIPAddress& getAddress6() const { return m_address6; }
 	DSTAR_PROTOCOL getProtocol() const { return m_protocol; }
-	const CIPAddress& getAddress() const { return m_selected; }
 
 private:
 	std::string m_gateway;
 	CIPAddress m_address4;
 	CIPAddress m_address6;
 	DSTAR_PROTOCOL m_protocol;
-	CIPAddress m_selected;
 };
 
 class CRepeaterData {
@@ -67,7 +63,6 @@ public:
 	const CGatewayData& getGatewayData() const { return m_gateway; }
 	const std::string& getGateway() const { return m_gateway.getGateway(); }
 	DSTAR_PROTOCOL getProtocol() const { return m_gateway.getProtocol(); }
-	const CIPAddress& getAddress() const { return m_gateway.getAddress(); }
 
 private:
 	std::string m_repeater;
@@ -87,7 +82,6 @@ public:
 	const std::string& getRepeater() const { return m_repeater; }
 	const CGatewayData& getGatewayData() const { return m_gateway; }
 	const std::string& getGateway() const { return m_gateway.getGateway(); }
-	const CIPAddress& getAddress() const { return m_gateway.getAddress(); }
 
 private:
 	std::string m_user;
@@ -100,26 +94,19 @@ public:
 	CCacheManager();
 	~CCacheManager();
 
-	void setNetwork(bool ipv4, bool ipv6, bool preferIPv6);
-	void disableIPv6(DSTAR_PROTOCOL protocol);
 	bool updateHost(const std::string& gateway, const std::vector<CIPAddress>& addresses, DSTAR_PROTOCOL protocol, bool addrLock);
 
-	CUserData*     findUser(const std::string& user, DSTAR_PROTOCOL via = DP_UNKNOWN);
+	CUserData*     findUser(const std::string& user);
 	CGatewayData*  findGateway(const std::string& gateway);
-	CRepeaterData* findRepeater(const std::string& repeater, DSTAR_PROTOCOL via = DP_UNKNOWN);
+	CRepeaterData* findRepeater(const std::string& repeater);
 
 	void updateUser(const std::string& user, const std::string& repeater, const std::string& gateway, const std::string& address, const std::string& timeStamp, DSTAR_PROTOCOL protocol, bool addrLock, bool protoLock);
 	void updateRepeater(const std::string& repeater, const std::string& gateway, const std::string& address, DSTAR_PROTOCOL protocol, bool addrLock, bool protoLock);
 	void updateGateway(const std::string& gateway, const std::string& address, DSTAR_PROTOCOL protocol, bool addrLock, bool protoLock);
 
 private:
-	CIPAddress selectAddress(const CIPAddress& address4, const CIPAddress& address6, DSTAR_PROTOCOL protocol) const;
 	bool updateAddress(const std::string& gateway, const CIPAddress& address, DSTAR_PROTOCOL protocol, bool addrLock, bool protoLock);
 
-	bool m_ipv4{true};
-	bool m_ipv6{false};
-	bool m_preferIPv6{false};
-	std::set<DSTAR_PROTOCOL> m_ipv6Disabled;
 	CUserCache     m_userCache;
 	CGatewayCache  m_gatewayCache;
 	CRepeaterCache m_repeaterCache;

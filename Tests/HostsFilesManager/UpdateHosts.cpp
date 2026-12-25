@@ -101,7 +101,7 @@ namespace HostsFilesManagerTests
 
         ASSERT_NE(gw, nullptr) << "DExtra host not found";
         EXPECT_EQ(gw->getGateway(), "XRF123 G") << "The gateway callsign should be XRF123 G";
-        EXPECT_EQ(gw->getAddress(), CIPAddress("1.1.1.1")) << "The selected host address should be 1.1.1.1";
+        EXPECT_EQ(gw->getAddress4(), CIPAddress("1.1.1.1")) << "The selected host address should be 1.1.1.1";
         EXPECT_EQ(gw->getProtocol(), DP_DEXTRA) << "The host file should select DP_DEXTRA";
     }
 
@@ -118,7 +118,7 @@ namespace HostsFilesManagerTests
 
         ASSERT_NE(gw, nullptr) << "DExtra host not found";
         EXPECT_EQ(gw->getGateway(), "XRF123 G") << "The gateway callsign should be XRF123 G";
-        EXPECT_EQ(gw->getAddress(), CIPAddress("2.2.2.2")) << "The selected host address should be 2.2.2.2";
+        EXPECT_EQ(gw->getAddress4(), CIPAddress("2.2.2.2")) << "The selected host address should be 2.2.2.2";
         EXPECT_EQ(gw->getProtocol(), DP_DEXTRA) << "The host file should select DP_DEXTRA";
     }
 
@@ -134,7 +134,7 @@ namespace HostsFilesManagerTests
 
         ASSERT_NE(gw, nullptr) << "DCS host not found";
         EXPECT_EQ(gw->getGateway(), "DCS123 G") << "The gateway callsign should be DCS123 G";
-        EXPECT_EQ(gw->getAddress(), CIPAddress("1.1.1.1")) << "The selected host address should be 1.1.1.1";
+        EXPECT_EQ(gw->getAddress4(), CIPAddress("1.1.1.1")) << "The selected host address should be 1.1.1.1";
         EXPECT_EQ(gw->getProtocol(), DP_DCS) << "The host file should select DP_DCS";
     }
 
@@ -151,7 +151,7 @@ namespace HostsFilesManagerTests
 
         ASSERT_NE(gw, nullptr) << "DCS host not found";
         EXPECT_EQ(gw->getGateway(), "DCS123 G") << "The gateway callsign should be DCS123 G";
-        EXPECT_EQ(gw->getAddress(), CIPAddress("2.2.2.2")) << "The selected host address should be 2.2.2.2";
+        EXPECT_EQ(gw->getAddress4(), CIPAddress("2.2.2.2")) << "The selected host address should be 2.2.2.2";
         EXPECT_EQ(gw->getProtocol(), DP_DCS) << "The host file should select DP_DCS";
     }
 
@@ -167,7 +167,7 @@ namespace HostsFilesManagerTests
 
         ASSERT_NE(gw, nullptr) << "DPlus host not found";
         EXPECT_EQ(gw->getGateway(), "REF123 G") << "The gateway callsign should be REF123 G";
-        EXPECT_EQ(gw->getAddress(), CIPAddress("1.1.1.1")) << "The selected host address should be 1.1.1.1";
+        EXPECT_EQ(gw->getAddress4(), CIPAddress("1.1.1.1")) << "The selected host address should be 1.1.1.1";
         EXPECT_EQ(gw->getProtocol(), DP_DPLUS) << "The host file should select DP_DPLUS";
     }
 
@@ -184,7 +184,7 @@ namespace HostsFilesManagerTests
 
         ASSERT_NE(gw, nullptr) << "DPlus host not found";
         EXPECT_EQ(gw->getGateway(), "REF123 G") << "The gateway callsign should be REF123 G";
-        EXPECT_EQ(gw->getAddress(), CIPAddress("2.2.2.2")) << "The selected host address should be 2.2.2.2";
+        EXPECT_EQ(gw->getAddress4(), CIPAddress("2.2.2.2")) << "The selected host address should be 2.2.2.2";
         EXPECT_EQ(gw->getProtocol(), DP_DPLUS) << "The host file should select DP_DPLUS";
     }
 
@@ -200,7 +200,7 @@ namespace HostsFilesManagerTests
 
         ASSERT_NE(gw, nullptr) << "XLX host not found";
         EXPECT_EQ(gw->getGateway(), "XLX123 G") << "The gateway callsign should be XLX123 G";
-        EXPECT_EQ(gw->getAddress(), CIPAddress("1.1.1.1")) << "The selected host address should be 1.1.1.1";
+        EXPECT_EQ(gw->getAddress4(), CIPAddress("1.1.1.1")) << "The selected host address should be 1.1.1.1";
         EXPECT_EQ(gw->getProtocol(), DP_DCS) << "The host file should select DP_DCS";
     }
 
@@ -217,7 +217,7 @@ namespace HostsFilesManagerTests
 
         ASSERT_NE(gw, nullptr) << "XLX host not found";
         EXPECT_EQ(gw->getGateway(), "XLX123 G") << "The gateway callsign should be XLX123 G";
-        EXPECT_EQ(gw->getAddress(), CIPAddress("2.2.2.2")) << "The selected host address should be 2.2.2.2";
+        EXPECT_EQ(gw->getAddress4(), CIPAddress("2.2.2.2")) << "The selected host address should be 2.2.2.2";
         EXPECT_EQ(gw->getProtocol(), DP_DCS) << "The host file should select DP_DCS";
     }
 }

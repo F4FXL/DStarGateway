@@ -33,6 +33,7 @@
 #endif
 #include "TextCollector.h"
 #include "CacheManager.h"
+#include <map>
 #include "HeaderLogger.h"
 #include "CallsignList.h"
 #include "DRATSServer.h"
@@ -67,6 +68,8 @@ public:
 	static void setLocalAddress(const std::string& address4, const std::string& address6 = "");
 	static void setG2HandlerPool(CG2ProtocolHandlerPool* handler);
 	static void setIRC(CIRCDDB* irc);
+	static void setIPSelection(DSTAR_PROTOCOL protocol, uint8_t flags);
+	static CIPAddress selectAddress(const CGatewayData& gateway, DSTAR_PROTOCOL protocol);
 	static void setCache(CCacheManager* cache);
 	static void setGateway(const std::string& gateway);
 	static void setLanguage(TEXT_LANG language);
@@ -157,6 +160,7 @@ private:
 	static std::string  m_localAddress4;
 	static std::string  m_localAddress6;
 	static CG2ProtocolHandlerPool* m_g2HandlerPool;
+	static std::map<DSTAR_PROTOCOL, uint8_t> m_ipSelection;
 	static CCacheManager* m_cache;
 	static std::string  m_gateway;
 	static CIRCDDB*  m_irc;

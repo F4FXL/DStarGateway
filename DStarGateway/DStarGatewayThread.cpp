@@ -24,6 +24,7 @@
 #include <fstream>
 
 #include "DStarGatewayThread.h"
+#include "IPSelection.h"
 #include "DStarGatewayDefs.h"
 #include "RepeaterHandler.h"
 #ifdef USE_STARNET
@@ -190,16 +191,20 @@ void* CDStarGatewayThread::Entry()
 		CLog::logError("Failed to allocate incoming DCS handler\n");
 	}
 
-	// A dual-stack socket can fall back to IPv4 if its IPv6 bind fails.
-	if (!m_gatewayAddress6.empty()) {
-		const CIPAddress ipv6(m_gatewayAddress6);
-		if (dextraHandler && !dextraHandler->supports(ipv6))
-			m_cache.disableIPv6(DP_DEXTRA);
-		if (dplusHandler && !dplusHandler->supports(ipv6))
-			m_cache.disableIPv6(DP_DPLUS);
-		if (dcsHandler && !dcsHandler->supports(ipv6))
-			m_cache.disableIPv6(DP_DCS);
-	}
+	// Only offer families for which this protocol actually opened a socket.
+	const auto selection = [this](const auto* handler) {
+		uint8_t flags = IPS_NONE;
+		if (handler != nullptr && !m_gatewayAddress.empty() && handler->supports(CIPAddress("127.0.0.1")))
+			flags |= IPS_IPV4;
+		if (handler != nullptr && !m_gatewayAddress6.empty() && handler->supports(CIPAddress("::1")))
+			flags |= IPS_IPV6;
+		if (m_preferIPv6)
+			flags |= IPS_PREFER_IPV6;
+		return flags;
+	};
+	CRepeaterHandler::setIPSelection(DP_DEXTRA, selection(dextraHandler));
+	CRepeaterHandler::setIPSelection(DP_DPLUS, selection(dplusHandler));
+	CRepeaterHandler::setIPSelection(DP_DCS, selection(dcsHandler));
 
 	CHostsFilesManager::setCache(&m_cache);
 	CHostsFilesManager::setDownloadCallback(CHostsFileDownloader::download);
@@ -213,8 +218,7 @@ void* CDStarGatewayThread::Entry()
 			std::this_thread::sleep_for(std::chrono::milliseconds(500));
 	}
 
-	if (!m_gatewayAddress6.empty() && !m_g2HandlerPool->supports(CIPAddress("::1")))
-		m_cache.disableIPv6(DP_G2);
+	CRepeaterHandler::setIPSelection(DP_G2, selection(m_g2HandlerPool));
 
 	// Wait here until we have the essentials to run
 	while (!m_killed && (m_dextraPool == NULL || m_dplusPool == NULL || m_dcsPool == NULL || (m_icomRepeaterHandler == NULL && m_hbRepeaterHandler == NULL && m_dummyRepeaterHandler == NULL) || m_gatewayCallsign.empty()))
@@ -523,7 +527,6 @@ void CDStarGatewayThread::kill()
 
 void CDStarGatewayThread::setGateway(GATEWAY_TYPE gatewayType, const std::string& gatewayCallsign, const std::string& gatewayAddress, const std::string& gatewayAddress6, bool preferIPv6)
 {
-	m_cache.setNetwork(!gatewayAddress.empty(), !gatewayAddress6.empty(), preferIPv6);
 	if (!m_stopped)
 		return;
 

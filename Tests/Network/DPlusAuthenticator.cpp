@@ -148,12 +148,14 @@ TEST_F(DPlusAuth, IPv4DirectoryAndLegacyPoll)
 	std::unique_ptr<CRepeaterData> route(cache.findRepeater("REF001 C"));
 	ASSERT_NE(route, nullptr) << "Module C should resolve using the normalized gateway callsign.";
 	EXPECT_EQ(route->getGateway(), "REF001 G") << "The callsign should keep its prefix and end in G.";
-	EXPECT_EQ(route->getAddress(), CIPAddress("192.0.2.1")) << "The fixed-width IPv4 field should stop at the first NUL.";
+	EXPECT_EQ(route->getGatewayData().getAddress4(), CIPAddress("192.0.2.1")) << "The fixed-width IPv4 field should stop at the first NUL.";
 	EXPECT_EQ(route->getProtocol(), DP_DPLUS) << "The imported entry should select DPlus.";
 	EXPECT_EQ(cache.findGateway("REF002 G"), nullptr) << "Inactive entries should be ignored.";
 	EXPECT_EQ(cache.findGateway("XRF001 G"), nullptr) << "XRF entries should stay outside the DPlus directory.";
 	EXPECT_EQ(cache.findGateway("REF003 G"), nullptr) << "An invalid address should be skipped.";
-	EXPECT_EQ(cache.findGateway("REF004 G"), nullptr) << "IPv4-only policy should reject IPv6-only routes.";
+	std::unique_ptr<CGatewayData> v6(cache.findGateway("REF004 G"));
+	ASSERT_NE(v6, nullptr);
+	EXPECT_EQ(v6->getAddress6(), CIPAddress("2001:db8::4")) << "An IPv4 transport can publish IPv6 routes.";
 
 	CUDPReaderWriter receiver("127.0.0.1", 0U);
 	ASSERT_TRUE(receiver.open()) << "The IPv4 poll receiver should bind.";
@@ -165,7 +167,6 @@ TEST_F(DPlusAuth, IPv6TransportAndMixedDirectory)
 {
 	if (!listenOn(AF_INET6))
 		GTEST_SKIP() << "IPv6 loopback unavailable.";
-	cache.setNetwork(true, true, true);
 	TestAuthenticator client("F5ZEE", "F4FXL  G", "", "::1", true, &cache);
 	auto reply = packet({entry("REF001  ", "192.0.2.1       "), entry("REF002", "192.0.2.2")});
 	const auto next = packet({entry("REF001", "2001:db8::1")});
@@ -173,14 +174,13 @@ TEST_F(DPlusAuth, IPv6TransportAndMixedDirectory)
 	ASSERT_TRUE(exchange(client, "::1", reply)) << "The IPv6 server should deliver both directory packets.";
 	std::unique_ptr<CGatewayData> gateway(cache.findGateway("REF001 G"));
 	ASSERT_NE(gateway, nullptr) << "The same gateway should be found across two directory packets.";
-	EXPECT_EQ(gateway->getAddress(), CIPAddress("2001:db8::1")) << "The short IPv6 literal should win in dual mode.";
-	cache.setNetwork(true, true, false);
+	EXPECT_EQ(gateway->getAddress6(), CIPAddress("2001:db8::1")) << "The short IPv6 literal should remain available.";
 	gateway.reset(cache.findGateway("REF001 G"));
 	ASSERT_NE(gateway, nullptr) << "The IPv4 candidate should remain cached.";
-	EXPECT_EQ(gateway->getAddress(), CIPAddress("192.0.2.1")) << "IPv4 preference should select the space-padded record.";
+	EXPECT_EQ(gateway->getAddress4(), CIPAddress("192.0.2.1")) << "The directory should retain the space-padded record.";
 	gateway.reset(cache.findGateway("REF002 G"));
 	ASSERT_NE(gateway, nullptr) << "An IPv6 transport should also carry IPv4-only directory entries.";
-	EXPECT_EQ(gateway->getAddress(), CIPAddress("192.0.2.2")) << "Directory addresses should be independent of the server family.";
+	EXPECT_EQ(gateway->getAddress4(), CIPAddress("192.0.2.2")) << "Directory addresses should be independent of the server family.";
 	CUDPReaderWriter receiver("::1", 0U);
 	ASSERT_TRUE(receiver.open()) << "The IPv6 poll receiver should bind.";
 	checkPoll(client, receiver, "::1");
@@ -189,14 +189,13 @@ TEST_F(DPlusAuth, IPv6TransportAndMixedDirectory)
 TEST_F(DPlusAuth, DualStackFallbackPreservesLockedHosts)
 {
 	ASSERT_TRUE(listenOn(AF_INET)) << "The fallback directory should listen only on IPv4.";
-	cache.setNetwork(true, true, true);
 	cache.updateHost("REF001 G", {CIPAddress("2001:db8:1234:5678::1")}, DP_DPLUS, true);
 	TestAuthenticator client("F5ZEE", "F5ZEE  G", "127.0.0.1", "::1", true, &cache);
 	ASSERT_TRUE(exchange(client, "localhost", packet({entry("REF001", "192.0.2.1")})))
 		<< "An IPv4 listener should remain reachable when IPv6 is preferred.";
 	std::unique_ptr<CGatewayData> locked(cache.findGateway("REF001 G"));
 	ASSERT_NE(locked, nullptr) << "The custom locked host should remain in the cache.";
-	EXPECT_EQ(locked->getAddress(), CIPAddress("2001:db8:1234:5678::1")) << "The directory should preserve a locked custom IPv6 address.";
+	EXPECT_EQ(locked->getAddress6(), CIPAddress("2001:db8:1234:5678::1")) << "The directory should preserve a locked custom IPv6 address.";
 }
 
 TEST_F(DPlusAuth, RejectsIncompleteDirectory)

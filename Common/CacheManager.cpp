@@ -33,34 +33,10 @@ CCacheManager::~CCacheManager()
 {
 }
 
-void CCacheManager::setNetwork(bool ipv4, bool ipv6, bool preferIPv6)
-{
-	std::lock_guard<std::mutex> lock(mux);
-	m_ipv4 = ipv4;
-	m_ipv6 = ipv6;
-	m_preferIPv6 = preferIPv6;
-	m_ipv6Disabled.clear();
-}
-
-void CCacheManager::disableIPv6(DSTAR_PROTOCOL protocol)
-{
-	std::lock_guard<std::mutex> lock(mux);
-	m_ipv6Disabled.insert(protocol);
-}
-
-CIPAddress CCacheManager::selectAddress(const CIPAddress& address4, const CIPAddress& address6, DSTAR_PROTOCOL protocol) const
-{
-	const bool use4 = m_ipv4 && address4.isIPv4();
-	const bool use6 = m_ipv6 && !m_ipv6Disabled.count(protocol) && address6.isIPv6();
-	if (use6 && (m_preferIPv6 || !use4))
-		return address6;
-	return use4 ? address4 : CIPAddress();
-}
-
 bool CCacheManager::updateAddress(const std::string& gateway, const CIPAddress& address, DSTAR_PROTOCOL protocol, bool addrLock, bool protoLock)
 {
 	// An announcement updates just one family. Validate it before reusing the other.
-	if (!CNetUtils::isUsableDestination(address) || !(address.isIPv4() ? m_ipv4 : m_ipv6))
+	if (!CNetUtils::isUsableDestination(address))
 		return false;
 
 	CIPAddress address4, address6;
@@ -92,13 +68,13 @@ bool CCacheManager::updateHost(const std::string& gateway, const std::vector<CIP
 	const auto address6 = CNetUtils::selectAddress(addresses, IPS_IPV6);
 	std::lock_guard<std::mutex> lock(mux);
 	const auto* record = m_gatewayCache.find(gateway);
-	if ((record != nullptr && record->isLocked()) || !selectAddress(address4, address6, protocol).isValid())
+	if ((record != nullptr && record->isLocked()) || (!address4.isValid() && !address6.isValid()))
 		return false;
 	m_gatewayCache.update(gateway, address4, address6, protocol, addrLock, true);
 	return true;
 }
 
-CUserData* CCacheManager::findUser(const std::string& user, DSTAR_PROTOCOL via)
+CUserData* CCacheManager::findUser(const std::string& user)
 {
 	std::lock_guard<std::mutex> lock(mux);
 	const auto* ur = m_userCache.find(user);
@@ -117,8 +93,7 @@ CUserData* CCacheManager::findUser(const std::string& user, DSTAR_PROTOCOL via)
 	const auto* gr = m_gatewayCache.find(gateway);
 	if (gr == nullptr)
 		return nullptr;
-	const auto address = selectAddress(gr->getAddress4(), gr->getAddress6(), via == DP_UNKNOWN ? gr->getProtocol() : via);
-	return address.isValid() ? new CUserData(user, ur->getRepeater(), CGatewayData(*gr, address)) : nullptr;
+	return new CUserData(user, ur->getRepeater(), CGatewayData(*gr));
 }
 
 CGatewayData* CCacheManager::findGateway(const std::string& gateway)
@@ -127,11 +102,10 @@ CGatewayData* CCacheManager::findGateway(const std::string& gateway)
 	const auto* gr = m_gatewayCache.find(gateway);
 	if (gr == nullptr)
 		return nullptr;
-	const auto address = selectAddress(gr->getAddress4(), gr->getAddress6(), gr->getProtocol());
-	return address.isValid() ? new CGatewayData(*gr, address) : nullptr;
+	return new CGatewayData(*gr);
 }
 
-CRepeaterData* CCacheManager::findRepeater(const std::string& repeater, DSTAR_PROTOCOL via)
+CRepeaterData* CCacheManager::findRepeater(const std::string& repeater)
 {
 	std::lock_guard<std::mutex> lock(mux);
 	const auto* rr = m_repeaterCache.find(repeater);
@@ -146,8 +120,7 @@ CRepeaterData* CCacheManager::findRepeater(const std::string& repeater, DSTAR_PR
 	const auto* gr = m_gatewayCache.find(gateway);
 	if (gr == nullptr)
 		return nullptr;
-	const auto address = selectAddress(gr->getAddress4(), gr->getAddress6(), via == DP_UNKNOWN ? gr->getProtocol() : via);
-	return address.isValid() ? new CRepeaterData(repeater, CGatewayData(*gr, address)) : nullptr;
+	return new CRepeaterData(repeater, CGatewayData(*gr));
 }
 
 void CCacheManager::updateUser(const std::string& user, const std::string& repeater, const std::string& gateway, const std::string& address, const std::string& timestamp, DSTAR_PROTOCOL protocol, bool addrLock, bool protoLock)

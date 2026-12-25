@@ -24,6 +24,7 @@
 #include "G2Destination.h"
 #include "DExtraHandler.h"
 #include "NetUtils.h"
+#include <memory>
 #include "DPlusHandler.h"
 #include "DStarDefines.h"
 #include "DCSHandler.h"
@@ -50,6 +51,7 @@ std::string                  CRepeaterHandler::m_localAddress4("0.0.0.0");
 std::string                  CRepeaterHandler::m_localAddress6;
 CG2ProtocolHandlerPool*       CRepeaterHandler::m_g2HandlerPool = NULL;
 CIRCDDB*                  CRepeaterHandler::m_irc = NULL;
+std::map<DSTAR_PROTOCOL, uint8_t> CRepeaterHandler::m_ipSelection;
 CCacheManager*            CRepeaterHandler::m_cache = NULL;
 std::string                  CRepeaterHandler::m_gateway;
 TEXT_LANG                 CRepeaterHandler::m_language = TL_ENGLISH_UK;
@@ -263,6 +265,18 @@ void CRepeaterHandler::setG2HandlerPool(CG2ProtocolHandlerPool* handler)
 	assert(handler != NULL);
 
 	m_g2HandlerPool = handler;
+}
+
+void CRepeaterHandler::setIPSelection(DSTAR_PROTOCOL protocol, uint8_t flags)
+{
+	m_ipSelection[protocol] = flags;
+}
+
+CIPAddress CRepeaterHandler::selectAddress(const CGatewayData& gateway, DSTAR_PROTOCOL protocol)
+{
+	const auto it = m_ipSelection.find(protocol);
+	const uint8_t flags = it == m_ipSelection.end() ? uint8_t(IPS_IPV4) : it->second;
+	return CNetUtils::selectAddress(gateway.getAddress4(), gateway.getAddress6(), flags);
 }
 
 void CRepeaterHandler::setCache(CCacheManager* cache)
@@ -1970,23 +1984,23 @@ void CRepeaterHandler::g2CommandHandler(const std::string& callsign, const std::
 		m_g2Repeater = repeater;
 		m_g2User = "CQCQCQ  ";
 
-		CRepeaterData* data = m_cache->findRepeater(m_g2Repeater, DP_G2);
-		if (data != nullptr && data->getRepeater() != m_rptCallsign) {
+		std::unique_ptr<CRepeaterData> data(m_cache->findRepeater(m_g2Repeater));
+		const auto address = data != nullptr ? selectAddress(data->getGatewayData(), DP_G2) : CIPAddress();
+		if (address.isValid() && data->getRepeater() != m_rptCallsign) {
 			m_irc->notifyRepeaterG2NatTraversal(m_g2Repeater);
 		}
 
-		if (data == NULL) {
+		if (!address.isValid()) {
 			m_g2Status = G2_REPEATER;
 			m_irc->findRepeater(m_g2Repeater);
 			m_g2Header = new CHeaderData(header);
 			m_queryTimer.start();
 		} else {
-			m_g2Destination = CG2Destination::fromAddress(data->getAddress());
+			m_g2Destination = CG2Destination::fromAddress(address);
 			m_g2Gateway = data->getGateway();
 			header.setDestination(m_g2Destination);
 			header.setRepeaters(m_g2Gateway, m_g2Repeater);
 			m_g2Status = m_g2HandlerPool->writeHeader(header) ? G2_OK : G2_LOCAL;
-			delete data;
 		}
 	} else if (string_right(callsign, 1) != "L" && string_right(callsign, 1) != "U") {
 		if (m_irc == NULL) {
@@ -2004,9 +2018,10 @@ void CRepeaterHandler::g2CommandHandler(const std::string& callsign, const std::
 
 		CLog::logInfo("%s is trying to G2 route to callsign %s", user.c_str(), callsign.c_str());
 
-		CUserData* data = m_cache->findUser(callsign, DP_G2);
+		std::unique_ptr<CUserData> data(m_cache->findUser(callsign));
+		const auto address = data != nullptr ? selectAddress(data->getGatewayData(), DP_G2) : CIPAddress();
 
-		if (data == NULL) {
+		if (!address.isValid()) {
 			m_g2User   = callsign;
 			m_g2Status = G2_USER;
 			m_irc->findUser(m_g2User);
@@ -2016,20 +2031,17 @@ void CRepeaterHandler::g2CommandHandler(const std::string& callsign, const std::
 			// No point G2 routing to yourself
 			if (data->getRepeater() == m_rptCallsign) {
 				m_g2Status = G2_LOCAL;
-				delete data;
 				return;
 			}
 
 			m_g2User     = callsign;
-			m_g2Destination  = CG2Destination::fromAddress(data->getAddress());
+			m_g2Destination  = CG2Destination::fromAddress(address);
 			m_g2Repeater = data->getRepeater();
 			m_irc->notifyRepeaterG2NatTraversal(m_g2Repeater);
 			m_g2Gateway  = data->getGateway();
 			header.setDestination(m_g2Destination);
 			header.setRepeaters(m_g2Gateway, m_g2Repeater);
 			m_g2Status = m_g2HandlerPool->writeHeader(header) ? G2_OK : G2_LOCAL;
-
-			delete data;
 		}
 	}
 }
@@ -2245,10 +2257,11 @@ void CRepeaterHandler::linkDCS(const CIPEndpoint& peer, LINK_STATUS status, bool
 void CRepeaterHandler::linkInt(const std::string& callsign)
 {
 	// Find the repeater to link to
-	CRepeaterData* data = m_cache->findRepeater(callsign);
+	std::unique_ptr<CRepeaterData> data(m_cache->findRepeater(callsign));
+	const auto address = data ? selectAddress(data->getGatewayData(), data->getProtocol()) : CIPAddress();
 
 	// Are we trying to link to an unknown DExtra, D-Plus, or DCS reflector?
-	if (data == NULL && (callsign.substr(0,3U) == "REF" || callsign.substr(0,3U) == "XRF" || callsign.substr(0,3U) == "DCS" || callsign.substr(0,3U) == "XLX")) {
+	if (!address.isValid() && (callsign.substr(0,3U) == "REF" || callsign.substr(0,3U) == "XRF" || callsign.substr(0,3U) == "DCS" || callsign.substr(0,3U) == "XLX")) {
 		CLog::logInfo("%s is unknown, ignoring link request", callsign.c_str());
 		triggerInfo();
 		return;
@@ -2256,13 +2269,13 @@ void CRepeaterHandler::linkInt(const std::string& callsign)
 
 	m_linkRepeater = callsign;
 
-	if (data != NULL) {
+	if (address.isValid()) {
 		m_linkGateway = data->getGateway();
 
 		switch (data->getProtocol()) {
 			case DP_DPLUS:
 				if (m_dplusEnabled) {
-					linkDPlus(CIPEndpoint(data->getAddress(), DPLUS_PORT), true);
+					linkDPlus(CIPEndpoint(address, DPLUS_PORT), true);
 				} else {
 					CLog::logInfo("Require D-Plus for linking to %s, but D-Plus is disabled", callsign.c_str());
 					m_linkStatus = LS_NONE;
@@ -2273,7 +2286,7 @@ void CRepeaterHandler::linkInt(const std::string& callsign)
 
 			case DP_DCS:
 				if (m_dcsEnabled) {
-					linkDCS(CIPEndpoint(data->getAddress(), DCS_PORT), LS_LINKING_DCS, true);
+					linkDCS(CIPEndpoint(address, DCS_PORT), LS_LINKING_DCS, true);
 				} else {
 					CLog::logInfo("Require DCS for linking to %s, but DCS is disabled", callsign.c_str());
 					m_linkStatus = LS_NONE;
@@ -2283,12 +2296,12 @@ void CRepeaterHandler::linkInt(const std::string& callsign)
 				break;
 
 			case DP_LOOPBACK:
-				linkDCS(CIPEndpoint(data->getAddress(), DCS_PORT), LS_LINKING_LOOPBACK, true);
+				linkDCS(CIPEndpoint(address, DCS_PORT), LS_LINKING_LOOPBACK, true);
 				break;
 
 			default:
 				if (m_dextraEnabled) {
-					linkDExtra(CIPEndpoint(data->getAddress(), DEXTRA_PORT), true);
+					linkDExtra(CIPEndpoint(address, DEXTRA_PORT), true);
 				} else {
 					CLog::logInfo("Require DExtra for linking to %s, but DExtra is disabled", callsign.c_str());
 					m_linkStatus = LS_NONE;
@@ -2297,8 +2310,6 @@ void CRepeaterHandler::linkInt(const std::string& callsign)
 				}
 				break;
 		}
-
-		delete data;
 	} else {
 		if (m_irc != NULL) {
 			m_linkStatus = LS_PENDING_IRCDDB;
@@ -2411,18 +2422,19 @@ void CRepeaterHandler::startupInt()
 		CLog::logInfo("Linking %s at startup to %s", m_rptCallsign.c_str(), m_linkStartup.c_str());
 
 		// Find the repeater to link to
-		CRepeaterData* data = m_cache->findRepeater(m_linkStartup);
+		std::unique_ptr<CRepeaterData> data(m_cache->findRepeater(m_linkStartup));
+		const auto address = data ? selectAddress(data->getGatewayData(), data->getProtocol()) : CIPAddress();
 
 		m_linkRepeater = m_linkStartup;
 
-		if (data != NULL) {
+		if (address.isValid()) {
 			m_linkGateway = data->getGateway();
 
 			DSTAR_PROTOCOL protocol = data->getProtocol();
 			switch (protocol) {
 				case DP_DPLUS:
 					if (m_dplusEnabled) {
-						linkDPlus(CIPEndpoint(data->getAddress(), DPLUS_PORT), true);
+						linkDPlus(CIPEndpoint(address, DPLUS_PORT), true);
 					} else {
 						CLog::logInfo("Require D-Plus for linking to %s, but D-Plus is disabled", m_linkRepeater.c_str());
 						m_linkStatus = LS_NONE;
@@ -2433,7 +2445,7 @@ void CRepeaterHandler::startupInt()
 
 				case DP_DCS:
 					if (m_dcsEnabled) {
-						linkDCS(CIPEndpoint(data->getAddress(), DCS_PORT), LS_LINKING_DCS, true);
+						linkDCS(CIPEndpoint(address, DCS_PORT), LS_LINKING_DCS, true);
 					} else {
 						CLog::logInfo("Require DCS for linking to %s, but DCS is disabled", m_linkRepeater.c_str());
 						m_linkStatus = LS_NONE;
@@ -2443,12 +2455,12 @@ void CRepeaterHandler::startupInt()
 					break;
 
 				case DP_LOOPBACK:
-					linkDCS(CIPEndpoint(data->getAddress(), DCS_PORT), LS_LINKING_LOOPBACK, true);
+					linkDCS(CIPEndpoint(address, DCS_PORT), LS_LINKING_LOOPBACK, true);
 					break;
 
 				default:
 					if (m_dextraEnabled) {
-						linkDExtra(CIPEndpoint(data->getAddress(), DEXTRA_PORT), true);
+						linkDExtra(CIPEndpoint(address, DEXTRA_PORT), true);
 					} else {
 						CLog::logInfo("Require DExtra for linking to %s, but DExtra is disabled", m_linkRepeater.c_str());
 						m_linkStatus = LS_NONE;
@@ -2457,8 +2469,6 @@ void CRepeaterHandler::startupInt()
 					}
 					break;
 			}
-
-			delete data;
 		} else {
 			if (m_irc != NULL) {
 				m_linkStatus = LS_PENDING_IRCDDB;
