@@ -1,6 +1,6 @@
 /*
  *   Copyright (C) 2014 by Jonathan Naylor G4KLX
- *   Copyright (C) 2022 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -25,7 +25,7 @@
 #include <chrono>
 
 #include "SlowDataEncoder.h"
-#include "DStarDefines.h"
+#include "G2Destination.h"
 #include "TextTransmit.h"
 #include "ProgramArgs.h"
 
@@ -58,6 +58,8 @@ int main(int argc, const char* argv[])
 
 	CTextTransmit tt(repeater, text);
 	bool ret = tt.run();
+	if (!ret)
+		::fprintf(stderr, "Transmission to the local G2 gateway failed\n");
 
 	return ret ? 0 : 1;
 }
@@ -75,6 +77,8 @@ bool parseCLIArgs(int argc, const char * argv[], std::string& repeater, std::str
 	std::vector<std::string> positionalArgs;
 
 	CProgramArgs::eatArguments(argc, argv, namedArgs, positionalArgs);
+	if (namedArgs.count("address") != 0U)
+		return false;
 
 	if(namedArgs.count("text") == 0 && namedArgs.count("file") == 0)
 		return false;
@@ -97,7 +101,8 @@ bool parseCLIArgs(int argc, const char * argv[], std::string& repeater, std::str
 }
 
 CTextTransmit::CTextTransmit(const std::string& callsign, const std::string& text) :
-m_socket("", 0U),
+m_destination(CG2Destination::local()),
+m_socket(m_destination.getAddress().toString(), 0U),
 m_callsign(callsign),
 m_text(text)
 {
@@ -113,8 +118,6 @@ bool CTextTransmit::run()
 	if (!opened)
 		return false;
 
-	in_addr address = CUDPReaderWriter::lookup("127.0.0.1");
-
 	unsigned int id = CHeaderData::createId();
 
 	std::string callsignG = m_callsign.substr(0U, LONG_CALLSIGN_LENGTH - 1U);
@@ -127,16 +130,17 @@ bool CTextTransmit::run()
 	header.setRptCall1(callsignG);
 	header.setRptCall2(m_callsign);
 	header.setYourCall("CQCQCQ  ");
-	header.setDestination(address, G2_DV_PORT);
+	header.setDestination(m_destination);
 
-	sendHeader(header);
+	if (!sendHeader(header))
+		return false;
 
 	CSlowDataEncoder encoder;
 	encoder.setHeaderData(header);
 	encoder.setTextData(m_text);
 
 	CAMBEData data;
-	data.setDestination(address, G2_DV_PORT);
+	data.setDestination(m_destination);
 	data.setId(id);
 
 	auto start = std::chrono::high_resolution_clock::now();
@@ -163,7 +167,8 @@ bool CTextTransmit::run()
 
 			data.setData(buffer, DV_FRAME_LENGTH_BYTES);
 
-			sendData(data);
+			if (!sendData(data))
+				return false;
 			out++;
 
 			if (out == 21U) {
@@ -171,11 +176,7 @@ bool CTextTransmit::run()
 				data.setSeq(0U);
 				data.setEnd(true);
 
-				sendData(data);
-
-				m_socket.close();
-
-				return true;
+				return sendData(data);
 			}
 		}
 
@@ -189,7 +190,7 @@ bool CTextTransmit::sendHeader(const CHeaderData& header)
 	unsigned int length = header.getG2Data(buffer, 60U, true);
 
 	for (unsigned int i = 0U; i < 2U; i++) {
-		bool res = m_socket.write(buffer, length, header.getYourAddress(), header.getYourPort());
+		bool res = m_socket.write(buffer, length, header.getDestination());
 		if (!res)
 			return false;
 	}
@@ -202,5 +203,5 @@ bool CTextTransmit::sendData(const CAMBEData& data)
 	unsigned char buffer[40U];
 	unsigned int length = data.getG2Data(buffer, 40U);
 
-	return m_socket.write(buffer, length, data.getYourAddress(), data.getYourPort());
+	return m_socket.write(buffer, length, data.getDestination());
 }

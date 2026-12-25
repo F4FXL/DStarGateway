@@ -1,6 +1,6 @@
 /*
  *   Copyright (C) 2010-2015,2018 by Jonathan Naylor G4KLX
- *	 Copyright (c) 2021 by Geoffrey F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -24,6 +24,7 @@
 #include <fstream>
 
 #include "DStarGatewayThread.h"
+#include "IPSelection.h"
 #include "DStarGatewayDefs.h"
 #include "RepeaterHandler.h"
 #ifdef USE_STARNET
@@ -71,6 +72,7 @@ m_stopped(true),
 m_gatewayType(GT_REPEATER),
 m_gatewayCallsign(),
 m_gatewayAddress(),
+m_gatewayAddress6(),
 m_icomRepeaterHandler(nullptr),
 m_hbRepeaterHandler(nullptr),
 m_dummyRepeaterHandler(nullptr),
@@ -119,8 +121,8 @@ m_restrictList(nullptr)
 {
 	CHeaderData::initialise();
 	CG2Handler::initialise(MAX_ROUTES);
-	CDExtraHandler::initialise(MAX_DEXTRA_LINKS);
-	CDPlusHandler::initialise(MAX_DPLUS_LINKS);
+	CDExtraHandler::initialise(MAX_DEXTRA_LINKS, m_cache);
+	CDPlusHandler::initialise(MAX_DPLUS_LINKS, m_cache);
 	CDCSHandler::initialise(MAX_DCS_LINKS);
 	CRepeaterHandler::initialise(MAX_REPEATERS);
 #ifdef USE_STARNET
@@ -139,10 +141,6 @@ CDStarGatewayThread::~CDStarGatewayThread()
 
 void* CDStarGatewayThread::Entry()
 {
-	CHostsFilesManager::setCache(&m_cache);
-	CHostsFilesManager::setDownloadCallback(CHostsFileDownloader::download);
-	CHostsFilesManager::UpdateHosts(); 
-
 	// Truncate the old Links.log file
 	std::string fullName = m_logDir + "/" + LINKS_BASE_NAME + ".log";
 	if (!m_name.empty()) {
@@ -162,7 +160,7 @@ void* CDStarGatewayThread::Entry()
 #endif
 
 	std::string dextraAddress = m_dextraEnabled ? m_gatewayAddress : LOOPBACK_ADDRESS;
-	m_dextraPool = new CDExtraProtocolHandlerPool(DEXTRA_PORT, dextraAddress);
+	m_dextraPool = new CDExtraProtocolHandlerPool(DEXTRA_PORT, dextraAddress, m_dextraEnabled ? m_gatewayAddress6 : "");
 	// Allocate the incoming port
 	CDExtraProtocolHandler* dextraHandler = m_dextraPool->getIncomingHandler();
 	if(dextraHandler != NULL) {
@@ -174,7 +172,7 @@ void* CDStarGatewayThread::Entry()
 	}
 
 	std::string dplusAddress = m_dplusEnabled ? m_gatewayAddress : LOOPBACK_ADDRESS;
-	m_dplusPool = new CDPlusProtocolHandlerPool(DPLUS_PORT, dplusAddress);
+	m_dplusPool = new CDPlusProtocolHandlerPool(DPLUS_PORT, dplusAddress, m_dplusEnabled ? m_gatewayAddress6 : "");
 	CDPlusProtocolHandler* dplusHandler = m_dplusPool->getIncomingHandler();
 	if(dplusHandler != NULL) {
 		CDPlusHandler::setDPlusProtocolIncoming(dplusHandler);
@@ -184,7 +182,7 @@ void* CDStarGatewayThread::Entry()
 	}
 
 	std::string dcsAddress = m_dcsEnabled ? m_gatewayAddress : LOOPBACK_ADDRESS;
-	m_dcsPool = new CDCSProtocolHandlerPool(DCS_PORT, dcsAddress);
+	m_dcsPool = new CDCSProtocolHandlerPool(DCS_PORT, dcsAddress, m_dcsEnabled ? m_gatewayAddress6 : "");
 	CDCSProtocolHandler* dcsHandler = m_dcsPool->getIncomingHandler();
 	if(dcsHandler != NULL) {
 		CDCSHandler::setDCSProtocolIncoming(dcsHandler);
@@ -193,16 +191,37 @@ void* CDStarGatewayThread::Entry()
 		CLog::logError("Failed to allocate incoming DCS handler\n");
 	}
 
-	m_g2HandlerPool = new CG2ProtocolHandlerPool(G2_DV_PORT, m_gatewayAddress);
-	bool ret = m_g2HandlerPool->open();
-	if (!ret) {
-		CLog::logError("Could not open the G2 protocol handler");
-		delete m_g2HandlerPool;
-		m_g2HandlerPool = NULL;
+	// Only offer families for which this protocol actually opened a socket.
+	const auto selection = [this](const auto* handler) {
+		uint8_t flags = IPS_NONE;
+		if (handler != nullptr && !m_gatewayAddress.empty() && handler->supports(CIPAddress("127.0.0.1")))
+			flags |= IPS_IPV4;
+		if (handler != nullptr && !m_gatewayAddress6.empty() && handler->supports(CIPAddress("::1")))
+			flags |= IPS_IPV6;
+		if (m_preferIPv6)
+			flags |= IPS_PREFER_IPV6;
+		return flags;
+	};
+	CRepeaterHandler::setIPSelection(DP_DEXTRA, selection(dextraHandler));
+	CRepeaterHandler::setIPSelection(DP_DPLUS, selection(dplusHandler));
+	CRepeaterHandler::setIPSelection(DP_DCS, selection(dcsHandler));
+
+	CHostsFilesManager::setCache(&m_cache);
+	CHostsFilesManager::setDownloadCallback(CHostsFileDownloader::download);
+	CHostsFilesManager::UpdateHosts();
+
+	m_g2HandlerPool = new CG2ProtocolHandlerPool(G2_DV_PORT_IPV4, G2_DV_PORT_IPV6, m_gatewayAddress, m_gatewayAddress6);
+	// Retry a failed bind instead of waiting indefinitely on a null pool.
+	while (!m_killed && !m_g2HandlerPool->open()) {
+		CLog::logError("Could not open the G2 protocol handler, retrying in 5 seconds");
+		for (unsigned int i = 0U; i < 10U && !m_killed; ++i)
+			std::this_thread::sleep_for(std::chrono::milliseconds(500));
 	}
 
+	CRepeaterHandler::setIPSelection(DP_G2, selection(m_g2HandlerPool));
+
 	// Wait here until we have the essentials to run
-	while (!m_killed && (m_dextraPool == NULL || m_dplusPool == NULL || m_dcsPool == NULL || m_g2HandlerPool == NULL || (m_icomRepeaterHandler == NULL && m_hbRepeaterHandler == NULL && m_dummyRepeaterHandler == NULL) || m_gatewayCallsign.empty()))
+	while (!m_killed && (m_dextraPool == NULL || m_dplusPool == NULL || m_dcsPool == NULL || (m_icomRepeaterHandler == NULL && m_hbRepeaterHandler == NULL && m_dummyRepeaterHandler == NULL) || m_gatewayCallsign.empty()))
 		::std::this_thread::sleep_for(std::chrono::milliseconds(500UL));		// 1/2 sec
 
 	if (m_killed)
@@ -217,7 +236,7 @@ void* CDStarGatewayThread::Entry()
 		m_statusTimer1.start();
 
 		headerLogger = new CHeaderLogger(m_logDir, m_name);
-		ret = headerLogger->open();
+		bool ret = headerLogger->open();
 		if (!ret) {
 			delete headerLogger;
 			headerLogger = NULL;
@@ -236,12 +255,11 @@ void* CDStarGatewayThread::Entry()
 	CDPlusHandler::setHeaderLogger(headerLogger);
 	CDPlusHandler::setMaxDongles(m_dplusMaxDongles);
 	if (m_dplusEnabled)
-		CDPlusHandler::startAuthenticator(m_gatewayAddress, &m_cache);
+		CDPlusHandler::startAuthenticator(m_gatewayAddress, m_gatewayAddress6, m_preferIPv6, &m_cache);
 
 	CDCSHandler::setGatewayType(m_gatewayType);
 	CDCSHandler::setHeaderLogger(headerLogger);
 
-	CRepeaterHandler::setLocalAddress(m_gatewayAddress);
 	CRepeaterHandler::setG2HandlerPool(m_g2HandlerPool);
 
 	if (m_irc != NULL)
@@ -304,7 +322,7 @@ void* CDStarGatewayThread::Entry()
 #endif
 
 	if (m_remoteEnabled && !m_remotePassword.empty() && m_remotePort > 0U) {
-		m_remote = new CRemoteHandler(m_remotePassword, m_remotePort, m_gatewayAddress);
+		m_remote = new CRemoteHandler(m_remotePassword, m_remotePort, m_gatewayAddress, m_gatewayAddress6);
 		bool res = m_remote->open();
 		if (!res) {
 			delete m_remote;
@@ -436,12 +454,16 @@ void* CDStarGatewayThread::Entry()
 		server->stop();
 #endif
 
+	// Outgoing reflector links release their sockets back to the pool.
+	CDExtraHandler::finalise();
 	m_dextraPool->close();
 	delete m_dextraPool;
 
+	CDPlusHandler::finalise();
 	m_dplusPool->close();
 	delete m_dplusPool;
 
+	CDCSHandler::finalise();
 	m_dcsPool->close();
 	delete m_dcsPool;
 
@@ -477,6 +499,7 @@ void* CDStarGatewayThread::Entry()
 		m_outgoingAprsHandler->close();
 		delete m_outgoingAprsHandler;
 	}
+	delete m_incomingAprsHandler;
 
 	if (headerLogger != NULL) {
 		headerLogger->close();
@@ -485,9 +508,6 @@ void* CDStarGatewayThread::Entry()
 
 	CHeaderData::finalise();
 	CG2Handler::finalise();
-	CDExtraHandler::finalise();
-	CDPlusHandler::finalise();
-	CDCSHandler::finalise();
 	CRepeaterHandler::finalise();
 #ifdef USE_STARNET
 	CStarNetHandler::finalise();
@@ -505,7 +525,7 @@ void CDStarGatewayThread::kill()
 	m_killed = true;
 }
 
-void CDStarGatewayThread::setGateway(GATEWAY_TYPE gatewayType, const std::string& gatewayCallsign, const std::string& gatewayAddress)
+void CDStarGatewayThread::setGateway(GATEWAY_TYPE gatewayType, const std::string& gatewayCallsign, const std::string& gatewayAddress, const std::string& gatewayAddress6, bool preferIPv6)
 {
 	if (!m_stopped)
 		return;
@@ -513,6 +533,10 @@ void CDStarGatewayThread::setGateway(GATEWAY_TYPE gatewayType, const std::string
 	m_gatewayType     = gatewayType;
 	m_gatewayCallsign = gatewayCallsign;
 	m_gatewayAddress  = gatewayAddress;
+	m_gatewayAddress6 = gatewayAddress6;
+	// D-RATS listeners open in the repeater constructor, before Entry().
+	CRepeaterHandler::setLocalAddress(m_gatewayAddress, m_gatewayAddress6);
+	m_preferIPv6      = preferIPv6;
 }
 
 
@@ -525,7 +549,7 @@ void CDStarGatewayThread::addRepeater(const std::string& callsign, const std::st
 	repeater += band;
 
 	// Add a fixed address and protocol for the local repeaters
-	m_cache.updateRepeater(repeater, m_gatewayCallsign, "127.0.0.1", DP_LOOPBACK, true, true);
+	m_cache.updateRepeater(repeater, m_gatewayCallsign, CIPAddresses("127.0.0.1"), DP_LOOPBACK, true, true);
 
 	CLog::logInfo("Adding %s to the cache as a local repeater", repeater.c_str());
 }
@@ -743,51 +767,54 @@ void CDStarGatewayThread::processIrcDDB()
 
 		switch (type) {
 			case IDRT_USER: {
-					std::string user, repeater, gateway, address, timestamp;
-					bool res = m_irc->receiveUser(user, repeater, gateway, address, timestamp);
-					if (!res)
+					std::string user, repeater, gateway, timestamp;
+					CIPAddresses addresses;
+					if (!m_irc->receiveUser(user, repeater, gateway, addresses, timestamp))
 						break;
 
-					if (!address.empty()) {
-						if(m_logIRCDDB) CLog::logInfo("USER: %s %s %s %s", user.c_str(), repeater.c_str(), gateway.c_str(), address.c_str());
-						m_cache.updateUser(user, repeater, gateway, address, timestamp, DP_DEXTRA, false, false);
-					} else {
-						if(m_logIRCDDB) CLog::logInfo("USER: %s NOT FOUND", user.c_str());
+					if (!addresses.empty()) {
+						if (m_logIRCDDB)
+							CLog::logInfo("USER: %s %s %s %s", user.c_str(), repeater.c_str(), gateway.c_str(), addresses.toString().c_str());
+						m_cache.updateUser(user, repeater, gateway, addresses, timestamp, DP_DEXTRA, false, false);
+					} else if (m_logIRCDDB) {
+						CLog::logInfo("USER: %s NOT FOUND", user.c_str());
 					}
+					CRepeaterHandler::resolveUser(user, !addresses.empty());
 				}
 				break;
 
 			case IDRT_REPEATER: {
-					std::string repeater, gateway, address;
-					bool res = m_irc->receiveRepeater(repeater, gateway, address);
-					if (!res)
+					std::string repeater, gateway;
+					CIPAddresses addresses;
+					if (!m_irc->receiveRepeater(repeater, gateway, addresses))
 						break;
 
-					CRepeaterHandler::resolveRepeater(repeater, gateway, address, DP_DEXTRA);
-					if (!address.empty()){
-						if (m_logIRCDDB) CLog::logInfo("REPEATER: %s %s %s", repeater.c_str(), gateway.c_str(), address.c_str());
-						m_cache.updateRepeater(repeater, gateway, address, DP_DEXTRA, false, false);
+					if (!addresses.empty()) {
+						if (m_logIRCDDB)
+							CLog::logInfo("REPEATER: %s %s %s", repeater.c_str(), gateway.c_str(), addresses.toString().c_str());
+						m_cache.updateRepeater(repeater, gateway, addresses, DP_DEXTRA, false, false);
+					} else if (m_logIRCDDB) {
+						CLog::logInfo("REPEATER: %s NOT FOUND", repeater.c_str());
 					}
-					else{
-						if (m_logIRCDDB) CLog::logInfo("REPEATER: %s NOT FOUND", repeater.c_str());
-					}
+					CRepeaterHandler::resolveRepeater(repeater, !addresses.empty());
 				}
 				break;
 
 			case IDRT_GATEWAY: {
-					std::string gateway, address;
-					bool res = m_irc->receiveGateway(gateway, address);
-					if (!res)
+					std::string gateway;
+					CIPAddresses addresses;
+					if (!m_irc->receiveGateway(gateway, addresses))
 						break;
 
-					CDExtraHandler::gatewayUpdate(gateway, address);
-					CDPlusHandler::gatewayUpdate(gateway, address);
+					if (!addresses.empty()) {
+						if (m_logIRCDDB)
+							CLog::logInfo("GATEWAY: %s %s", gateway.c_str(), addresses.toString().c_str());
 
-					if (!address.empty()) {
-						if(m_logIRCDDB) CLog::logInfo("GATEWAY: %s %s", gateway.c_str(), address.c_str());
-						m_cache.updateGateway(gateway, address, DP_DEXTRA, false, false);
-					} else {
-							if(m_logIRCDDB) CLog::logInfo("GATEWAY: %s NOT FOUND", gateway.c_str());
+						m_cache.updateGateway(gateway, addresses, DP_DEXTRA, false, false);
+						CDExtraHandler::gatewayUpdate(gateway);
+						CDPlusHandler::gatewayUpdate(gateway);
+					} else if (m_logIRCDDB) {
+						CLog::logInfo("GATEWAY: %s NOT FOUND", gateway.c_str());
 					}
 				}
 				break;
@@ -799,7 +826,8 @@ void CDStarGatewayThread::processIrcDDB()
 
 					if(m_g2HandlerPool != nullptr) {
 						CLog::logInfo("%s wants to G2 route to us, punching UDP Holes through NAT", address.c_str());
-						m_g2HandlerPool->traverseNat(address);
+						if (!m_g2HandlerPool->traverseNat(address, m_preferIPv6))
+							CLog::logWarning("Failed to send G2 NAT probe to %s", address.c_str());
 					}
 					else {
 						CLog::logInfo("%s wants to G2 route to us, but G2 is disabled", address.c_str());
@@ -855,9 +883,9 @@ void CDStarGatewayThread::processRepeater(IRepeaterProtocolHandler* handler)
 			case RT_POLL: {
 					CPollData* poll = handler->readPoll();
 					if (poll != NULL) {
-						CRepeaterHandler* handler = CRepeaterHandler::findRepeater(*poll);
-						if (handler != NULL)
-							handler->processRepeater(*poll);
+						CRepeaterHandler* repeaterHandler = CRepeaterHandler::findRepeater(*poll);
+						if (repeaterHandler != NULL)
+							repeaterHandler->processRepeater(*poll);
 						else
 							CRepeaterHandler::pollAllIcom(*poll);
 
@@ -874,11 +902,11 @@ void CDStarGatewayThread::processRepeater(IRepeaterProtocolHandler* handler)
 
 						// Internal controller heard have identical user and repeater values
 						if (repeater != user) {
-							CRepeaterHandler* handler = CRepeaterHandler::findDVRepeater(repeater);
-							if (handler == NULL)
+							CRepeaterHandler* repeaterHandler = CRepeaterHandler::findDVRepeater(repeater);
+							if (repeaterHandler == NULL)
 								CLog::logInfo("Heard received from unknown repeater, %s", repeater.c_str());
 							else
-								handler->processRepeater(*heard);
+								repeaterHandler->processRepeater(*heard);
 
 							delete heard;
 						}

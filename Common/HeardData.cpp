@@ -1,7 +1,7 @@
 /*
  *   Copyright (C) 2012,2013 by Jonathan Naylor G4KLX
  *   Copyright (c) 2017 by Thomas A. Early N7TAE
- *   Copyright (c) 2021 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -28,8 +28,7 @@ m_reflector(),
 m_repeater(),
 m_user(),
 m_ext(),
-m_address(),
-m_port(0U)
+m_destination()
 {
 }
 
@@ -38,8 +37,7 @@ m_reflector(data.m_reflector),
 m_repeater(data.m_repeater),
 m_user(data.m_user),
 m_ext(data.m_ext),
-m_address(data.m_address),
-m_port(data.m_port)
+m_destination(data.m_destination)
 {
 }
 
@@ -48,8 +46,7 @@ m_reflector(reflector),
 m_repeater(repeater),
 m_user(),
 m_ext(),
-m_address(),
-m_port()
+m_destination()
 {
 	m_user = data.getMyCall1();
 	m_ext  = data.getMyCall2();
@@ -59,19 +56,15 @@ CHeardData::~CHeardData()
 {
 }
 
-bool CHeardData::setIcomRepeaterData(const unsigned char *data, unsigned int length, const in_addr& address, unsigned int port)
+bool CHeardData::setIcomRepeaterData(const unsigned char *data, unsigned int length, const CIPEndpoint& sender)
 {
 	assert(data != NULL);
 	assert(length >= 26U);
 
-	std::string suser((const char *)data + 10U);
-	std::string srptr((const char *)data + 18U);
-
-	m_user     = suser.substr(0, LONG_CALLSIGN_LENGTH);
-	m_repeater = srptr.substr(0, LONG_CALLSIGN_LENGTH);
-
-	m_address = address;
-	m_port    = port;
+	const char* text = reinterpret_cast<const char*>(data);
+	m_user.assign(text + 10U, ::strnlen(text + 10U, LONG_CALLSIGN_LENGTH));
+	m_repeater.assign(text + 18U, ::strnlen(text + 18U, LONG_CALLSIGN_LENGTH));
+	m_destination = sender;
 
 	return true;
 }
@@ -125,18 +118,7 @@ std::string CHeardData::getUser() const
 	return m_user;
 }
 
-void CHeardData::setDestination(const in_addr& address, unsigned int port)
-{
-	m_address = address;
-	m_port    = port;
-}
-
-in_addr CHeardData::getAddress() const
-{
-	return m_address;
-}
-
 unsigned int CHeardData::getPort() const
 {
-	return m_port;
+	return m_destination.getPort();
 }

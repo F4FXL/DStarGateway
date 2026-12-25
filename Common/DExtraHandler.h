@@ -1,4 +1,5 @@
 /*
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *   Copyright (C) 2010-2013,2015 by Jonathan Naylor G4KLX
  *
  *   This program is free software; you can redistribute it and/or modify
@@ -19,7 +20,7 @@
 #ifndef	DExtraHander_H
 #define	DExtraHander_H
 
-#include <netinet/in.h>
+#include "IPEndpoint.h"
 #include <string>
 #include <fstream>
 #include <iostream>
@@ -36,15 +37,19 @@
 #include "Timer.h"
 #include "Defs.h"
 
+class CRemoteRepeaterData;
+
 enum DEXTRA_STATE {
 	DEXTRA_LINKING,
 	DEXTRA_LINKED,
 	DEXTRA_UNLINKING
 };
 
+class CCacheManager;
+
 class CDExtraHandler {
 public:
-	static void initialise(unsigned int maxReflectors);
+	static void initialise(unsigned int maxReflectors, CCacheManager& cache);
 
 	static void setCallsign(const std::string& callsign);
 	static void setDExtraProtocolHandlerPool(CDExtraProtocolHandlerPool* pool);
@@ -52,7 +57,7 @@ public:
 	static void setHeaderLogger(CHeaderLogger* logger);
 	static void setMaxDongles(unsigned int maxDongles);
 
-	static void link(IReflectorCallback* handler, const std::string& repeater, const std::string& reflector, const in_addr& address, unsigned int& localPort);
+	static void link(IReflectorCallback* handler, const std::string& repeater, const std::string& reflector, const CIPEndpoint& peer, unsigned int& localPort);
 	static void unlink(IReflectorCallback* handler, const std::string& reflector = "", bool exclude = true);
 	static void unlink();
 
@@ -64,7 +69,7 @@ public:
 	static void process(const CPollData& poll);
 	static void process(CConnectData& connect);
 
-	static void gatewayUpdate(const std::string& reflector, const std::string& address);
+	static void gatewayUpdate(const std::string& gateway);
 	static void clock(unsigned int ms);
 
 	static bool stateChange();
@@ -81,10 +86,11 @@ public:
 	static std::string getDongles();
 
 protected:
-	CDExtraHandler(IReflectorCallback* handler, const std::string& reflector, const std::string& repeater, CDExtraProtocolHandler* protoHandler, const in_addr& address, unsigned int port, DIRECTION direction);
-	CDExtraHandler(CDExtraProtocolHandler* protoHandler, const std::string& reflector, const in_addr& address, unsigned int port, DIRECTION direction);
+	CDExtraHandler(IReflectorCallback* handler, const std::string& reflector, const std::string& repeater, CDExtraProtocolHandler* protoHandler, const CIPEndpoint& peer, DIRECTION direction);
+	CDExtraHandler(CDExtraProtocolHandler* protoHandler, const std::string& reflector, const CIPEndpoint& peer, DIRECTION direction);
 	~CDExtraHandler();
 
+	bool matches(const CIPEndpoint& peer, unsigned int localPort) const;
 	void processInt(CHeaderData& header);
 	void processInt(CAMBEData& data);
 	bool processInt(CConnectData& connect, CD_TYPE type);
@@ -95,6 +101,7 @@ protected:
 	bool clockInt(unsigned int ms);
 
 private:
+	static CCacheManager* m_cache;
 	static unsigned int                m_maxReflectors;
 	static unsigned int                m_maxDongles;
 	static CDExtraHandler**            m_reflectors;
@@ -113,8 +120,7 @@ private:
 	std::string                m_reflector;
 	std::string                m_repeater;
 	CDExtraProtocolHandler* m_handler;
-	in_addr                 m_yourAddress;
-	unsigned int            m_yourPort;
+	CIPEndpoint             m_peer;
 	DIRECTION               m_direction;
 	DEXTRA_STATE            m_linkState;
 	IReflectorCallback*     m_destination;

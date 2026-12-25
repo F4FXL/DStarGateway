@@ -1,5 +1,5 @@
 /*
- *	 Copyright (c) 2024 by Geoffrey F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -16,12 +16,11 @@
  *   Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
  */
 
-#include <cassert>
+#include <unordered_map>
 
 #include "HostsFilesManager.h"
 #include "HostFile.h"
-#include "StringUtils.h"
-#include "UDPReaderWriter.h"
+#include "IPAddress.h"
 #include "Log.h"
 
 std::string CHostsFilesManager::m_hostFilesDirectory("");
@@ -79,7 +78,6 @@ void CHostsFilesManager::setXLX(bool enabled, const std::string & url)
 
 void CHostsFilesManager::setCache(CCacheManager * cache)
 {
-    assert(cache != nullptr);
     m_cache = cache;
 }
 
@@ -99,14 +97,21 @@ void CHostsFilesManager::setDownloadTimeout(unsigned int seconds)
 	m_downloadTimer.start(seconds);
 }
 
+static std::string hostFilePath(const std::string& directory, const std::string& fileName)
+{
+    if (!directory.empty() && directory.back() == '/')
+        return directory + fileName;
+    return directory + "/" + fileName;
+}
+
 bool CHostsFilesManager::UpdateHostsFromInternet()
 {
     CLog::logInfo("Updating hosts files from internet");
     bool ret = true;
-    if(m_dextraEnabled && !m_dextraUrl.empty()) ret = m_downloadCallback(m_dextraUrl, m_hostFilesDirectory + "/" + DEXTRA_HOSTS_FILE_NAME) && ret;
-    if(m_dcsEnabled    && !m_dcsUrl.empty())    ret = m_downloadCallback(m_dcsUrl, m_hostFilesDirectory + "/" + DCS_HOSTS_FILE_NAME) && ret;
-    if(m_dplusEnabled  && !m_dplusUrl.empty())  ret = m_downloadCallback(m_dplusUrl, m_hostFilesDirectory + "/" + DPLUS_HOSTS_FILE_NAME) && ret;
-    if(m_xlxEnabled    && !m_xlxUrl.empty())    ret = m_downloadCallback(m_xlxUrl, m_hostFilesDirectory + "/" + XLX_HOSTS_FILE_NAME) && ret;
+    if(m_dextraEnabled && !m_dextraUrl.empty()) ret = m_downloadCallback(m_dextraUrl, hostFilePath(m_hostFilesDirectory, DEXTRA_HOSTS_FILE_NAME)) && ret;
+    if(m_dcsEnabled    && !m_dcsUrl.empty())    ret = m_downloadCallback(m_dcsUrl, hostFilePath(m_hostFilesDirectory, DCS_HOSTS_FILE_NAME)) && ret;
+    if(m_dplusEnabled  && !m_dplusUrl.empty())  ret = m_downloadCallback(m_dplusUrl, hostFilePath(m_hostFilesDirectory, DPLUS_HOSTS_FILE_NAME)) && ret;
+    if(m_xlxEnabled    && !m_xlxUrl.empty())    ret = m_downloadCallback(m_xlxUrl, hostFilePath(m_hostFilesDirectory, XLX_HOSTS_FILE_NAME)) && ret;
 
     if(!ret) CLog::logWarning("Some hosts files failed to downlaod");
 
@@ -138,22 +143,22 @@ std::future<bool> CHostsFilesManager::UpdateHostsAsync()
 void CHostsFilesManager::loadReflectors(const std::string & directory)
 {
     if (m_xlxEnabled) {
-		std::string fileName = directory + "/" + XLX_HOSTS_FILE_NAME;
+		std::string fileName = hostFilePath(directory, XLX_HOSTS_FILE_NAME);
 		loadReflectors(fileName, DP_DCS);
 	}
 	
 	if (m_dplusEnabled) {
-		std::string fileName = directory + "/" + DPLUS_HOSTS_FILE_NAME;
+		std::string fileName = hostFilePath(directory, DPLUS_HOSTS_FILE_NAME);
 		loadReflectors(fileName, DP_DPLUS);
 	}
 
 	if (m_dextraEnabled) {
-		std::string fileName = directory + "/" + DEXTRA_HOSTS_FILE_NAME;
+		std::string fileName = hostFilePath(directory, DEXTRA_HOSTS_FILE_NAME);
 		loadReflectors(fileName, DP_DEXTRA);
 	}
 
 	if (m_dcsEnabled) {
-		std::string fileName = directory + "/" + DCS_HOSTS_FILE_NAME;
+		std::string fileName = hostFilePath(directory, DCS_HOSTS_FILE_NAME);
 		loadReflectors(fileName, DP_DCS);
 	}
 }
@@ -161,33 +166,41 @@ void CHostsFilesManager::loadReflectors(const std::string & directory)
 void CHostsFilesManager::loadReflectors(const std::string & hostFileName, DSTAR_PROTOCOL proto)
 {
     if(m_cache == nullptr) {
-        CLog::logDebug("HostsFilesManager cache not initilized");
+        CLog::logDebug("HostsFilesManager cache not initialized");
         return;
     }
 
+	// Group only within one file so a custom entry replaces the downloaded list.
 	unsigned int count = 0U;
-
+	std::unordered_map<std::string, std::vector<CIPAddress>> hosts;
 	CHostFile hostFile(hostFileName, false);
 	for (unsigned int i = 0U; i < hostFile.getCount(); i++) {
 		std::string reflector = hostFile.getName(i);
-		in_addr address    = CUDPReaderWriter::lookup(hostFile.getAddress(i));
-		bool lock          = hostFile.getLock(i);
+		reflector.resize(LONG_CALLSIGN_LENGTH - 1U, ' ');
+		reflector += 'G';
 
-		if (address.s_addr != INADDR_NONE) {
-			unsigned char* ucp = (unsigned char*)&address;
+		const auto addresses = CIPAddress::resolve(hostFile.getAddress(i));
+		if (addresses.empty())
+			continue;
 
-			std::string addrText;
-			addrText = CStringUtils::string_format("%u.%u.%u.%u", ucp[0U] & 0xFFU, ucp[1U] & 0xFFU, ucp[2U] & 0xFFU, ucp[3U] & 0xFFU);
-
-			if (lock)
-				CLog::logInfo("Locking %s to %s", reflector.c_str(), addrText.c_str());
-
-			reflector.resize(LONG_CALLSIGN_LENGTH - 1U, ' ');
-			reflector += "G";
-			m_cache->updateGateway(reflector, addrText, proto, lock, true);
-
-			count++;
+		// A lock applies to this row alone. An unusable row must not block a valid one.
+		if (hostFile.getLock(i)) {
+			if (m_cache->updateHost(reflector, addresses, proto, true)) {
+				CLog::logInfo("Locking %s to %s", reflector.c_str(), hostFile.getAddress(i).c_str());
+				hosts.erase(reflector);
+				count++;
+			}
+			continue;
 		}
+
+		// The last entry wins within each family, preserving DNS order.
+		auto& candidates = hosts[reflector];
+		candidates.insert(candidates.begin(), addresses.begin(), addresses.end());
+	}
+
+	for (const auto& entry : hosts) {
+		if (m_cache->updateHost(entry.first, entry.second, proto, false))
+			count++;
 	}
 
 	std::string protoString;

@@ -1,6 +1,6 @@
 /*
  *   Copyright (C) 2010,2011,2012,2014 by Jonathan Naylor G4KLX
- *   Copyright (C) 2021 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -66,14 +66,13 @@ void CHeaderLogger::write(const std::string& type, const CHeaderData& header)
 	time_t timeNow = ::time(NULL);
 	struct tm* tm = ::gmtime(&timeNow);
 
-	char* t = ::inet_ntoa(header.getYourAddress());
-	std::string address(t);
+	const std::string address = header.getDestination().toString();
 
-	std::string text = CStringUtils::string_format("%04d-%02d-%02d %02d:%02d:%02d: %s header - My: %s/%s  Your: %s  Rpt1: %s  Rpt2: %s  Flags: %02X %02X %02X (%s:%u)\n",
+	std::string text = CStringUtils::string_format("%04d-%02d-%02d %02d:%02d:%02d: %s header - My: %s/%s  Your: %s  Rpt1: %s  Rpt2: %s  Flags: %02X %02X %02X (%s)\n",
 		tm->tm_year + 1900, tm->tm_mon + 1, tm->tm_mday, tm->tm_hour, tm->tm_min, tm->tm_sec, type.c_str(),
 		header.getMyCall1().c_str(), header.getMyCall2().c_str(), header.getYourCall().c_str(),
 		header.getRptCall1().c_str(), header.getRptCall2().c_str(), header.getFlag1(), header.getFlag2(),
-		header.getFlag3(), address.c_str(), header.getYourPort());
+		header.getFlag3(), address.c_str());
 
 	m_file << text;
 	m_file.flush();

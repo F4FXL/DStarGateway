@@ -4,7 +4,7 @@ CIRCDDBClient - ircDDB client library in C++
 
 Copyright (C) 2010-2011   Michael Dirska, DL1BFF (dl1bff@mdx.de)
 Copyright (C) 2011,2012   Jonathan Naylor, G4KLX
-Copyright (c) 2021 by Thomas Geoffrey Merck F4FXL / KC3FRA
+Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -150,7 +150,7 @@ void CIRCDDBMultiClient::sendDStarGatewayInfo(const std::string subcommand, cons
 
 bool CIRCDDBMultiClient::findGateway(const std::string & gatewayCallsign)
 {
-	pushQuery(IDRT_GATEWAY, gatewayCallsign, new CIRCDDBMultiClientQuery("", "", gatewayCallsign, "", "", "", IDRT_GATEWAY));
+	pushQuery(IDRT_GATEWAY, gatewayCallsign, new CIRCDDBMultiClientQuery("", "", gatewayCallsign, {}, "", "", IDRT_GATEWAY));
 	bool result = true;
 	for (unsigned int i = 0; i < m_clients.size(); i++) {
 		result = m_clients[i]->findGateway(gatewayCallsign) && result;
@@ -161,7 +161,7 @@ bool CIRCDDBMultiClient::findGateway(const std::string & gatewayCallsign)
 
 bool CIRCDDBMultiClient::findRepeater(const std::string & repeaterCallsign)
 {
-	pushQuery(IDRT_REPEATER, repeaterCallsign, new CIRCDDBMultiClientQuery("", repeaterCallsign, "", "", "", "", IDRT_REPEATER));
+	pushQuery(IDRT_REPEATER, repeaterCallsign, new CIRCDDBMultiClientQuery("", repeaterCallsign, "", {}, "", "", IDRT_REPEATER));
 	bool result = true;
 	for (unsigned int i = 0; i < m_clients.size(); i++) {
 		result = m_clients[i]->findRepeater(repeaterCallsign) && result;
@@ -172,7 +172,7 @@ bool CIRCDDBMultiClient::findRepeater(const std::string & repeaterCallsign)
 
 bool CIRCDDBMultiClient::findUser(const std::string & userCallsign)
 {
-	pushQuery(IDRT_USER, userCallsign, new CIRCDDBMultiClientQuery(userCallsign, "", "", "", "", "", IDRT_USER));
+	pushQuery(IDRT_USER, userCallsign, new CIRCDDBMultiClientQuery(userCallsign, "", "", {}, "", "", IDRT_USER));
 	bool result = true;
 	for (unsigned int i = 0; i < m_clients.size(); i++) {
 		result = m_clients[i]->findUser(userCallsign) && result;
@@ -220,8 +220,8 @@ bool CIRCDDBMultiClient::receiveNATTraversalG2(std::string& address)
 	if (item == NULL)
 		return false;
 
-	address = item->getAddress();
-
+	address = item->getNATAddress();
+	delete item;
 	return true;
 }
 
@@ -231,21 +231,21 @@ bool CIRCDDBMultiClient::receiveNATTraversalDextra(std::string& address, std::st
 	if (item == NULL)
 		return false;
 
-	address = item->getAddress();
+	address = item->getNATAddress();
 	remotePort = item->getRemotePort();
-
+	delete item;
 	return true;
 }
 
 bool CIRCDDBMultiClient::receiveNATTraversalDPlus(std::string& address, std::string& remotePort)
 {
-	CIRCDDBMultiClientQuery * item = checkAndGetNextResponse(IDRT_NATTRAVERSAL_DPLUS, "CIRCDDBMultiClient::receiveNATTraversalDextra: unexpected response type");
+	CIRCDDBMultiClientQuery * item = checkAndGetNextResponse(IDRT_NATTRAVERSAL_DPLUS, "CIRCDDBMultiClient::receiveNATTraversalDPlus: unexpected response type");
 	if (item == NULL)
 		return false;
 
-	address = item->getAddress();
+	address = item->getNATAddress();
 	remotePort = item->getRemotePort();
-
+	delete item;
 	return true;
 }
 
@@ -255,42 +255,43 @@ IRCDDB_RESPONSE_TYPE CIRCDDBMultiClient::getMessageType()
 	for (unsigned int i = 0; i < m_clients.size(); i++) {
 		std::string user = "", repeater = "", gateway = "", address = "", timestamp = "", key = "", port ="";
 
+		CIPAddresses addresses;
 		IRCDDB_RESPONSE_TYPE type = m_clients[i]->getMessageType();
 
 		switch (type) {
 			case IDRT_USER: {
-				if (!m_clients[i]->receiveUser(user, repeater, gateway, address, timestamp))
+				if (!m_clients[i]->receiveUser(user, repeater, gateway, addresses, timestamp))
 					type = IDRT_NONE;
 				key = user;
 				break;
 			}
 			case IDRT_GATEWAY: {
-				if (!m_clients[i]->receiveGateway(gateway, address))
+				if (!m_clients[i]->receiveGateway(gateway, addresses))
 					type = IDRT_NONE;
 				key = gateway;
 				break;
 			}
 			case IDRT_REPEATER: {
-				if (!m_clients[i]->receiveRepeater(repeater, gateway, address))
+				if (!m_clients[i]->receiveRepeater(repeater, gateway, addresses))
 					type = IDRT_NONE;
 				key = repeater;
 				break;
 			}
 			case IDRT_NATTRAVERSAL_G2: {
 				if (!m_clients[i]->receiveNATTraversalG2(address))
-					type = IDRT_NATTRAVERSAL_G2;
+					type = IDRT_NONE;
 				key = "NAT_TRAVERSAL_G2";
 				break;
 			}
 			case IDRT_NATTRAVERSAL_DEXTRA: {
 				if (!m_clients[i]->receiveNATTraversalDextra(address, port))
-					type = IDRT_NATTRAVERSAL_DEXTRA;
+					type = IDRT_NONE;
 				key = "NAT_TRAVERSAL_DEXTRA";
 				break;
 			}
 			case IDRT_NATTRAVERSAL_DPLUS: {
 				if (!m_clients[i]->receiveNATTraversalDPlus(address, port))
-					type = IDRT_NATTRAVERSAL_DEXTRA;
+					type = IDRT_NONE;
 				key = "NAT_TRAVERSAL_DPLUS";
 				break;
 			}
@@ -309,12 +310,12 @@ IRCDDB_RESPONSE_TYPE CIRCDDBMultiClient::getMessageType()
 			CIRCDDBMultiClientQuery * item = popQuery(type, key);
 
 			if (item != NULL) {//is this a response to a query we've sent ?
-				item->Update(user, repeater, gateway, address, timestamp, port);//update item (if needed)
+				item->Update(user, repeater, gateway, addresses, timestamp, port);//update item (if needed)
 				canAddToQueue = (item->incrementResponseCount() >= m_clients.size()); //did all the clients respond or did we have an answer ?
 				wasQuery = true;
 			}
 			else {
-				item = new CIRCDDBMultiClientQuery(user, repeater, gateway, address, timestamp, port, type);
+				item = new CIRCDDBMultiClientQuery(user, repeater, gateway, addresses, timestamp, port, type, address);
 				canAddToQueue = true;
 			}
 
@@ -339,7 +340,7 @@ IRCDDB_RESPONSE_TYPE CIRCDDBMultiClient::getMessageType()
 	return result;
 }
 
-bool CIRCDDBMultiClient::receiveRepeater(std::string & repeaterCallsign, std::string & gatewayCallsign, std::string & address)
+bool CIRCDDBMultiClient::receiveRepeater(std::string & repeaterCallsign, std::string & gatewayCallsign, CIPAddresses& addresses)
 {
 	CIRCDDBMultiClientQuery * item = checkAndGetNextResponse(IDRT_REPEATER, "CIRCDDBMultiClient::receiveRepeater: unexpected response type");
 	if (item == NULL)
@@ -347,30 +348,30 @@ bool CIRCDDBMultiClient::receiveRepeater(std::string & repeaterCallsign, std::st
 
 	repeaterCallsign = item->getRepeater();
 	gatewayCallsign = item->getGateway();
-	address = item->getAddress();
+	addresses = item->getAddresses();
 	delete item;
 	return true;
 }
 
-bool CIRCDDBMultiClient::receiveGateway(std::string & gatewayCallsign, std::string & address)
+bool CIRCDDBMultiClient::receiveGateway(std::string & gatewayCallsign, CIPAddresses& addresses)
 {
 	CIRCDDBMultiClientQuery * item = checkAndGetNextResponse(IDRT_GATEWAY, "CIRCDDBMultiClient::receiveGateway: unexpected response type");
 	if (item == NULL)
 		return false;
 
 	gatewayCallsign = item->getGateway();
-	address = item->getAddress();
+	addresses = item->getAddresses();
 	delete item;
 	return true;
 }
 
-bool CIRCDDBMultiClient::receiveUser(std::string & userCallsign, std::string & repeaterCallsign, std::string & gatewayCallsign, std::string & address)
+bool CIRCDDBMultiClient::receiveUser(std::string & userCallsign, std::string & repeaterCallsign, std::string & gatewayCallsign, CIPAddresses& addresses)
 {
 	std::string dummy;
-	return receiveUser(userCallsign, repeaterCallsign, gatewayCallsign, address, dummy);
+	return receiveUser(userCallsign, repeaterCallsign, gatewayCallsign, addresses, dummy);
 }
 
-bool CIRCDDBMultiClient::receiveUser(std::string & userCallsign, std::string & repeaterCallsign, std::string & gatewayCallsign, std::string & address, std::string & timeStamp)
+bool CIRCDDBMultiClient::receiveUser(std::string & userCallsign, std::string & repeaterCallsign, std::string & gatewayCallsign, CIPAddresses& addresses, std::string & timeStamp)
 {
 	CIRCDDBMultiClientQuery * item = checkAndGetNextResponse(IDRT_USER, "CIRCDDBMultiClient::receiveUser: unexpected response type");
 	if (item == NULL) {
@@ -383,7 +384,7 @@ bool CIRCDDBMultiClient::receiveUser(std::string & userCallsign, std::string & r
 	userCallsign = item->getUser();
 	repeaterCallsign = item->getRepeater();
 	gatewayCallsign = item->getGateway();
-	address = item->getAddress();
+	addresses = item->getAddresses();
 	timeStamp = item->getTimestamp();
 	delete item;
 	return true;

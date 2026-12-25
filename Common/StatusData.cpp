@@ -1,7 +1,7 @@
 /*
  *   Copyright (C) 2011,2012 by Jonathan Naylor G4KLX
  *   Copyright (c) 2017 by Thomas A. Early N7TAE
- *   Copyright (c) 2021 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -28,8 +28,7 @@
 CStatusData::CStatusData(const std::string& text, unsigned int n) :
 m_data(NULL),
 m_n(n),
-m_address(),
-m_port(0U)
+m_destination()
 {
 	m_data = new unsigned char[20U];
 	::memset(m_data, ' ', 20U);
@@ -62,18 +61,7 @@ unsigned int CStatusData::getHBRepeaterData(unsigned char *data, unsigned int le
 	return 26U;
 }
 
-void CStatusData::setDestination(const in_addr& address, unsigned int port)
-{
-	m_address = address;
-	m_port    = port;
-}
-
-in_addr CStatusData::getAddress() const
-{
-	return m_address;
-}
-
 unsigned int CStatusData::getPort() const
 {
-	return m_port;
+	return m_destination.getPort();
 }

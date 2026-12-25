@@ -1,7 +1,7 @@
 /*
  *   Copyright (C) 2010-2013 by Jonathan Naylor G4KLX
  *   Copyright (c) 2017 by Thomas A. Early N7TAE
- *   Copyright (c) 2021 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -24,7 +24,6 @@
 #include "AMBEData.h"
 #include "DStarDefines.h"
 #include "Utils.h"
-#include "NetUtils.h"
 
 CAMBEData::CAMBEData() :
 m_rptSeq(0U),
@@ -34,8 +33,7 @@ m_band1(0x00U),
 m_band2(0x02U),
 m_band3(0x01U),
 m_data(NULL),
-m_yourAddress(),
-m_yourPort(0U),
+m_destination(),
 m_myPort(0U),
 m_errors(0U),
 m_text(),
@@ -52,8 +50,7 @@ m_band1(data.m_band1),
 m_band2(data.m_band2),
 m_band3(data.m_band3),
 m_data(NULL),
-m_yourAddress(data.m_yourAddress),
-m_yourPort(data.m_yourPort),
+m_destination(data.m_destination),
 m_myPort(data.m_myPort),
 m_errors(data.m_errors),
 m_text(data.m_text),
@@ -68,7 +65,7 @@ CAMBEData::~CAMBEData()
 	delete[] m_data;
 }
 
-bool CAMBEData::setIcomRepeaterData(const unsigned char *data, unsigned int length, const in_addr& yourAddress, unsigned int yourPort)
+bool CAMBEData::setIcomRepeaterData(const unsigned char *data, unsigned int length, const CIPEndpoint& sender)
 {
 	assert(data != NULL);
 	assert(length >= 29U);
@@ -88,13 +85,13 @@ bool CAMBEData::setIcomRepeaterData(const unsigned char *data, unsigned int leng
 		::memcpy(m_data, data + 17U, DV_FRAME_LENGTH_BYTES);
 	}
 
-	m_yourAddress = yourAddress;
-	m_yourPort    = yourPort;
+	m_destination = sender;
+	m_myPort      = 0U;
 
 	return true;
 }
 
-bool CAMBEData::setHBRepeaterData(const unsigned char *data, unsigned int length, const in_addr& yourAddress, unsigned int yourPort)
+bool CAMBEData::setHBRepeaterData(const unsigned char *data, unsigned int length, const CIPEndpoint& sender)
 {
 	assert(data != NULL);
 	assert(length >= 21U);
@@ -111,13 +108,13 @@ bool CAMBEData::setHBRepeaterData(const unsigned char *data, unsigned int length
 		::memcpy(m_data, data + 9U, DV_FRAME_LENGTH_BYTES);
 	}
 
-	m_yourAddress = yourAddress;
-	m_yourPort    = yourPort;
+	m_destination = sender;
+	m_myPort      = 0U;
 
 	return true;
 }
 
-bool CAMBEData::setG2Data(const unsigned char *data, unsigned int length, const in_addr& yourAddress, unsigned int yourPort)
+bool CAMBEData::setG2Data(const unsigned char *data, unsigned int length, const CIPEndpoint& sender)
 {
 	assert(data != NULL);
 	assert(length >= 27U);
@@ -130,13 +127,13 @@ bool CAMBEData::setG2Data(const unsigned char *data, unsigned int length, const 
 
 	::memcpy(m_data, data + 15U, DV_FRAME_LENGTH_BYTES);
 
-	m_yourAddress = yourAddress;
-	m_yourPort    = yourPort;
+	m_destination = sender;
+	m_myPort      = 0U;
 
 	return true;
 }
 
-bool CAMBEData::setDExtraData(const unsigned char *data, unsigned int length, const in_addr& yourAddress, unsigned int yourPort, unsigned int myPort)
+bool CAMBEData::setDExtraData(const unsigned char *data, unsigned int length, const CIPEndpoint& sender, unsigned int myPort)
 {
 	assert(data != NULL);
 	assert(length >= 27U);
@@ -149,14 +146,13 @@ bool CAMBEData::setDExtraData(const unsigned char *data, unsigned int length, co
 
 	::memcpy(m_data, data + 15U, DV_FRAME_LENGTH_BYTES);
 
-	m_yourAddress = yourAddress;
-	m_yourPort    = yourPort;
+	m_destination = sender;
 	m_myPort      = myPort;
 
 	return true;
 }
 
-bool CAMBEData::setDPlusData(const unsigned char *data, unsigned int length, const in_addr& yourAddress, unsigned int yourPort, unsigned int myPort)
+bool CAMBEData::setDPlusData(const unsigned char *data, unsigned int length, const CIPEndpoint& sender, unsigned int myPort)
 {
 	assert(data != NULL);
 	assert(length >= 29U);
@@ -179,19 +175,18 @@ bool CAMBEData::setDPlusData(const unsigned char *data, unsigned int length, con
 		::memcpy(m_data, data + 17U, DV_FRAME_LENGTH_BYTES);
 	}
 
-	m_yourAddress = yourAddress;
-	m_yourPort    = yourPort;
+	m_destination = sender;
 	m_myPort      = myPort;
 
 	return true;
 }
 
-bool CAMBEData::setDCSData(const unsigned char *data, unsigned int length, const in_addr& yourAddress, unsigned int yourPort, unsigned int myPort)
+bool CAMBEData::setDCSData(const unsigned char *data, unsigned int length, const CIPEndpoint& sender, unsigned int myPort)
 {
 	assert(data != NULL);
 	assert(length >= 100U);
 
-	m_header.setDCSData(data, length, yourAddress, yourPort, myPort);
+	m_header.setDCSData(data, length, sender, myPort);
 
 	m_id     = data[44] * 256U + data[43];
 
@@ -201,19 +196,18 @@ bool CAMBEData::setDCSData(const unsigned char *data, unsigned int length, const
 
 	m_rptSeq = data[60] * 65536U + data[59] * 256U + data[58];
 
-	m_yourAddress = yourAddress;
-	m_yourPort    = yourPort;
+	m_destination = sender;
 	m_myPort      = myPort;
 
 	return true;
 }
 
-bool CAMBEData::setCCSData(const unsigned char *data, unsigned int length, const in_addr& yourAddress, unsigned int yourPort, unsigned int myPort)
+bool CAMBEData::setCCSData(const unsigned char *data, unsigned int length, const CIPEndpoint& sender, unsigned int myPort)
 {
 	assert(data != NULL);
 	assert(length >= 100U);
 
-	m_header.setCCSData(data, length, yourAddress, yourPort, myPort);
+	m_header.setCCSData(data, length, sender, myPort);
 
 	m_id     = data[44] * 256U + data[43];
 
@@ -223,8 +217,7 @@ bool CAMBEData::setCCSData(const unsigned char *data, unsigned int length, const
 
 	m_rptSeq = data[60] * 65536U + data[59] * 256U + data[58];
 
-	m_yourAddress = yourAddress;
-	m_yourPort    = yourPort;
+	m_destination = sender;
 	m_myPort      = myPort;
 
 	return true;
@@ -557,41 +550,19 @@ bool CAMBEData::isSync() const
 	return (m_outSeq & 0x1FU) == 0x00U;
 }
 
-void CAMBEData::setDestination(const in_addr& address, unsigned int port)
-{
-	m_yourAddress = address;
-	m_yourPort    = port;
-}
-
 void CAMBEData::setText(const std::string& text)
 {
 	m_text = text;
 }
 
-in_addr CAMBEData::getYourAddress() const
-{
-	return m_yourAddress;
-}
-
 unsigned int CAMBEData::getYourPort() const
 {
-	return m_yourPort;
+	return m_destination.getPort();
 }
 
 unsigned int CAMBEData::getMyPort() const
 {
 	return m_myPort;
-}
-
-struct sockaddr_storage CAMBEData::getDestination() const
-{
-	struct sockaddr_storage dest;
-	::memset(&dest, 0, sizeof(sockaddr_storage));
-	dest.ss_family = AF_INET;
-	TOIPV4(dest)->sin_addr = m_yourAddress;
-	TOIPV4(dest)->sin_port = htons(m_yourPort);
-
-	return dest;
 }
 
 CHeaderData& CAMBEData::getHeader()
@@ -631,8 +602,7 @@ CAMBEData& CAMBEData::operator=(const CAMBEData& data)
 		m_band1       = data.m_band1;
 		m_band2       = data.m_band2;
 		m_band3       = data.m_band3;
-		m_yourAddress = data.m_yourAddress;
-		m_yourPort    = data.m_yourPort;
+		m_destination = data.m_destination;
 		m_myPort      = data.m_myPort;
 		m_errors      = data.m_errors;
 		m_text        = data.m_text;

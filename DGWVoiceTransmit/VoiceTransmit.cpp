@@ -1,6 +1,6 @@
 /*
  *   Copyright (C) 2014 by Jonathan Naylor G4KLX
- *	 Copyright (C) 2022 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -23,7 +23,7 @@
 #include <chrono>
 
 #include "ProgramArgs.h"
-#include "DStarDefines.h"
+#include "G2Destination.h"
 #include "VoiceTransmit.h"
 #include "SlowDataEncoder.h"
 #include "APRSUtils.h"
@@ -50,6 +50,8 @@ int main(int argc, const char * argv[])
 
 	CVoiceTransmit tt(repeater, &store, text, dprs);
 	bool ret = tt.run();
+	if (!ret)
+		::fprintf(stderr, "Transmission to the local G2 gateway failed\n");
 
 	store.close();
 
@@ -66,6 +68,8 @@ bool parseCLIArgs(int argc, const char * argv[], std::string& repeater, std::vec
 	std::vector<std::string> positionalArgs;
 
 	CProgramArgs::eatArguments(argc, argv, namedArgs, positionalArgs);
+	if (namedArgs.count("address") != 0U)
+		return false;
 
 	if(positionalArgs.size() < 2U)
 		return false;
@@ -94,7 +98,8 @@ bool parseCLIArgs(int argc, const char * argv[], std::string& repeater, std::vec
 }
 
 CVoiceTransmit::CVoiceTransmit(const std::string& callsign, CVoiceStore* store, const std::string& text, const std::string& dprs) :
-m_socket("", 0U),
+m_destination(CG2Destination::local()),
+m_socket(m_destination.getAddress().toString(), 0U),
 m_callsign(callsign),
 m_text(text),
 m_dprs(dprs),
@@ -114,8 +119,6 @@ bool CVoiceTransmit::run()
 	if (!opened)
 		return false;
 
-	in_addr address = CUDPReaderWriter::lookup("127.0.0.1");
-
 	unsigned int id = CHeaderData::createId();
 
 	std::string callsignG = m_callsign.substr(0U, LONG_CALLSIGN_LENGTH - 1U);
@@ -130,7 +133,7 @@ bool CVoiceTransmit::run()
 	header->setId(id);
 	header->setRptCall1(callsignG);
 	header->setRptCall2(m_callsign);
-	header->setDestination(address, G2_DV_PORT);
+	header->setDestination(m_destination);
 
 	bool overrideSlowData = !m_text.empty();
 
@@ -141,8 +144,7 @@ bool CVoiceTransmit::run()
 		if(!m_dprs.empty()) slowData->setGPSData(m_dprs);
 	}
 
-	sendHeader(header);
-
+	bool sent = sendHeader(header);
 	delete header;
 
 	auto start = std::chrono::high_resolution_clock::now();
@@ -151,23 +153,23 @@ bool CVoiceTransmit::run()
 	unsigned int seqNo = 0U;
 	bool loop = true;
 
-	while (loop) {
+	while (loop && sent) {
 		unsigned int needed = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::high_resolution_clock::now() - start).count();
 		needed /= DSTAR_FRAME_TIME_MS;
 		unsigned char buffer[DV_FRAME_LENGTH_BYTES];
 
-		while (out < needed) {
+		while (out < needed && sent) {
 			CAMBEData* ambe = m_store->getAMBE();
 
 			if (ambe == NULL) {
 				CAMBEData data;
 				data.setData(END_PATTERN_BYTES, DV_FRAME_LENGTH_BYTES);
-				data.setDestination(address, G2_DV_PORT);
+				data.setDestination(m_destination);
 				data.setId(id);
 				data.setSeq(seqNo);
 				data.setEnd(true);
 
-				sendData(&data);
+				sent = sendData(&data);
 
 				m_socket.close();
 
@@ -185,11 +187,11 @@ bool CVoiceTransmit::run()
 			ambe->setData(buffer, DV_FRAME_LENGTH_BYTES);
 		
 			ambe->setSeq(seqNo);
-			ambe->setDestination(address, G2_DV_PORT);
+			ambe->setDestination(m_destination);
 			ambe->setEnd(false);
 			ambe->setId(id);
 
-			sendData(ambe);
+			sent = sendData(ambe);
 			delete ambe;
 
 			out++;
@@ -202,7 +204,7 @@ bool CVoiceTransmit::run()
 
 	if(slowData != nullptr) delete slowData;
 
-	return true;
+	return sent;
 }
 
 bool CVoiceTransmit::sendHeader(CHeaderData* header)
@@ -213,7 +215,7 @@ bool CVoiceTransmit::sendHeader(CHeaderData* header)
 	unsigned int length = header->getG2Data(buffer, 60U, true);
 
 	for (unsigned int i = 0U; i < 2U; i++) {
-		bool res = m_socket.write(buffer, length, header->getYourAddress(), header->getYourPort());
+		bool res = m_socket.write(buffer, length, header->getDestination());
 		if (!res)
 			return false;
 	}
@@ -228,5 +230,5 @@ bool CVoiceTransmit::sendData(CAMBEData* data)
 	unsigned char buffer[40U];
 	unsigned int length = data->getG2Data(buffer, 40U);
 
-	return m_socket.write(buffer, length, data->getYourAddress(), data->getYourPort());
+	return m_socket.write(buffer, length, data->getDestination());
 }

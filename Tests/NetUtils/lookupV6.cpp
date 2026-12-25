@@ -1,5 +1,5 @@
 /*
- *   Copyright (C) 2021-2022 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -16,53 +16,32 @@
  *   Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
  */
 
+#include "NetUtils.h"
+#include <cstdlib>
 #include <gtest/gtest.h>
 
-#include <netdb.h>
-
-#include "NetUtils.h"
-
-namespace NetUtilsTests
+TEST(NetUtils_lookupV6, DualStackHost)
 {
-    class NetUtils_lookupV6 : public ::testing::Test {
-    
-    };
+    const char* host = std::getenv("DSTARGW_TEST_DUALSTACK_HOST");
+    if (host == nullptr)
+        host = "google.fr";
+    const auto addresses = CIPAddress::resolve(host);
+    EXPECT_TRUE(CNetUtils::selectAddress(addresses, IPS_IPV6).isIPv6())
+        << "Expected a usable address for IPS_IPV6 from " << host;
+}
 
-    TEST_F(NetUtils_lookupV6, googleShallAlwaysSucceed)
-    {
-        sockaddr_storage addr;
+TEST(NetUtils_lookupV6, erroneousAddress)
+{
+    const auto addresses = CIPAddress::resolve("missing.invalid");
+    EXPECT_TRUE(addresses.empty()) << "The reserved invalid domain should not resolve.";
+    EXPECT_FALSE(CNetUtils::selectAddress(addresses, IPS_IPV6).isValid())
+        << "An unresolved name must not produce a destination.";
+}
 
-        bool res = CNetUtils::lookupV6("google.fr", addr);
-
-        EXPECT_EQ(addr.ss_family, AF_INET6);
-        EXPECT_TRUE(res);
-    }
-
-    TEST_F(NetUtils_lookupV6, erroneousAddress)
-    {
-        sockaddr_storage addr;
-
-        bool res = CNetUtils::lookupV6("gfilufgclqsegfuligyhfcguyhfguilfguils4df64sdw46fcq6sfgvd6f6d7f67d6f7c6sd7f6s7gfv6fc7d6f76tf.fr", addr);
-
-        EXPECT_EQ(addr.ss_family, AF_INET);
-
-        auto ptr = (sockaddr_in*)(&addr);
-
-        EXPECT_EQ((uint32_t)(ptr->sin_addr.s_addr), (uint32_t)INADDR_NONE);
-        EXPECT_FALSE(res);
-    }
-
-    TEST_F(NetUtils_lookupV6, addressWithNoIPV6)
-    {
-        sockaddr_storage addr;
-
-        bool res = CNetUtils::lookupV6("ircv4.openquad.net", addr);
-
-        EXPECT_EQ(addr.ss_family, AF_INET);
-
-        auto ptr = (sockaddr_in*)(&addr);
-
-        EXPECT_EQ((uint32_t)(ptr->sin_addr.s_addr), (uint32_t)INADDR_NONE);
-        EXPECT_FALSE(res);
-    }
+TEST(NetUtils_lookupV6, addressWithNoIPV6)
+{
+    const auto addresses = CIPAddress::resolve("192.0.2.17");
+    ASSERT_EQ(addresses.size(), 1U) << "The opposite-family literal must resolve before selection.";
+    EXPECT_FALSE(CNetUtils::selectAddress(addresses, IPS_IPV6).isValid())
+        << "The opposite family must not be used as a fallback.";
 }

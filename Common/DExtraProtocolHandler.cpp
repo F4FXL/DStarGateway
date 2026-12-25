@@ -1,7 +1,7 @@
 /*
  *   Copyright (C) 2010-2013 by Jonathan Naylor G4KLX
  *   Copyright (c) 2017 by Thomas A. Early N7TAE
- *   Copyright (c) 2021 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -26,14 +26,12 @@
 
 const unsigned int BUFFER_LENGTH = 1000U;
 
-CDExtraProtocolHandler::CDExtraProtocolHandler(unsigned int port, const std::string& addr) :
-m_socket(addr, port),
+CDExtraProtocolHandler::CDExtraProtocolHandler(unsigned int port, const std::string& addr, const std::string& addr6) :
+m_socket(addr, addr6, port),
 m_type(DE_NONE),
 m_buffer(NULL),
 m_length(0U),
-m_yourAddress(),
-m_yourPort(0U),
-m_myPort(port)
+m_sender()
 {
 	m_buffer = new unsigned char[BUFFER_LENGTH];
 }
@@ -45,12 +43,17 @@ CDExtraProtocolHandler::~CDExtraProtocolHandler()
 
 bool CDExtraProtocolHandler::open()
 {
-	return m_socket.open();
+	return m_socket.openWithIPv4Fallback(IPV6_SOURCE_PREFER_PUBLIC);
 }
 
 unsigned int CDExtraProtocolHandler::getPort() const
 {
-	return m_myPort;
+	return m_socket.getPort();
+}
+
+bool CDExtraProtocolHandler::supports(const CIPAddress& address) const
+{
+	return (address.isIPv4() && m_socket.isIPv4Open()) || (address.isIPv6() && m_socket.isIPv6Open());
 }
 
 bool CDExtraProtocolHandler::writeHeader(const CHeaderData& header)
@@ -63,7 +66,7 @@ bool CDExtraProtocolHandler::writeHeader(const CHeaderData& header)
 #endif
 
 	for (unsigned int i = 0U; i < 5U; i++) {
-		bool res = m_socket.write(buffer, length, header.getYourAddress(), header.getYourPort());
+		bool res = m_socket.write(buffer, length, header.getDestination());
 		if (!res)
 			return false;
 	}
@@ -80,7 +83,7 @@ bool CDExtraProtocolHandler::writeAMBE(const CAMBEData& data)
 	CUtils::dump("Sending Data", buffer, length);
 #endif
 
-	return m_socket.write(buffer, length, data.getYourAddress(), data.getYourPort());
+	return m_socket.write(buffer, length, data.getDestination());
 }
 
 bool CDExtraProtocolHandler::writePoll(const CPollData& poll)
@@ -92,7 +95,7 @@ bool CDExtraProtocolHandler::writePoll(const CPollData& poll)
 	CUtils::dump("Sending Poll", buffer, length);
 #endif
 
-	return m_socket.write(buffer, length, poll.getYourAddress(), poll.getYourPort());
+	return m_socket.write(buffer, length, poll.getDestination());
 }
 
 bool CDExtraProtocolHandler::writeConnect(const CConnectData& connect)
@@ -105,7 +108,7 @@ bool CDExtraProtocolHandler::writeConnect(const CConnectData& connect)
 #endif
 
 	for (unsigned int i = 0U; i < 2U; i++) {
-		bool res = m_socket.write(buffer, length, connect.getYourAddress(), connect.getYourPort());
+		bool res = m_socket.write(buffer, length, connect.getDestination());
 		if (!res)
 			return false;
 	}
@@ -115,13 +118,18 @@ bool CDExtraProtocolHandler::writeConnect(const CConnectData& connect)
 
 void CDExtraProtocolHandler::traverseNat(const std::string& address, unsigned int remotePort)
 {
-	unsigned char buffer = 0x00U;
-	
-	in_addr addr = CUDPReaderWriter::lookup(address);
+	if (remotePort == 0U || remotePort > UINT16_MAX)
+		return;
 
-	CLog::logInfo("DExtra Punching hole to %s:%u", address.c_str(), remotePort);
-
-	m_socket.write(&buffer, 1U, addr, remotePort);
+	const unsigned char buffer = 0x00U;
+	for (const auto& candidate : CIPAddress::resolve(address)) {
+		if (!supports(candidate))
+			continue;
+		const CIPEndpoint peer(candidate, remotePort);
+		CLog::logInfo("DExtra Punching hole to %s", peer.toString().c_str());
+		if (m_socket.write(&buffer, 1U, peer))
+			return;
+	}
 }
 
 DEXTRA_TYPE CDExtraProtocolHandler::read()
@@ -140,11 +148,13 @@ bool CDExtraProtocolHandler::readPackets()
 	m_type = DE_NONE;
 
 	// No more data?
-	int length = m_socket.read(m_buffer, BUFFER_LENGTH, m_yourAddress, m_yourPort);
+	int length = m_socket.read(m_buffer, BUFFER_LENGTH, m_sender);
 	if (length <= 0)
 		return false;
 
 	m_length = length;
+	if (m_length < 9U || m_sender.getPort() == 0U)
+		return true;
 
 	if (m_buffer[0] != 'D' || m_buffer[1] != 'S' || m_buffer[2] != 'V' || m_buffer[3] != 'T') {
 		switch (m_length) {
@@ -159,11 +169,12 @@ bool CDExtraProtocolHandler::readPackets()
 				return true;
 		}
 	} else {
-		// Header or data packet type?
-		if (m_buffer[14] == 0x80)
+		if (m_length >= 56U && m_buffer[14] == 0x80)
 			m_type = DE_HEADER;
-		else
+		else if (m_length >= 27U && m_buffer[14] != 0x80)
 			m_type = DE_AMBE;
+		else
+			return true;
 
 		return false;
 	}
@@ -177,7 +188,7 @@ CHeaderData* CDExtraProtocolHandler::readHeader()
 	CHeaderData* header = new CHeaderData;
 
 	// DExtra checksums are unreliable
-	bool res = header->setDExtraData(m_buffer, m_length, false, m_yourAddress, m_yourPort, m_myPort);
+	bool res = header->setDExtraData(m_buffer, m_length, false, m_sender, getPort());
 	if (!res) {
 		delete header;
 		return NULL;
@@ -193,7 +204,7 @@ CAMBEData* CDExtraProtocolHandler::readAMBE()
 
 	CAMBEData* data = new CAMBEData;
 
-	bool res = data->setDExtraData(m_buffer, m_length, m_yourAddress, m_yourPort, m_myPort);
+	bool res = data->setDExtraData(m_buffer, m_length, m_sender, getPort());
 	if (!res) {
 		delete data;
 		return NULL;
@@ -209,7 +220,7 @@ CPollData* CDExtraProtocolHandler::readPoll()
 
 	CPollData* poll = new CPollData;
 
-	bool res = poll->setDExtraData(m_buffer, m_length, m_yourAddress, m_yourPort, m_myPort);
+	bool res = poll->setDExtraData(m_buffer, m_length, m_sender, getPort());
 	if (!res) {
 		delete poll;
 		return NULL;
@@ -225,7 +236,7 @@ CConnectData* CDExtraProtocolHandler::readConnect()
 
 	CConnectData* connect = new CConnectData;
 
-	bool res = connect->setDExtraData(m_buffer, m_length, m_yourAddress, m_yourPort, m_myPort);
+	bool res = connect->setDExtraData(m_buffer, m_length, m_sender, getPort());
 	if (!res) {
 		delete connect;
 		return NULL;

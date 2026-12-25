@@ -1,5 +1,5 @@
 /*
- *   Copyright (c) 2022 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *   Copyright (C) 2009-2011,2013,2015,2016,2020 by Jonathan Naylor G4KLX
  *
  *   This program is free software; you can redistribute it and/or modify
@@ -19,27 +19,18 @@
 
 #pragma once
 
-#include <string>
-#include <netdb.h>
-#include <sys/socket.h>
-
-#define TOIPV6(s) ((struct sockaddr_in6*)&s)
-#define TOIPV4(s) (((struct sockaddr_in*)&s))
-#define GETPORT(s) (s.ss_family == AF_INET6 ? TOIPV6(s)->sin6_port : TOIPV4(s)->sin_port)
-#define SETPORT(s, p) (if(s.ss_family == AF_INET6)TOIPV6(s)->sin6_port = p;else TOIPV4(s)->sin_port = p;)
-
-enum IPMATCHTYPE {
-	IMT_ADDRESS_AND_PORT,
-	IMT_ADDRESS_ONLY
-};
+#include "IPAddress.h"
+#include "IPSelection.h"
+#include <vector>
 
 class CNetUtils
 {
 public:
-    static bool lookupV6(const std::string& hostname, sockaddr_storage& addr);
-    static bool lookupV4(const std::string& hostname, sockaddr_storage& addr);
-    static bool lookup(const std::string& hostname, sockaddr_storage& addr);
-    static bool lookup(const std::string& hostname, sockaddr_storage& addr, struct addrinfo& hints);
-    static bool match(const sockaddr_storage& addr1, const sockaddr_storage& addr2, IPMATCHTYPE type);
-    static void setPort(struct sockaddr_storage& addr, in_port_t port);
+    // Best effort, before bind. Explicit local addresses are never overridden.
+    static void preferPublicIPv6(int fd, const CIPAddress& local);
+    static bool isUsableDestination(const CIPAddress& address);
+    static uint8_t bindFamilies(const CIPAddress& local4, const CIPAddress& local6);
+    // Keep resolver order within each family. Return an invalid address if none is usable.
+    static CIPAddress selectAddress(const std::vector<CIPAddress>& addresses, uint8_t flags);
+    static CIPAddress selectAddress(const CIPAddress& address4, const CIPAddress& address6, uint8_t flags);
 };

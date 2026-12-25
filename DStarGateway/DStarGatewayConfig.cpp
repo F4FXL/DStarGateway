@@ -1,7 +1,7 @@
 /*
  *   Copyright (C) 2010,2011,2012 by Jonathan Naylor G4KLX
  *   Copyright (c) 2017 by Thomas A. Early N7TAE
- *   Copyright (c) 2021 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -18,14 +18,32 @@
  *   Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
  */
 
+#include <boost/algorithm/string/predicate.hpp>
 #include <string>
 #include <sstream>
 #include <iostream>
 
 #include "Utils.h"
 #include "DStarGatewayConfig.h"
+#include "IPAddress.h"
 #include "DStarDefines.h"
 #include "Log.h"
+
+namespace {
+bool readIPAddress(const CConfig& cfg, const std::string& section, const std::string& key,
+                   std::string& value, const std::string& defaultValue)
+{
+	if (!cfg.getValue(section, key, value, 0U, 255U, defaultValue))
+		return false;
+
+	if (!CIPAddress(value).isValid()) {
+		CLog::logError("Configuration error: %s.%s requires an IPv4 or IPv6 literal, got '%s'",
+			section.c_str(), key.c_str(), value.c_str());
+		return false;
+	}
+	return true;
+}
+}
 
 CDStarGatewayConfig::CDStarGatewayConfig(const std::string &pathname)
 : m_fileName(pathname)
@@ -42,6 +60,7 @@ bool CDStarGatewayConfig::load()
 	ret = open(cfg);
 	if(ret) {
 		ret = loadGateway(cfg) && ret;
+		ret = loadNetwork(cfg) && ret;
 		ret = loadIrcDDB(cfg) && ret;
 		ret = loadRepeaters(cfg) && ret;
 		ret = loadPaths(cfg) && ret;
@@ -211,24 +230,22 @@ bool CDStarGatewayConfig::loadPaths(const CConfig & cfg)
 bool CDStarGatewayConfig::loadHostsFiles(const CConfig & cfg)
 {
 	bool ret = cfg.getValue("HostsFiles", "downloadedHostsFiles", m_hostsFiles.downloadedHostFiles, 0, 2048, "/usr/local/share/dstargateway.d/");
-	ret = cfg.getValue("HostsFiles", "customHostsfiles", m_hostsFiles.customHostsFiles, 0, 2048, "/usr/local/share/dstargateway.d/hostsfiles.d/");
-	ret = cfg.getValue("HostsFiles", "downloadTimer", m_hostsFiles.downloadTimeout, 24U, 0xffffffffU, 72U);
+	ret = cfg.getValue("HostsFiles", "customHostsfiles", m_hostsFiles.customHostsFiles, 0, 2048, "/usr/local/share/dstargateway.d/hostsfiles.d/") && ret;
+	ret = cfg.getValue("HostsFiles", "downloadTimer", m_hostsFiles.downloadTimeout, 24U, 0xffffffffU, 72U) && ret;
+	if (!ret)
+		return false;
 
-	if(ret && m_hostsFiles.downloadedHostFiles[m_hostsFiles.downloadedHostFiles.length() - 1] != '/') {
+	if (m_hostsFiles.downloadedHostFiles.back() != '/')
 		m_hostsFiles.downloadedHostFiles.push_back('/');
-	}
+	if (m_hostsFiles.customHostsFiles.back() != '/')
+		m_hostsFiles.customHostsFiles.push_back('/');
 
-	if(ret && m_hostsFiles.customHostsFiles[m_hostsFiles.customHostsFiles.length() - 1] != '/') {
-		m_hostsFiles.downloadedHostFiles.push_back('/');
-	}
-
-	//TODO 20211226 check if directory are accessible
-
-	return ret;
+	return true;
 }
 
 bool CDStarGatewayConfig::loadRepeaters(const CConfig & cfg)
 {
+	bool validAddresses = true;
 	m_repeaters.clear();
 	for(unsigned int i = 0; i < 4; i++) {
 		std::string section = CStringUtils::string_format("repeater_%d", i+ 1);
@@ -241,7 +258,6 @@ bool CDStarGatewayConfig::loadRepeaters(const CConfig & cfg)
 		TRepeater * repeater = new TRepeater;
 		ret = cfg.getValue(section, "band", repeater->band, 1, 2, "B") && ret;
 		ret = cfg.getValue(section, "callsign", repeater->callsign, 0, LONG_CALLSIGN_LENGTH - 1, m_gateway.callsign);
-		ret = cfg.getValue(section, "address", repeater->address, 0, 15, "127.0.0.1") && ret;
 		ret = cfg.getValue(section, "port", repeater->port, 1U, 65535U, 20011U) && ret;
 
 		std::string hwType;
@@ -249,6 +265,23 @@ bool CDStarGatewayConfig::loadRepeaters(const CConfig & cfg)
 		if(ret) {
 			if(hwType == "hb") 			repeater->hwType = HW_HOMEBREW;
 			else if(hwType == "icom")	repeater->hwType = HW_ICOM;
+		}
+
+		// All modules of a given controller type share one local UDP socket.
+		if (ret) {
+			const bool hb = repeater->hwType == HW_HOMEBREW;
+			const std::string& local = hb ? m_gateway.hbAddress : m_gateway.icomAddress;
+			const CIPAddress bindAddress(local);
+			const char* loopback = bindAddress.isIPv6() ? "::1" : "127.0.0.1";
+			if (!readIPAddress(cfg, section, "address", repeater->address, loopback)) {
+				validAddresses = false;
+				ret = false;
+			} else if (bindAddress.isValid() && CIPAddress(repeater->address).isIPv6() != bindAddress.isIPv6()) {
+				CLog::logError("Configuration error: %s.address (%s) and Gateway.%s (%s) must use the same IP family",
+					section.c_str(), repeater->address.c_str(), hb ? "hbAddress" : "icomAddress", local.c_str());
+				validAddresses = false;
+				ret = false;
+			}
 		}
 
 		ret = cfg.getValue(section, "reflector", repeater->reflector, 0, LONG_CALLSIGN_LENGTH, "") && ret;
@@ -292,6 +325,9 @@ bool CDStarGatewayConfig::loadRepeaters(const CConfig & cfg)
 		}
 	}
 
+	if (!validAddresses)
+		return false;
+
 	if(m_repeaters.size() == 0U) {
 		CLog::logError("Configuration error: no repeaters configured !");
 		return false;
@@ -313,6 +349,7 @@ bool CDStarGatewayConfig::loadIrcDDB(const CConfig & cfg)
 		
 		TircDDB * ircddb = new TircDDB;
 		ret = cfg.getValue(section, "hostname", ircddb->hostname, 0, 1024, "ircv4.openquad.net") && ret;
+		ircddb->isQuadNet = boost::algorithm::icontains(ircddb->hostname, "openquad");
 		ret = cfg.getValue(section, "username", ircddb->username, 0, LONG_CALLSIGN_LENGTH - 1, m_gateway.callsign) && ret;
 		ret = cfg.getValue(section, "password", ircddb->password, 0, 1024, "") && ret;
 
@@ -327,13 +364,49 @@ bool CDStarGatewayConfig::loadIrcDDB(const CConfig & cfg)
 	return ret;
 }
 
+bool CDStarGatewayConfig::loadNetwork(const CConfig & cfg)
+{
+	std::string mode, legacy, address4, address6;
+	bool ret = cfg.getValue("gateway", "ipMode", mode, "ipv4", {"ipv4", "ipv6", "dual"});
+	ret = cfg.getValue("gateway", "address", legacy, 0, 255, "") && ret;
+	ret = cfg.getValue("gateway", "address4", address4, 0, 255, "") && ret;
+	ret = cfg.getValue("gateway", "address6", address6, 0, 255, "::") && ret;
+	ret = cfg.getValue("gateway", "preferIPv6", m_network.preferIPv6, false) && ret;
+	if (!ret)
+		return false;
+
+	if (mode == "dual")
+		m_network.ipMode = IPM_DUAL;
+	else if (mode == "ipv6")
+		m_network.ipMode = IPM_IPV6;
+	else
+		m_network.ipMode = IPM_IPV4;
+
+	if (address4.empty())
+		address4 = legacy.empty() ? "0.0.0.0" : legacy;
+	else if (!legacy.empty())
+		CLog::logWarning("Gateway.address4 overrides Gateway.address");
+
+	if (!CIPAddress(address4).isIPv4()) {
+		CLog::logError("Gateway.address4 (legacy address) requires an IPv4 literal: %s", address4.c_str());
+		return false;
+	}
+	if (!CIPAddress(address6).isIPv6()) {
+		CLog::logError("Gateway.address6 requires an IPv6 literal: %s", address6.c_str());
+		return false;
+	}
+	// Empty strings disable the corresponding family in the two-address UDP API.
+	m_network.address4 = m_network.ipMode == IPM_IPV6 ? "" : address4;
+	m_network.address6 = m_network.ipMode == IPM_IPV4 ? "" : address6;
+	return true;
+}
+
 bool CDStarGatewayConfig::loadGateway(const CConfig & cfg)
 {
 	bool ret = cfg.getValue("gateway", "callsign", m_gateway.callsign, 3, 8, "");
-	ret = cfg.getValue("gateway", "address", m_gateway.address, 0, 20, "0.0.0.0") && ret;
-	ret = cfg.getValue("gateway", "hbAddress", m_gateway.hbAddress, 0, 20, "127.0.0.1") && ret;
+	ret = readIPAddress(cfg, "gateway", "hbAddress", m_gateway.hbAddress, "127.0.0.1") && ret;
 	ret = cfg.getValue("gateway", "hbPort", m_gateway.hbPort, 1U, 65535U, 20010U) && ret;
-	ret = cfg.getValue("gateway", "icomAddress", m_gateway.icomAddress, 0, 20, "127.0.0.1") && ret;
+	ret = readIPAddress(cfg, "gateway", "icomAddress", m_gateway.icomAddress, "127.0.0.1") && ret;
 	ret = cfg.getValue("gateway", "icomPort", m_gateway.icomPort, 1U, 65535U, 20000U) && ret;
 	ret = cfg.getValue("gateway", "latitude", m_gateway.latitude, -90.0, 90.0, 0.0) && ret;
 	ret = cfg.getValue("gateway", "longitude", m_gateway.longitude, -180.0, 180.0, 0.0) && ret;
@@ -376,7 +449,7 @@ bool CDStarGatewayConfig::loadGateway(const CConfig & cfg)
 #ifdef USE_GPSD
 bool CDStarGatewayConfig::loadGPSD(const CConfig & cfg)
 {
-	bool ret = cfg.getValue("gpsd", "address", m_gpsd.m_address, 0U, 15U, "127.0.0.1");
+	bool ret = cfg.getValue("gpsd", "address", m_gpsd.m_address, 0U, 255U, "127.0.0.1");
 	ret = cfg.getValue("gpsd", "port", m_gpsd.m_port, 0U, 5U, "2947") && ret;
 
 	return ret;
@@ -422,6 +495,11 @@ CDStarGatewayConfig::~CDStarGatewayConfig()
 		delete m_ircDDB.back();
 		m_ircDDB.pop_back();
 	}
+}
+
+void CDStarGatewayConfig::getNetwork(TNetwork & network) const
+{
+	network = m_network;
 }
 
 void CDStarGatewayConfig::getGateway(TGateway & gateway) const

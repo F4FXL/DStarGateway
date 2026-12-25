@@ -1,5 +1,5 @@
 /*
- *   Copyright (c) 2021 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -18,6 +18,7 @@
 
 #include "RepeaterProtocolHandlerFactory.h"
 #include "Log.h"
+#include "IPEndpoint.h"
 
 CRepeaterProtocolHandlerFactory::CRepeaterProtocolHandlerFactory() :
 m_icomRepeaterHandler(NULL),
@@ -35,12 +36,13 @@ IRepeaterProtocolHandler * CRepeaterProtocolHandlerFactory::getRepeaterProtocolH
     {
     case HW_ICOM:
         if(m_icomRepeaterHandler == NULL) {
+            const CIPEndpoint local(CIPAddress(gatewayConfig.icomAddress), gatewayConfig.icomPort);
             CIcomRepeaterProtocolHandler * icomRepeaterHandler = new CIcomRepeaterProtocolHandler(gatewayConfig.icomAddress, gatewayConfig.icomPort, repeaterAddress, repeaterPort);
 			bool res = icomRepeaterHandler->open();
             if (res) {
-                CLog::logInfo("Icom repeater controller listening on %s:%u", gatewayConfig.icomAddress.c_str(), gatewayConfig.icomPort);
+                CLog::logInfo("Icom repeater controller listening on %s", local.toString().c_str());
             } else {
-				CLog::logError("Cannot open the Icom repeater protocol handler on %s:%u", gatewayConfig.icomAddress.c_str(), gatewayConfig.icomPort);
+				CLog::logError("Cannot open the Icom repeater protocol handler on %s", local.toString().c_str());
 				delete icomRepeaterHandler;
 				icomRepeaterHandler = NULL;
 			}
@@ -54,12 +56,12 @@ IRepeaterProtocolHandler * CRepeaterProtocolHandlerFactory::getRepeaterProtocolH
         break;
     case HW_HOMEBREW:
         if(m_hbRepeaterHandler == NULL) {
-    		CHBRepeaterProtocolHandler * hbRepeaterHandler = new CHBRepeaterProtocolHandler(gatewayConfig.hbAddress, gatewayConfig.hbPort);
-			bool res = hbRepeaterHandler->open();
-			if (res) {
-                CLog::logInfo("Home Brew repeater controller listening on %s:%u", gatewayConfig.hbAddress.c_str(), gatewayConfig.hbPort);
+            const CIPEndpoint local(CIPAddress(gatewayConfig.hbAddress), gatewayConfig.hbPort);
+            auto* hbRepeaterHandler = new CHBRepeaterProtocolHandler(gatewayConfig.hbAddress, gatewayConfig.hbPort);
+            if (hbRepeaterHandler->open()) {
+                CLog::logInfo("Homebrew repeater controller listening on %s", local.toString().c_str());
             } else {
-				CLog::logError("Cannot open the Homebrew repeater protocol handler on %s:%u", gatewayConfig.hbAddress.c_str(), gatewayConfig.hbPort);
+                CLog::logError("Cannot open the Homebrew repeater protocol handler on %s", local.toString().c_str());
 				delete hbRepeaterHandler;
 				hbRepeaterHandler = NULL;
 			}

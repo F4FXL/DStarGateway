@@ -1,4 +1,5 @@
 /*
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *	Copyright (C) 2009-2015 by Jonathan Naylor, G4KLX
  *  Copyright (c) 2017,2018 by Thomas A. Early N7TAE
  *
@@ -115,7 +116,9 @@ const unsigned int  DPLUS_PORT  = 20001U;
 const unsigned int  DEXTRA_PORT = 30001U;
 const unsigned int  DCS_PORT    = 30051U;
 const unsigned int  CCS_PORT    = 30062U;		// Port for CCS7
-const unsigned int  G2_DV_PORT  = 40000U;
+// QuadNet uses a different G2 voice routing port for each address family.
+const unsigned int  G2_DV_PORT_IPV4 = 40000U;
+const unsigned int  G2_DV_PORT_IPV6 = 9011U;
 const unsigned int  G2_DD_PORT  = 40001U;
 
 const unsigned int NETWORK_TIMEOUT  = 2U;		// Network timeout for G2, CCS, DCS, DExtra, and D-Plus
@@ -133,7 +136,8 @@ enum DSTAR_PROTOCOL {
 	DP_LOOPBACK,
 	DP_DEXTRA,
 	DP_DPLUS,
-	DP_DCS
+	DP_DCS,
+	DP_G2
 };
 
 enum AUDIO_SOURCE {

@@ -1,6 +1,7 @@
 /*
  *   Copyright (C) 2010,2011,2013 by Jonathan Naylor G4KLX
  *   Copyright (c) 2017-2018 by Thomas A. Early N7TAE
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -28,13 +29,13 @@
 
 const unsigned int BUFFER_LENGTH = 255U;
 
-CG2ProtocolHandler::CG2ProtocolHandler(CUDPReaderWriter* socket, const struct sockaddr_storage& destination, unsigned int bufferSize) :
+CG2ProtocolHandler::CG2ProtocolHandler(CUDPReaderWriter* socket, const CIPEndpoint& destination, unsigned int bufferSize) :
 m_socket(socket),
 m_type(GT_NONE),
 m_buffer(nullptr),
 m_length(0U),
 m_address(destination),
-m_inactivityTimer(1000U, 29U),
+m_inactivityTimer(1000U, INACTIVITY_SECONDS),
 m_id(0U)
 {
 	m_inactivityTimer.start();
@@ -57,9 +58,8 @@ bool CG2ProtocolHandler::writeHeader(const CHeaderData& header)
 	CUtils::dump("Sending Header", buffer, length);
 #endif
 
-	assert(CNetUtils::match(header.getDestination(), m_address, IMT_ADDRESS_ONLY));
+	assert(header.getDestination().getAddress() == m_address.getAddress());
 
-	//CLog::logTrace("Write header to %s:%u", inet_ntoa(addr), ntohs(TOIPV4(m_address)->sin_port));
 
 	for (unsigned int i = 0U; i < 5U; i++) {
 		bool res = m_socket->write(buffer, length, m_address);
@@ -80,8 +80,7 @@ bool CG2ProtocolHandler::writeAMBE(const CAMBEData& data)
 	CUtils::dump("Sending Data", buffer, length);
 #endif
 
-	assert(CNetUtils::match(data.getDestination(), m_address, IMT_ADDRESS_ONLY));
-	//CLog::logTrace("Write ambe to %s:%u", inet_ntoa(addr), ntohs(TOIPV4(m_address)->sin_port));
+	assert(data.getDestination().getAddress() == m_address.getAddress());
 	return m_socket->write(buffer, length, m_address);
 }
 
@@ -124,7 +123,7 @@ CHeaderData* CG2ProtocolHandler::readHeader()
 	CHeaderData* header = new CHeaderData;
 
 	// G2 checksums are unreliable
-	bool res = header->setG2Data(m_buffer, m_length, false, TOIPV4(m_address)->sin_addr,  ntohs(GETPORT(m_address)));
+	bool res = header->setG2Data(m_buffer, m_length, false, m_address);
 	if (!res) {
 		delete header;
 		return nullptr;
@@ -144,7 +143,7 @@ CAMBEData* CG2ProtocolHandler::readAMBE()
 	m_type = GT_NONE; // Ambe data has been consumed, reset our status
 	CAMBEData* data = new CAMBEData;
 
-	bool res = data->setG2Data(m_buffer, m_length, TOIPV4(m_address)->sin_addr, ntohs(GETPORT(m_address)));
+	bool res = data->setG2Data(m_buffer, m_length, m_address);
 	if (!res) {
 		delete data;
 		return NULL;

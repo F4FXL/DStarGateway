@@ -1,7 +1,7 @@
 /*
  *   Copyright (C) 2011,2013 by Jonathan Naylor G4KLX
  *   Copyright (c) 2017 by Thomas A. Early N7TAE
- *   Copyright (c) 2021 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -27,14 +27,12 @@
 
 unsigned int ETHERNET_ADDRESS_LENGTH = 6U;
 
-unsigned int BUFFER_LENGTH = 2500U;
-
 CDDData::CDDData() :
 m_header(),
 m_length(0U),
 m_frame(NULL)
 {
-	m_frame = new unsigned char[BUFFER_LENGTH];
+	m_frame = new unsigned char[MAX_FRAME_LENGTH];
 }
 
 CDDData::CDDData(const CDDData& data) :
@@ -42,7 +40,7 @@ m_header(data.m_header),
 m_length(data.m_length),
 m_frame(NULL)
 {
-	m_frame = new unsigned char[BUFFER_LENGTH];
+	m_frame = new unsigned char[MAX_FRAME_LENGTH];
 	::memcpy(m_frame, data.m_frame, data.m_length);
 }
 
@@ -51,46 +49,40 @@ CDDData::~CDDData()
 	delete[] m_frame;
 }
 
-bool CDDData::setIcomRepeaterData(const unsigned char *data, unsigned int length, const in_addr& yourAddress, unsigned int yourPort)
+bool CDDData::setIcomRepeaterData(const unsigned char* data, unsigned int length, const CIPEndpoint& sender)
 {
-	assert(data != NULL);
-	assert(length >= 29U);
-
-	bool ret = m_header.setIcomRepeaterData(data, length, true, yourAddress, yourPort);
-	if (!ret)
+	if (data == nullptr || length < 60U)
 		return false;
 
-	m_length = data[59] * 256U + data[58];
+	const unsigned int size = data[59] * 256U + data[58];
+	if (size > MAX_FRAME_LENGTH || size > length - 60U)
+		return false;
+	if (!m_header.setIcomRepeaterData(data, length, true, sender))
+		return false;
 
-	if (m_length > BUFFER_LENGTH)
-		m_length = BUFFER_LENGTH;
-
+	m_length = size;
 	::memcpy(m_frame, data + 60U, m_length);
-
 	return true;
 }
 
-bool CDDData::setHBRepeaterData(const unsigned char *data, unsigned int length, const in_addr& /*yourAddress*/, unsigned int /*yourPort*/)
+bool CDDData::setHBRepeaterData(const unsigned char* data, unsigned int length, const CIPEndpoint& sender)
 {
-	assert(data != NULL);
-	assert(length >= 60U);
-
-	m_header.setData(data, length, false);
-
+	// DSRP prefix and type, followed by a 39-byte header without a checksum.
+	if (data == nullptr || length < 60U || length - 44U > MAX_FRAME_LENGTH)
+		return false;
+	if (!m_header.setData(data + 5U, length - 5U, false))
+		return false;
+	m_header.setDestination(sender);
 	m_length = length - 44U;
-
-	if (m_length > BUFFER_LENGTH)
-		m_length = BUFFER_LENGTH;
-
 	::memcpy(m_frame, data + 44U, m_length);
-
 	return true;
 }
 
 unsigned int CDDData::getIcomRepeaterData(unsigned char *data, unsigned int length)
 {
 	assert(data != NULL);
-	assert(length >= 32U);
+	if (length < 60U + m_length)
+		return 0U;
 
 	// This section is used when it's normal data (i.e. not an ack) for an Icom controller
 	data[0] = 'D';
@@ -135,7 +127,8 @@ unsigned int CDDData::getIcomRepeaterData(unsigned char *data, unsigned int leng
 unsigned int CDDData::getHBRepeaterData(unsigned char *data, unsigned int length)
 {
 	assert(data != NULL);
-	assert(length >= 1600U);
+	if (length < 44U + m_length)
+		return 0U;
 
 	data[0] = 'D';
 	data[1] = 'S';
@@ -267,16 +260,6 @@ void CDDData::setRepeaters(const std::string& rpt1, const std::string& rpt2)
 	m_header.setRepeaters(rpt1, rpt2);
 }
 
-void CDDData::setDestination(const in_addr& address, unsigned int port)
-{
-	m_header.setDestination(address, port);
-}
-
-in_addr CDDData::getYourAddress() const
-{
-	return m_header.getYourAddress();
-}
-
 unsigned int CDDData::getYourPort() const
 {
 	return m_header.getYourPort();
@@ -288,8 +271,8 @@ void CDDData::setEthernetFrame(const unsigned char *frame, unsigned int length)
 	assert(length > 0U);
 
 	m_length = length;
-	if (m_length > BUFFER_LENGTH)
-		m_length = BUFFER_LENGTH;
+	if (m_length > MAX_FRAME_LENGTH)
+		m_length = MAX_FRAME_LENGTH;
 
 	::memcpy(m_frame, frame, m_length);
 }

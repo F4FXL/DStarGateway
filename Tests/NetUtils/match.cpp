@@ -1,5 +1,5 @@
 /*
- *   Copyright (C) 2021-2022 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -16,75 +16,37 @@
  *   Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
  */
 
+#include "IPEndpoint.h"
 #include <gtest/gtest.h>
 
-#include <netdb.h>
-
-#include "NetUtils.h"
-
-namespace NetUtilsTests
+TEST(NetUtils_match, MatchIPAndPort_differentFamilySamePort)
 {
-    class NetUtils_match: public ::testing::Test {
-    
-    };
+    EXPECT_NE(CIPEndpoint(CIPAddress("127.0.0.1"), 123), CIPEndpoint(CIPAddress("::1"), 123))
+        << "IPv4 and IPv6 loopback are distinct even on the same port.";
+}
 
-    TEST_F(NetUtils_match, MatchIPAndPort_differentFamilySamePort)
-    {
-        struct sockaddr_storage addr1, addr2;
-        addr1.ss_family = AF_INET6;
-        addr2.ss_family = AF_INET;
+TEST(NetUtils_match, MatchIPAndPort_SameFamilySamePort)
+{
+    EXPECT_EQ(CIPEndpoint(CIPAddress("::1"), 123), CIPEndpoint(CIPAddress("0:0:0:0:0:0:0:1"), 123))
+        << "Equivalent IPv6 spellings should identify the same endpoint.";
+}
 
-        ((struct sockaddr_in6 *)&addr1)->sin6_addr = IN6ADDR_LOOPBACK_INIT;
-        ((struct sockaddr_in6 *)&addr1)->sin6_port = 123;
+TEST(NetUtils_match, MatchIPAndPort_SameFamilyDifferentPort)
+{
+    const CIPAddress address("::1");
+    EXPECT_NE(CIPEndpoint(address, 123), CIPEndpoint(address, 456))
+        << "Different ports must identify distinct endpoints.";
+}
 
-        ((struct sockaddr_in *)&addr2)->sin_addr.s_addr = INADDR_LOOPBACK;
-        ((struct sockaddr_in *)&addr2)->sin_port = 123;
+TEST(NetUtils_match, MatchIP_SameFamilyDifferentPort)
+{
+    const CIPEndpoint first(CIPAddress("::1"), 123), second(CIPAddress("::1"), 456);
+    EXPECT_EQ(first.getAddress(), second.getAddress()) << "Address comparison should ignore ports.";
+}
 
-        EXPECT_FALSE(CNetUtils::match(addr1, addr2, IMT_ADDRESS_AND_PORT));
-    }
-
-    TEST_F(NetUtils_match, MatchIPAndPort_SameFamilySamePort)
-    {
-        struct sockaddr_storage addr1, addr2;
-        addr1.ss_family = AF_INET6;
-        addr2.ss_family = AF_INET6;
-
-        ((struct sockaddr_in6 *)&addr1)->sin6_addr = IN6ADDR_LOOPBACK_INIT;
-        ((struct sockaddr_in6 *)&addr1)->sin6_port = 123;
-
-        ((struct sockaddr_in6 *)&addr2)->sin6_addr = IN6ADDR_LOOPBACK_INIT;
-        ((struct sockaddr_in6 *)&addr2)->sin6_port = 123;
-
-        EXPECT_TRUE(CNetUtils::match(addr1, addr2, IMT_ADDRESS_AND_PORT));
-    }
-
-    TEST_F(NetUtils_match, MatchIPAndPort_SameFamilyDifferentPort)
-    {
-        struct sockaddr_storage addr1, addr2;
-        addr1.ss_family = AF_INET6;
-        addr2.ss_family = AF_INET6;
-
-        ((struct sockaddr_in6 *)&addr1)->sin6_addr = IN6ADDR_LOOPBACK_INIT;
-        ((struct sockaddr_in6 *)&addr1)->sin6_port = 123;
-
-        ((struct sockaddr_in6 *)&addr2)->sin6_addr = IN6ADDR_LOOPBACK_INIT;
-        ((struct sockaddr_in6 *)&addr2)->sin6_port = 456;
-
-        EXPECT_FALSE(CNetUtils::match(addr1, addr2, IMT_ADDRESS_AND_PORT));
-    }
-
-    TEST_F(NetUtils_match, MatchIP_SameFamilyDifferentPort)
-    {
-        struct sockaddr_storage addr1, addr2;
-        addr1.ss_family = AF_INET6;
-        addr2.ss_family = AF_INET6;
-
-        ((struct sockaddr_in6 *)&addr1)->sin6_addr = IN6ADDR_LOOPBACK_INIT;
-        ((struct sockaddr_in6 *)&addr1)->sin6_port = 123;
-
-        ((struct sockaddr_in6 *)&addr2)->sin6_addr = IN6ADDR_LOOPBACK_INIT;
-        ((struct sockaddr_in6 *)&addr2)->sin6_port = 456;
-
-        EXPECT_TRUE(CNetUtils::match(addr1, addr2, IMT_ADDRESS_ONLY));
-    }
+TEST(NetUtils_match, ScopeDistinguishesLinkLocalPeers)
+{
+    const CIPEndpoint first(CIPAddress("fe80::1%1"), 123), second(CIPAddress("fe80::1%2"), 123);
+    EXPECT_NE(first.getAddress(), second.getAddress()) << "A link-local address includes its interface scope.";
+    EXPECT_NE(first, second) << "The same port on different interfaces must not match.";
 }

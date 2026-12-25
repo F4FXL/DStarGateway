@@ -1,3 +1,8 @@
+# Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
+
+# Git patch files
+*.patch
+
 # Prerequisites
 *.d
 

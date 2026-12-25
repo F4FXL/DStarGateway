@@ -1,7 +1,7 @@
 /*
  *   Copyright (C) 2013 by Jonathan Naylor G4KLX
  *   Copyright (c) 2017 by Thomas A. Early N7TAE
- *   Copyright (c) 2021 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -36,8 +36,7 @@ m_description1(description1),
 m_description2(description2),
 m_url(url),
 m_type(type),
-m_yourAddress(),
-m_yourPort(0U),
+m_destination(),
 m_myPort(0U)
 {
 }
@@ -53,8 +52,7 @@ m_description1(),
 m_description2(),
 m_url(),
 m_type(type),
-m_yourAddress(),
-m_yourPort(0U),
+m_destination(),
 m_myPort(0U)
 {
 }
@@ -70,8 +68,7 @@ m_description1(),
 m_description2(),
 m_url(),
 m_type(),
-m_yourAddress(),
-m_yourPort(0U),
+m_destination(),
 m_myPort(0U)
 {
 }
@@ -80,7 +77,7 @@ CCCSData::~CCCSData()
 {
 }
 
-bool CCCSData::setCCSData(const unsigned char *data, unsigned int length, const in_addr& yourAddress, unsigned int yourPort, unsigned int myPort)
+bool CCCSData::setCCSData(const unsigned char *data, unsigned int length, const CIPEndpoint& sender, unsigned int myPort)
 {
 	assert(data != NULL);
 	char buffer[LONG_CALLSIGN_LENGTH+1];
@@ -127,8 +124,7 @@ bool CCCSData::setCCSData(const unsigned char *data, unsigned int length, const 
 			return false;
 	}
 
-	m_yourAddress = yourAddress;
-	m_yourPort    = yourPort;
+	m_destination = sender;
 	m_myPort      = myPort;
 
 	return true;
@@ -180,20 +176,9 @@ CC_TYPE CCCSData::getType() const
 	return m_type;
 }
 
-void CCCSData::setDestination(const in_addr& address, unsigned int port)
-{
-	m_yourAddress = address;
-	m_yourPort    = port;
-}
-
-in_addr CCCSData::getYourAddress() const
-{
-	return m_yourAddress;
-}
-
 unsigned int CCCSData::getYourPort() const
 {
-	return m_yourPort;
+	return m_destination.getPort();
 }
 
 unsigned int CCCSData::getMyPort() const

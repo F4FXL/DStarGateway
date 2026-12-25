@@ -1,5 +1,5 @@
 /*
- *   Copyright (c) 2021-2022 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -16,31 +16,44 @@
  *   Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
  */
 
+#include <algorithm>
 #include <cassert>
-
+#include <cstring>
 #include "Log.h"
+#include "NetUtils.h"
 #include "G2ProtocolHandlerPool.h"
+#include "G2Destination.h"
 
 const unsigned int G2_BUFFER_LENGTH = 255U;
 
-CG2ProtocolHandlerPool::CG2ProtocolHandlerPool(unsigned short port, const std::string& address) :
-m_address(address),
-m_basePort(port),
-m_socket(address, port)
+CG2ProtocolHandlerPool::CG2ProtocolHandlerPool(unsigned short port, const std::string& address, const std::string& address6) :
+CG2ProtocolHandlerPool(port, port, address, address6)
 {
-    assert(port > 0U);
-    m_index = m_pool.end();
+}
+
+CG2ProtocolHandlerPool::CG2ProtocolHandlerPool(unsigned short port4, unsigned short port6,
+                                               const std::string& address4, const std::string& address6) :
+m_socket(address4, address6, port4, port6)
+{
+    assert(address4.empty() || port4 > 0U);
+    assert(address6.empty() || port6 > 0U);
 }
 
 CG2ProtocolHandlerPool::~CG2ProtocolHandlerPool()
 {
+    close();
+}
 
+bool CG2ProtocolHandlerPool::supports(const CIPAddress& address) const
+{
+    if (!CNetUtils::isUsableDestination(address))
+        return false;
+    return (address.isIPv4() && m_socket.isIPv4Open()) || (address.isIPv6() && m_socket.isIPv6Open());
 }
 
 bool CG2ProtocolHandlerPool::open()
 {
-    bool res = m_socket.open();
-    return res;
+    return m_socket.openWithIPv4Fallback(IPV6_SOURCE_PREFER_PUBLIC);
 }
 
 void CG2ProtocolHandlerPool::close()
@@ -49,143 +62,181 @@ void CG2ProtocolHandlerPool::close()
         delete handler;
     }
     m_pool.clear();
-    m_index = m_pool.end();
+    m_streams.clear();
+    m_current = nullptr;
     m_socket.close();
 }
 
 G2_TYPE CG2ProtocolHandlerPool::read()
 {
-    bool res = true;
-    while(res)
-        res = readPackets();
+    // Keep an unread frame until its consumer takes it, even if another
+    // peer is earlier in the pool or a write creates a new handler.
+    if (m_current != nullptr && m_current->getType() != GT_NONE)
+        return m_current->getType();
 
-    if(m_index == m_pool.end())
-        m_index = m_pool.begin();
-
-    while(m_index != m_pool.end()) {
-        if((*m_index)->getType() != GT_NONE) {
-            return (*m_index)->getType();
-        }
-        m_index++;
+    m_current = nullptr;
+    while (readPackets()) {
+        // Skip NAT probes and incomplete frames.
     }
-
-    return GT_NONE;
+    return m_current != nullptr ? m_current->getType() : GT_NONE;
 }
 
-CAMBEData * CG2ProtocolHandlerPool::readAMBE()
+CAMBEData* CG2ProtocolHandlerPool::readAMBE()
 {
-    if(m_index == m_pool.end() || (*m_index)->getType() != GT_AMBE)
-        return nullptr;
-
-    return (*m_index)->readAMBE();
+    return m_current != nullptr ? m_current->readAMBE() : nullptr;
 }
 
-CHeaderData * CG2ProtocolHandlerPool::readHeader()
+CHeaderData* CG2ProtocolHandlerPool::readHeader()
 {
-    if(m_index == m_pool.end() || (*m_index)->getType() != GT_HEADER)
-        return nullptr;
-
-    return (*m_index)->readHeader();
+    return m_current != nullptr ? m_current->readHeader() : nullptr;
 }
 
 bool CG2ProtocolHandlerPool::readPackets()
 {
 	unsigned char buffer[G2_BUFFER_LENGTH];
-    struct sockaddr_storage addr;
-    ::memset(&addr, 0, sizeof(sockaddr_storage));
+    CIPEndpoint addr;
 
 	// No more data?
 	int length = m_socket.read(buffer, G2_BUFFER_LENGTH, addr);
-    if(length <= 0) return false;
+    if (length <= 0)
+        return false;
 
-	if(length == 1 && buffer[0] == 0U) {
-		CLog::logDebug("G2 Nat traversal packet received");
-	}
-
-    CG2ProtocolHandler * handler = findHandler(addr, IMT_ADDRESS_AND_PORT);
-    if(handler == nullptr) {
-        handler = new CG2ProtocolHandler(&m_socket, addr, G2_BUFFER_LENGTH);
-        m_pool.push_back(handler);
-        m_index = m_pool.end();
-        CLog::logTrace("new incoming G2 %s:%u N G2 Count %d", inet_ntoa(TOIPV4(addr)->sin_addr), ntohs(TOIPV4(addr)->sin_port), m_pool.size());
+    if (length == 1 && buffer[0] == 0U) {
+        // Remember the mapped port without passing the probe to the DSVT decoder.
+        getHandler(addr, Lookup::Incoming);
+        return true;
     }
 
-    bool res = handler->setBuffer(buffer, length);
-    return res;
+    // Only create a session once the entire header or voice frame is present.
+    if (length < 27 || std::memcmp(buffer, "DSVT", 4U) != 0)
+        return true;
+    if ((buffer[14] & 0x80U) != 0U && length < 56)
+        return true;
+
+    m_current = getHandler(addr, Lookup::Incoming);
+    return m_current->setBuffer(buffer, length);
 }
 
-void CG2ProtocolHandlerPool::traverseNat(const std::string& address)
+bool CG2ProtocolHandlerPool::traverseNat(const std::string& host, bool preferIPv6)
 {
-	unsigned char buffer = 0x00U;
-	
-	in_addr addr = CUDPReaderWriter::lookup(address);
+    // An IRC prefix can contain a literal or a hostname. Only use open sockets.
+    const auto candidates = CIPAddress::resolve(host);
+    uint8_t flags = m_socket.getIPFamilies();
+    if (preferIPv6)
+        flags |= IPS_PREFER_IPV6;
+    const auto destination = CNetUtils::selectAddress(candidates, flags);
+    if (!destination.isValid())
+        return false;
 
-	CLog::logInfo("G2 Punching hole to %s", address.c_str());
+    const unsigned char probe = 0U;
+    return m_socket.write(&probe, 1U, CG2Destination::fromAddress(destination));
+}
 
-	m_socket.write(&buffer, 1U, addr, G2_DV_PORT);
+std::list<CG2ProtocolHandlerPool::OutgoingStream>::iterator
+CG2ProtocolHandlerPool::findStream(const CIPEndpoint& peer, unsigned int id)
+{
+    return std::find_if(m_streams.begin(), m_streams.end(), [&](const OutgoingStream& stream) {
+        return stream.header.getId() == id && stream.header.getDestination() == peer;
+    });
 }
 
 bool CG2ProtocolHandlerPool::writeHeader(const CHeaderData& header)
 {
-    auto handler = findHandler(header.getDestination(), IMT_ADDRESS_AND_PORT);
-    if(handler == nullptr)
-        handler = findHandler(header.getDestination(), IMT_ADDRESS_ONLY);
+    const auto& peer = header.getDestination();
+    if (peer.getPort() == 0U || !supports(peer.getAddress()))
+        return false;
 
-    if(handler == nullptr) {
-        handler = new CG2ProtocolHandler(&m_socket, header.getDestination(), G2_BUFFER_LENGTH);
-        m_pool.push_back(handler);
-        m_index = m_pool.end();
-        auto addr = header.getDestination();
-        CLog::logTrace("new outgoing G2 %s:%u H G2 Count %d", inet_ntoa(TOIPV4(addr)->sin_addr), ntohs(TOIPV4(addr)->sin_port), m_pool.size());
-    }
-    return handler->writeHeader(header);
+    auto previous = findStream(peer, header.getId());
+    if (previous != m_streams.end())
+        m_streams.erase(previous);
+
+    auto* handler = getHandler(peer, Lookup::Outgoing);
+    if (!handler->writeHeader(header))
+        return false;
+
+    if (peer.getPort() == CG2Destination::getPort(peer.getAddress()))
+        m_streams.emplace_back(header, handler->getDestination());
+    return true;
 }
 
 bool CG2ProtocolHandlerPool::writeAMBE(const CAMBEData& data)
 {
-    auto handler = findHandler(data.getDestination(), IMT_ADDRESS_AND_PORT);
-    if(handler == nullptr)
-        handler = findHandler(data.getDestination(), IMT_ADDRESS_ONLY);
+    const auto& peer = data.getDestination();
+    if (peer.getPort() == 0U || !supports(peer.getAddress()))
+        return false;
 
-    if(handler == nullptr) {
-        handler = new CG2ProtocolHandler(&m_socket, data.getDestination(), G2_BUFFER_LENGTH);
-        m_pool.push_back(handler);
-        m_index = m_pool.end();
-        auto addr = data.getDestination();
-        CLog::logTrace("new outgoing G2 %s:%u A G2 Count %d", inet_ntoa(TOIPV4(addr)->sin_addr), ntohs(TOIPV4(addr)->sin_port), m_pool.size());
+    auto stream = findStream(peer, data.getId());
+    if (stream == m_streams.end())
+        return getHandler(peer, Lookup::Outgoing)->writeAMBE(data);
+
+    // Keep an established mapped port for this stream, even if a second
+    // client behind the same NAT appears before the end of transmission.
+    auto* handler = getHandler(stream->destination, data.isEnd() ? Lookup::Exact : Lookup::Outgoing);
+    if (data.isEnd()) {
+        // Do not start a new transmission solely to send an end marker.
+        m_streams.erase(stream);
+        return handler->writeAMBE(data);
     }
 
+    if (handler->getDestination() != stream->destination) {
+        // The peer needs the original header before it can decode voice.
+        if (!handler->writeHeader(stream->header))
+            return false;
+        stream->destination = handler->getDestination();
+    }
+    stream->inactivity.start();
     return handler->writeAMBE(data);
 }
 
-CG2ProtocolHandler * CG2ProtocolHandlerPool::findHandler(const struct sockaddr_storage& addr, IPMATCHTYPE matchType) const
+CG2ProtocolHandler* CG2ProtocolHandlerPool::getHandler(const CIPEndpoint& peer, Lookup lookup)
 {
-    for(auto handler : m_pool) {
-        if(handler != nullptr && CNetUtils::match(addr, handler->getDestination(), matchType))
-            return handler;
+    const bool incoming = lookup == Lookup::Incoming;
+    const bool allowMapping = lookup == Lookup::Outgoing && peer.getPort() == CG2Destination::getPort(peer.getAddress());
+    CG2ProtocolHandler* exact = nullptr;
+    CG2ProtocolHandler* fallback = nullptr;
+    bool ambiguous = false;
+    for (auto* handler : m_pool) {
+        const auto& candidate = handler->getDestination();
+        if (candidate == peer) {
+            if (incoming)
+                handler->markReceived();
+            if (!allowMapping || handler->hasReceived())
+                return handler;
+            // A send-only entry does not confirm the remote port.
+            exact = handler;
+        } else if (allowMapping && handler->hasReceived() && candidate.getAddress() == peer.getAddress()) {
+            ambiguous = fallback != nullptr;
+            fallback = handler;
+        }
     }
+    if (fallback && !ambiguous)
+        return fallback;
+    if (exact)
+        return exact;
 
-    return nullptr;
-}
-
-CG2ProtocolHandler * CG2ProtocolHandlerPool::findHandler(in_addr addr, unsigned int port, IPMATCHTYPE matchType) const
-{
-    struct sockaddr_storage addrStorage;
-    addrStorage.ss_family = AF_INET;
-    TOIPV4(addrStorage)->sin_addr = addr;
-    TOIPV4(addrStorage)->sin_port = port;
-
-    return findHandler(addrStorage, matchType);
+    auto* handler = new CG2ProtocolHandler(&m_socket, peer, G2_BUFFER_LENGTH);
+    if (incoming)
+        handler->markReceived();
+    m_pool.push_back(handler);
+    CLog::logTrace("new %s G2 %s G2 Count %zu", incoming ? "incoming" : "outgoing",
+                   peer.toString().c_str(), m_pool.size());
+    return handler;
 }
 
 void CG2ProtocolHandlerPool::clock(unsigned int ms)
 {
+    m_streams.remove_if([ms](OutgoingStream& stream) {
+        stream.inactivity.clock(ms);
+        return stream.inactivity.hasExpired();
+    });
+
     for(auto it = m_pool.begin(); it != m_pool.end();) {
         (*it)->clock(ms);
         if((*it)->isInactive()) {
+            if (m_current == *it)
+                m_current = nullptr;
             delete (*it);
             it = m_pool.erase(it);
-            m_index = m_pool.end();
         }
         else {
             it++;

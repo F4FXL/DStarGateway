@@ -1,3 +1,5 @@
+<!-- Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA -->
+
 [![F4FXL](https://circleci.com/gh/F4FXL/DStarGateway.svg?style=svg)](https://app.circleci.com/pipelines/github/F4FXL/DStarGateway?filter=all)
 - [1. Introduction](#1-introduction)
 - [2. Current State](#2-current-state)
@@ -17,22 +19,25 @@
       - [3.5.0.2. Debug Build](#3502-debug-build)
   - [3.6. Installing](#36-installing)
   - [3.7. Configuring](#37-configuring)
+    - [Enable dual stack](#enable-dual-stack)
+    - [Verify the running gateway](#verify-the-running-gateway)
   - [3.8. Updating host files](#38-updating-host-files)
 - [4. Dashboard](#4-dashboard)
 - [5. Contributing](#5-contributing)
   - [5.1. Work Flow](#51-work-flow)
   - [5.2. Continuous Integration](#52-continuous-integration)
-- [6. Version History](#6-version-history)
-  - [6.1. Version 1.1](#61-version-11)
-  - [6.2. Version 1.0](#62-version-10)
-  - [6.3. Version 0.7](#63-version-07)
-  - [6.4. Version 0.6](#64-version-06)
-  - [6.5. Version 0.5](#65-version-05)
-  - [6.6. Version 0.4](#66-version-04)
-  - [6.7. Version 0.3](#67-version-03)
-  - [6.8. Version 0.2](#68-version-02)
-  - [6.9. Version 0.1](#69-version-01)
-- [7. Future](#7-future)
+- [6. Used ports](#6-used-ports)
+- [7. Version History](#7-version-history)
+  - [7.1. Version 1.1](#71-version-11)
+  - [7.2. Version 1.0](#72-version-10)
+  - [7.3. Version 0.7](#73-version-07)
+  - [7.4. Version 0.6](#74-version-06)
+  - [7.5. Version 0.5](#75-version-05)
+  - [7.6. Version 0.4](#76-version-04)
+  - [7.7. Version 0.3](#77-version-03)
+  - [7.8. Version 0.2](#78-version-02)
+  - [7.9. Version 0.1](#79-version-01)
+- [8. Future](#8-future)
 
 
 # 1. Introduction
@@ -63,7 +68,8 @@ All the features found in ircddbGateway are supposed to be working. Except the o
 - CallSign Server : this is a legacy from the dead project xreflector.net, I will most probably drop it for good.
 
 ### 2.4.2. Additional Features compared to ircddbGateway:
-- DPlus, DExtra and G2 NAT Traversal using ircddb network as rendez-vous server. I.e. it is not required to open firewall ports for Callsign Routing or Gateway calls. however it is still recommended to do so. But NAT Traversal will bring more flexibility when operating on CGNAT (Mobile) Networks.
+- IPv4 and IPv6 on the same gateway. Existing installations keep IPv4 by default.
+- ircDDB-assisted NAT traversal for G2, DExtra and DPlus. See [Used ports](#6-used-ports) for limitations.
 - Forward RSMS1A app messages from/to  APRS-IS Network, yes you can send/receive messages to and from aprs. Yes, you can send messages to APRS stations and Vice Versa. Additionnally, part of the message is sent as Text Dat in the slow data. This allows you to read the message directly on your radio screen.
 - Repeater Link status is sent to APRS-IS as a status frame
 - Built-in download of hosts files
@@ -93,6 +99,8 @@ Before first time building you need to install dependencies and prerequisites
 ```
 sudo apt install build-essential libcurl4-openssl-dev libboost-dev bind9-host
 ```
+Use Boost 1.69 or newer for header-only Boost.Asio and Boost.System.
+
 If you are going to build with gpsd support, also install libgps-dev
 ```
 sudo apt install libgps-dev
@@ -104,39 +112,136 @@ make
 ```
 #### 3.5.0.1. Build With GPSD Support
 ```
-make USE_GPS=1
+make USE_GPSD=1
 ```
 #### 3.5.0.2. Debug Build
 ```
 make ENABLE_DEBUG=1
 ```
-Note that this will will add libl dependency. Building this way will output the stack trace in case of a crash.
+Debug builds use libdl and addr2line for stack traces.
 ## 3.6. Installing
 The program is meant to run as a systemd service. All bits an pieces are provided.
 ```
 sudo make install newhostfiles
 ```
 ## 3.7. Configuring
-After installing you have to edit the configuration file. If you went with default paths, the config file is located in `/usr/local/etc/dstargateway.cfg`
 
-The configuration format is quite straight forward. It is organised in sections and key/value pairs.
-The order of the sections or key/values pairs inside the sections does not matter nor does casing.
-Boolean values can be set using true, false, 1 or 0
-Floating point values must use . (point) as decimal separator.
+Edit `/usr/local/etc/dstargateway.cfg` if you installed with the default paths.
+The [example configuration](DStarGateway/example.cfg) lists the available settings.
+Keep your callsign, repeater and network settings when upgrading. Installation
+preserves an existing configuration file, so new options may be missing.
 
-When done with configuration, the daemon will be started automatically on next boot. To manual start and stop it, use the usual systemd commands
+Section names and keys are case insensitive. Use `true`, `false`, `1` or `0`
+for booleans and a decimal point for floating-point values.
+
+### Enable dual stack
+
+Add or update these keys in the existing `[Gateway]` section. This example
+keeps your IPv4 binding and prefers IPv6 when both addresses are available.
+
+```ini
+[Gateway]
+ipMode=dual
+address6=::
+preferIPv6=true
 ```
-sudo systemctl start dstargateway.service
-sudo systemctl stop dstargateway.service
+
+| Setting | Default | Effect |
+| --- | --- | --- |
+| `ipMode` | `ipv4` | Use `dual` to enable both families. The gateway rejects IPv6-only startup. |
+| `address4` | Legacy `address`, then `0.0.0.0` | A non-empty IPv4 address overrides the legacy binding. |
+| `address6` | `::` | Listen on all local IPv6 addresses or specify one local IPv6 address without brackets or a prefix length. |
+| `preferIPv6` | `false` | Prefer IPv6 for dual-stack destinations. This setting alone cannot enable IPv6. |
+
+A dual-stack gateway can still route to an IPv4-only peer. The cache keeps
+one address per family for each gateway. For UDP, the gateway selects an
+available address before sending. Silence from a peer does not trigger a retry
+over the other family.
+
+Homebrew and Icom use their own local bindings (`hbAddress` and `icomAddress`).
+Keep each repeater address in the same family as its controller binding.
+Local IPv4 repeaters can continue to use IPv4 while the gateway runs in dual mode.
+
+Each enabled ircDDB section opens a separate TCP connection. To use both
+QuadNet networks, edit two of the available sections, keeping your credentials.
+An IPv4-only hostname will still resolve to IPv4 with `preferIPv6=true`.
+
+```ini
+[ircddb_1]
+enabled=true
+hostname=ircv4.openquad.net
+
+[ircddb_2]
+enabled=true
+hostname=ircv6.openquad.net
+```
+
+The gateway keeps one IPv4 and one IPv6 address per gateway callsign.
+An explicit ircDDB lookup can combine replies from independent networks
+when they describe the same route. A negative reply from one network
+does not discard a valid reply from another. G2 and reflector links choose
+an address when routing, using the families available on their own sockets.
+For example, G2 can use IPv6 while DExtra falls back to IPv4.
+
+### Verify the running gateway
+
+Restart the service when the gateway is idle. Check local listeners and
+outgoing ircDDB connections separately.
+
+```sh
+sudo systemctl restart dstargateway.service
+sudo ss -lunp | grep dstargateway
+sudo ss -tnp | grep dstargateway
+```
+
+With wildcard bindings, look for `0.0.0.0:40000` and `[::]:9011` for G2 voice.
+An established ircDDB connection uses remote TCP port 9007.
+If only IPv4 appears, check the configuration path in `systemctl cat dstargateway.service`
+and look for `Gateway.ipMode=dual` or `keeping IPv4 only` in the gateway log.
+
+If the log reports `IRCClient: no usable address`, check the configured mode
+and local name resolution, for example with `getent ahostsv6 ircv6.openquad.net`.
+The warning occurs before the TCP connection attempt.
+
+To check the family used during a G2 call, capture traffic on both ports.
+
+```sh
+sudo tcpdump -ni any 'udp port 40000 or udp port 9011'
 ```
 
 ## 3.8. Updating host files
-To update host files, from within the source code directory, run
-```
+
+Configure each reflector protocol's `hostfileUrl` and set `downloadTimer` in
+`[HostsFiles]` in hours (minimum 24, default 72). To refresh the standard
+Pi-Star files manually with the default paths, run these commands from the
+source directory when the gateway is idle.
+
+```sh
 sudo make newhostfiles
 sudo systemctl restart dstargateway.service
 ```
-or juste configure and run the software and it will download latest host files.
+
+Place local overrides in the directory specified by `customHostsfiles`.
+A valid custom entry replaces the unlocked downloaded address list for that
+callsign. To keep both families, use a hostname with A and AAAA records or
+include both addresses in the same custom file. For example, replace these
+documentation addresses in `DCS_Hosts.txt` with the actual endpoints.
+
+```text
+DCS208 192.0.2.208
+DCS208 2001:db8::208
+```
+
+Put comments on separate lines starting with `#`. Any third field, including
+an inline `#`, locks the entry and can prevent later overrides. The lock
+also applies when the local protocol cannot use that address family.
+For example, a locked IPv6-only entry prevents a later IPv4 override
+even on an IPv4-only gateway.
+
+For a missing XRF entry, the ircDDB client can look up a name such as
+`XRF208.reflector.ircddb.net` for DExtra. REF, DCS and XLX use host files
+without this DNS fallback.
+
 # 4. Dashboard
 @johnhays K7VE (SK) has developed a nice lightweight NodeJS dashboard. Code and instructions can be found on his [GitHub](https://github.com/johnhays/dsgwdashboard). 
 
@@ -152,13 +257,61 @@ I Use [Git flow](https://danielkummer.github.io/git-flow-cheatsheet/) as my work
 - Code formating rules are observed (these are very lousy though)
 ## 5.2. Continuous Integration
 I have added some basic CI using CircleCI [![F4FXL](https://circleci.com/gh/F4FXL/DStarGateway.svg?style=svg)](https://app.circleci.com/pipelines/github/F4FXL/DStarGateway?filter=all) I am trying to rewrite the code so that it can be put into some Behavior Driven Development scheme. This is a long haul task and I'll try do do it on the go while changing/adding stuff.
-The testing framwework used is Google Test.
+The tests use Google Test and Google Mock. To run them locally on Debian or Ubuntu, use the same build options as for the binaries.
 
-# 6. Version History
-## 6.1. Version 1.1
-- [**Bugfix**] Fix disabling ircddb logging galso disables cache update ([#75](https://github.com/F4FXL/DStarGateway/issues/75))
-- [**Bugfix**] Fix crash on malformed NAT Traversal irc messag, thanks @V-i-x-x ([#74](https://github.com/F4FXL/DStarGateway/pull/74))
-## 6.2. Version 1.0
+```sh
+sudo apt install libgtest-dev libgmock-dev
+make run-tests
+```
+
+# 6. Used ports
+
+| Service | Transport | IPv4 | IPv6 |
+| --- | --- | --- | --- |
+| DPlus | UDP | 20001 | 20001 |
+| DExtra | UDP | 30001 | 30001 |
+| DCS / XLX over DCS | UDP | 30051 | 30051 |
+| G2 voice | UDP | 40000 | 9011 |
+| ircDDB (outgoing) | TCP | 9007 | 9007 |
+| APRS-IS (outgoing) | TCP | 14580 by default | 14580 by default |
+
+These are the standard ports. Reflector pools can allocate additional local
+ports. G2 uses UDP 9011 on IPv6 for QuadNet compatibility, including on `::1`.
+When a peer uses a translated UDP source port, G2 can reply to the learned port.
+
+For incoming calls, allow the required UDP traffic on each family in use.
+ircDDB can ask the destination to send an outbound probe. The first header
+may arrive before the probe opens a path through a stateful firewall or NAT.
+A second PTT may be needed. Successful local binding alone does not establish
+external reachability.
+
+With `address6=::`, DStarGateway asks the OS to prefer a non-temporary
+IPv6 source for ircDDB TCP connections and for G2, DExtra and DPlus UDP
+sockets, including outgoing links. This reduces the risk of a peer sending
+its NAT Traversal probe to an old temporary address after the local address rotates.
+It applies even when `preferIPv6=false` and does not change system settings.
+
+The preference uses [RFC 5014](https://datatracker.ietf.org/doc/html/rfc5014)
+where supported. Otherwise the OS keeps its default policy. Different routes
+or prefixes can still select different sources. To use a specific address,
+set `address6` to a non-temporary local IPv6 address and restart the gateway.
+This also restricts other services using that setting. Update it if your
+provider changes the prefix.
+
+RemoteControl is disabled by default. When enabled, restrict its configured
+UDP port (default 4242) to trusted clients on both families.
+[DGWRemoteControl](DGWRemoteControl/README.md) has its own address preference.
+[DGWTimeServer](DGWTimeServer/README.md) selects the G2 port from the destination.
+[DGWVoiceTransmit and DGWTextTransmit](DGWVoiceTransmit/README.md) always send to
+`127.0.0.1:40000`. If you bind G2 to a single non-loopback IPv4 address, these
+local tools cannot reach that socket.
+
+# 7. Version History
+## 7.1. Version 1.1
+- [**Improvement**] Add optional IPv4/IPv6 dual stack and IPv6 G2 voice on UDP 9011 ([#35](https://github.com/F4FXL/DStarGateway/issues/35))
+- [**Bugfix**] Keep cache updates active when ircDDB logging is disabled ([#75](https://github.com/F4FXL/DStarGateway/issues/75))
+- [**Bugfix**] Fix a crash on malformed NAT traversal IRC messages, thanks @V-i-x-x ([#74](https://github.com/F4FXL/DStarGateway/pull/74))
+## 7.2. Version 1.0
 - [**Improvement**] Add portugues audio files, thanks @PY4Ei ([#73](https://github.com/F4FXL/DStarGateway/issues/73))
 - [**Bugfix**] Fix crash on empty RS-MS1A sender field, thanks @ewpratten ([#71](https://github.com/F4FXL/DStarGateway/pull/71))
 - [**Bugfix**] Fix duplicate G2 routes ([#64](https://github.com/F4FXL/DStarGateway/issues/64))
@@ -180,13 +333,13 @@ The testing framwework used is Google Test.
 - [**Bugfix**] Fix #38 g++ 13 build ([#38](https://github.com/F4FXL/DStarGateway/issues/38))
 - [**Bugfix**] Add support for libgps API version greater than 10([#39](https://github.com/F4FXL/DStarGateway/issues/39))
 - [**Bugfix**] Fix Dongles requires a Frequency ([#15](https://github.com/F4FXL/DStarGateway/issues/15))
-## 6.3. Version 0.7
+## 7.3. Version 0.7
 - [**Bugfix**] Unknow repeater entries in log when using Icom Hardware ([#34](https://github.com/F4FXL/DStarGateway/issues/34))
 - [**Bugfix**] Malformed callsign in some cases when using DV-G (NMEA) ([#33](https://github.com/F4FXL/DStarGateway/issues/33))
 - [**Bugfix**] Crash on startup with Icom Hardware. Thanks to Josh AB9FT for reporting the issue.([#31](https://github.com/F4FXL/DStarGateway/issues/31))
 - [**Improvement**] Add/Fix DPRS Object support([#28](https://github.com/F4FXL/DStarGateway/issues/28))
 - [**Improvement**] Log incoming DPRS frames so they can be used in e.g. dashboards([#29](https://github.com/F4FXL/DStarGateway/issues/29))
-## 6.4. Version 0.6
+## 7.4. Version 0.6
 - [**Improvement**] Add DRats Support ([#24](https://github.com/F4FXL/DStarGateway/issues/24))
 - [**Improvement**] Add call sign lists ([#22](https://github.com/F4FXL/DStarGateway/issues/22))
 - [**Improvement**] Add a way to override Slow Data in VoiceTransmit ([#23](https://github.com/F4FXL/DStarGateway/issues/23))
@@ -194,7 +347,7 @@ The testing framwework used is Google Test.
 - [**Improvement**] Gracefully exit on SIGINT and SIGTERM ([#21](https://github.com/F4FXL/DStarGateway/issues/21)). DStarGateway can also be run as a "forking" daemon. This might be required for distros still using sysv. Systemd can live without it.
 - [**Improvement**] Add text transmit utility dgwtexttransmit ([#18](https://github.com/F4FXL/DStarGateway/issues/18))
 - [**Improvement**] Add voice transmit utility dgwvoicetransmit ([#18](https://github.com/F4FXL/DStarGateway/issues/18))
-## 6.5. Version 0.5
+## 7.5. Version 0.5
 - [**Improvement**] Add remote control utility dgwremotecontrol ([#17](https://github.com/F4FXL/DStarGateway/issues/17))
 - [**Bugfix**] Two simultaneous incoming G2 streams would fail to be transmitted on dual band repeaters ([#16](https://github.com/F4FXL/DStarGateway/issues/16))
 - [**Improvement**] Add NAT Traversal for G2 and DExtra, using IRCDDB as a Rendez Vous server ([#5](https://github.com/F4FXL/DStarGateway/issues/5))
@@ -202,27 +355,25 @@ The testing framwework used is Google Test.
 - [**Bugfix**] Failed to download XLX Hosts when URL contains a = sign ([#14](https://github.com/F4FXL/DStarGateway/issues/14))
 - [**Bugfix**] Remote control connection failed ([#13](https://github.com/F4FXL/DStarGateway/issues/13))
 - [**Bugfix**] Trying to connect to ghost ircDDB when no ircDDB is configured
-## 6.6. Version 0.4
+## 7.6. Version 0.4
 - [**Improvement**] Add APRS status link feature ([#8](https://github.com/F4FXL/DStarGateway/issues/8))
 - [**Bugfix**] Positions received over radio were not sent to APRS-IS when GPDS connection failed. ([#7](https://github.com/F4FXL/DStarGateway/issues/7))
 - [**Improvement**] Bring back GPSD support ([#6](https://github.com/F4FXL/DStarGateway/issues/6))
 - [**Improvement**] Log enhancements ([#4](https://github.com/F4FXL/DStarGateway/issues/4))
-## 6.7. Version 0.3
+## 7.7. Version 0.3
 - [**Improvement**] Get rid of libconfig++ dependency. When upgrading from earlier version you need to manualy delete the config file before reinstalling.
-## 6.8. Version 0.2
+## 7.8. Version 0.2
 - [**Bugfix**] ircDDBFreeze when repeater not found ([#1](https://github.com/F4FXL/DStarGateway/issues/1))
 - Code sanitization
-## 6.9. Version 0.1
+## 7.9. Version 0.1
 First working version
-# 7. Future
+# 8. Future
 I started this during my 2021 seasons holiday. It took me almost 8 days to get to a workable version. Here are a couple of stuff I'd like to do :
-- &#9745; Better NatTraversal
-  - No banging on every gateway: use ircDDB (or something else) as mitigation server to notify peer
-  - Support for all protocols (G2, DExtra, DPlus) DCS does nto make sense as it was historically never used as protocol for linking repeaters
+- &#9745; ircDDB-assisted NAT traversal for G2, DExtra and DPlus
 - &#9745; Send the connection status to APRS-IS as a status frame
 - &#9745; Reinstantiate DRATS
 - &#9745; Migrate all the "accessories" (VoiceTransmit, RemoteControl ...)
-- &#9746; Automatic refresh of host files
+- &#9745; Automatic refresh of host files
 - &#9746; Reduce ircDDB dependency, build something more P2P, maybe based on [Distributed Hashtable](https://github.com/DavidKeller/kademlia) ?
 - &#9745; Forward messages from RS-MS1A to APRS and vice versa
 - Everything that might come handy to make dstar the most powerful system ever :)

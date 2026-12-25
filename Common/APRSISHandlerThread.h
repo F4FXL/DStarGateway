@@ -1,4 +1,5 @@
 /*
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *   Copyright (C) 2010,2011,2012,2018,2020 by Jonathan Naylor G4KLX
  *
  *   This program is free software; you can redistribute it and/or modify
@@ -19,6 +20,8 @@
 #ifndef	APRSWriterThread_H
 #define	APRSWriterThread_H
 
+#include <atomic>
+#include <mutex>
 #include <vector>
 
 #include "TCPReaderWriterClient.h"
@@ -29,10 +32,13 @@
 #include "APRSFrame.h"
 
 
-class CAPRSISHandlerThread : public CThread, IAPRSHandlerBackend {
+class CAPRSISHandlerThread : public CThread, public IAPRSHandlerBackend {
 public:
 	CAPRSISHandlerThread(const std::string& callsign, const std::string& password, const std::string& address, const std::string& hostname, unsigned int port);
 	CAPRSISHandlerThread(const std::string& callsign, const std::string& password, const std::string& address, const std::string& hostname, unsigned int port, const std::string& filter);
+	CAPRSISHandlerThread(const std::string& callsign, const std::string& password, const std::string& address4,
+	                     const std::string& address6, bool preferIPv6, const std::string& hostname,
+	                     unsigned int port, const std::string& filter = "");
 	virtual ~CAPRSISHandlerThread();
 
 	bool start();
@@ -55,8 +61,10 @@ private:
 	std::string	           m_ssid;
 	CTCPReaderWriterClient m_socket;
 	CRingBuffer<std::string>     m_queue;
-	bool                   m_exit;
-	bool                   m_connected;
+	std::atomic<bool>      m_exit;
+	std::atomic<bool>      m_connected;
+	std::atomic<unsigned int> m_elapsed{0U};
+	std::mutex             m_callbackMutex;
 	CTimer                 m_reconnectTimer;
 	CTimer				   m_keepAliveTimer;
 	unsigned int           m_tries;

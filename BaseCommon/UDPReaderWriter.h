@@ -1,7 +1,7 @@
 /*
  *   Copyright (C) 2009-2011,2013 by Jonathan Naylor G4KLX
  *   Copyright (c) 2017 by Thomas A. Early N7TAE
- *   Copyright (c) 2021 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -21,38 +21,39 @@
 #pragma once
 
 #include <string>
-#include <netdb.h>
-#include <sys/time.h>
-#include <sys/types.h>
-#include <sys/socket.h>
-#include <unistd.h>
-#include <netinet/in.h>
-#include <arpa/inet.h>
-#include <errno.h>
-
+#include <memory>
+#include "IPEndpoint.h"
+#include "IPSelection.h"
 
 class CUDPReaderWriter {
 public:
 	CUDPReaderWriter(const std::string& address, unsigned int port);
+	// An empty address disables that family. At least one address is required.
+	CUDPReaderWriter(const std::string& address4, const std::string& address6, unsigned int port);
+	// Separate ports. Zero requests an ephemeral port independently for that family.
+	CUDPReaderWriter(const std::string& address4, const std::string& address6, unsigned int port4, unsigned int port6);
 	CUDPReaderWriter();
 	~CUDPReaderWriter();
 
-	static in_addr lookup(const std::string& hostName);
-
+	// The single-address constructor treats an empty address as 0.0.0.0.
 	bool open();
-
-	int read(unsigned char* buffer, unsigned int length, struct sockaddr_storage& addr);
-	int read(unsigned char* buffer, unsigned int length, in_addr& address, unsigned int& port);
-	bool write(const unsigned char* buffer, unsigned int length, const in_addr& address, unsigned int port);
-	bool write(const unsigned char* buffer, unsigned int length, const struct sockaddr_storage& addr);
-
+	// Keep IPv4 only when the requested IPv6 address or family is unavailable.
+	bool openWithIPv4Fallback(IPV6_SOURCE_PREFERENCE source = IPV6_SOURCE_DEFAULT);
+	bool isIPv4Open() const;
+	bool isIPv6Open() const;
+	uint8_t getIPFamilies() const;
 	void close();
-
+	// Primary port (IPv4 when both are configured), or its request before binding.
 	unsigned int getPort() const;
+	// Effective port, or zero when the requested family is closed.
+	unsigned int getPort(CIPAddress::Family family) const;
+
+	// Non-blocking: positive byte count, zero when idle, -1 on error.
+	int read(unsigned char* buffer, unsigned int length, CIPEndpoint& sender);
+	bool write(const unsigned char* buffer, unsigned int length, const CIPEndpoint& destination);
 
 private:
-	std::string       m_address;
-	unsigned short m_port;
-	in_addr        m_addr;
-	int            m_fd;
+	bool openSockets(bool allowFallback, IPV6_SOURCE_PREFERENCE source);
+	class CImpl;
+	std::unique_ptr<CImpl> m_impl;
 };

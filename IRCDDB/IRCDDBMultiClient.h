@@ -4,7 +4,7 @@ CIRCDDB - ircDDB client library in C++
 
 Copyright (C) 2010-2011   Michael Dirska, DL1BFF (dl1bff@mdx.de)
 Copyright (C) 2011,2012   Jonathan Naylor, G4KLX
-Copyright (c) 2021 by Thomas Geoffrey Merck F4FXL / KC3FRA
+Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -38,14 +38,15 @@ public:
 	CIRCDDBMultiClientQuery(const std::string& user,
 				const std::string& repeater,
 				const std::string& gateway,
-				const std::string& address,
+				const CIPAddresses& addresses,
 				const std::string& timestamp,
 				const std::string& remotePort,
-				IRCDDB_RESPONSE_TYPE type) :
+				IRCDDB_RESPONSE_TYPE type, const std::string& natAddress = "") :
 		m_user(user),
 		m_repeater(repeater),
 		m_gateway(gateway),
-		m_address(address),
+		m_addresses(addresses),
+		m_natAddress(natAddress),
 		m_timestamp(timestamp),
 		m_remotePort(remotePort),
 		m_type(type),
@@ -69,10 +70,8 @@ public:
 		return m_gateway;
 	}
 
-	std::string getAddress() const
-	{
-		return m_address;
-	}
+	const CIPAddresses& getAddresses() const { return m_addresses; }
+	const std::string& getNATAddress() const { return m_natAddress; }
 
 	std::string getTimestamp() const
 	{
@@ -96,21 +95,33 @@ public:
 		return m_responseCount;
 	}
 
-	/*
-		Updates the entry, but only if the timestamp is newer. 
-	*/
-	void Update(const std::string& user, const std::string& repeater, const std::string& gateway, const std::string& address, const std::string& timestamp, const std::string& remotePort)
+	void Update(const std::string& user, const std::string& repeater, const std::string& gateway, const CIPAddresses& addresses, const std::string& timestamp, const std::string& remotePort)
 	{
-		//wxLogMessage("Before : %s"), toString());
-		if (timestamp.empty() || timestamp.compare(m_timestamp) >= 0) {
-			m_user = user;
-			m_repeater = repeater;
-			m_gateway = gateway;
-			m_timestamp = timestamp;
-			m_remotePort = remotePort;
-			m_address = address;
+		// A negative reply must not erase a route from another network.
+		if (!m_addresses.empty() && addresses.empty())
+			return;
+
+		// An older report can fill a missing family only for the same route.
+		const bool sameRoute = gateway == m_gateway && repeater == m_repeater;
+		if (!m_addresses.empty() && !timestamp.empty() && timestamp < m_timestamp) {
+			if (sameRoute) {
+				if (!m_addresses.getAddress4().isValid())
+					m_addresses.add(addresses.getAddress4());
+				if (!m_addresses.getAddress6().isValid())
+					m_addresses.add(addresses.getAddress6());
+			}
+			return;
 		}
-		//wxLogMessage("After : %s"), toString());
+
+		if (!sameRoute)
+			m_addresses = CIPAddresses();
+		m_addresses.add(addresses.getAddress4());
+		m_addresses.add(addresses.getAddress6());
+		m_user = user;
+		m_repeater = repeater;
+		m_gateway = gateway;
+		m_timestamp = timestamp;
+		m_remotePort = remotePort;
 	}
 
 	IRCDDB_RESPONSE_TYPE getType()
@@ -121,7 +132,7 @@ public:
 	std::string toString()
 	{
 		std::stringstream strStream;
-		strStream << m_user << " " << m_repeater << " " << m_gateway << " " << m_address << " " << m_timestamp;
+		strStream << m_user << " " << m_repeater << " " << m_gateway << " " << m_addresses.toString() << " " << m_timestamp;
 		return strStream.str();
 	}
 
@@ -129,7 +140,8 @@ private:
 	std::string m_user;
 	std::string m_repeater;
 	std::string m_gateway;
-	std::string m_address;
+	CIPAddresses m_addresses;
+	std::string m_natAddress;
 	std::string m_timestamp;
 	std::string m_remotePort;
 	IRCDDB_RESPONSE_TYPE m_type;
@@ -161,10 +173,10 @@ public:
 	virtual bool notifyRepeaterDextraNatTraversal(const std::string& repeater, unsigned int myPort);
 	virtual bool notifyRepeaterDPlusNatTraversal(const std::string& repeater, unsigned int myPort);
 	virtual IRCDDB_RESPONSE_TYPE getMessageType();
-	virtual bool receiveRepeater(std::string & repeaterCallsign, std::string & gatewayCallsign, std::string & address);
-	virtual bool receiveGateway(std::string & gatewayCallsign, std::string & address);
-	virtual bool receiveUser(std::string & userCallsign, std::string & repeaterCallsign, std::string & gatewayCallsign, std::string & address);
-	virtual bool receiveUser(std::string & userCallsign, std::string & repeaterCallsign, std::string & gatewayCallsign, std::string & address, std::string & timeStamp);
+	virtual bool receiveRepeater(std::string & repeaterCallsign, std::string & gatewayCallsign, CIPAddresses& addresses);
+	virtual bool receiveGateway(std::string & gatewayCallsign, CIPAddresses& addresses);
+	virtual bool receiveUser(std::string & userCallsign, std::string & repeaterCallsign, std::string & gatewayCallsign, CIPAddresses& addresses);
+	virtual bool receiveUser(std::string & userCallsign, std::string & repeaterCallsign, std::string & gatewayCallsign, CIPAddresses& addresses, std::string & timeStamp);
 	virtual bool receiveNATTraversalG2(std::string& address);
 	virtual bool receiveNATTraversalDextra(std::string& address, std::string& remotePort);
 	virtual bool receiveNATTraversalDPlus(std::string& address, std::string& remotePort);

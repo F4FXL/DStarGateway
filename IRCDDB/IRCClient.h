@@ -5,6 +5,8 @@ Copyright (C) 2010-2011   Michael Dirska, DL1BFF (dl1bff@mdx.de)
 Copyright (C) 2011,2012   Jonathan Naylor, G4KLX
 Copyright (c) 2017 by Thomas A. Early N7TAE
 
+Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
+
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
 the Free Software Foundation, either version 2 of the License, or
@@ -25,16 +27,21 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #include <thread>
 #include <atomic>   
 
+#include "IPSelection.h"
 #include "IRCReceiver.h"
 #include "IRCMessageQueue.h"
 #include "IRCProtocol.h"
 #include "IRCApplication.h"
 
-class IRCClient 
+class CTCPReaderWriterClient;
+
+class IRCClient
 {
 public:
-	IRCClient( IRCApplication *app, const std::string& update_channel, const std::string& hostName, unsigned int port, const std::string& callsign,
-															const std::string& password, const std::string& versionInfo, const std::string& localAddr);
+	IRCClient(IRCApplication *app, const std::string& update_channel, const std::string& hostName,
+	          unsigned int port, const std::string& callsign, const std::string& password,
+	          const std::string& versionInfo, const std::string& address4, const std::string& address6,
+	          uint8_t ipFlags);
 	~IRCClient();
 	void startWork();
 	void stopWork();
@@ -43,16 +50,16 @@ protected:
 	void Entry();
 
 private:
-	char m_host_name[100];
-	char m_local_addr[100];
+	bool waitTicks(unsigned int ticks);
+	void runSession(CTCPReaderWriterClient& socket);
+
+	std::string m_hostName;
+	std::string m_address4;
+	std::string m_address6;
+	const uint8_t m_ipFlags;
 	unsigned int m_port;
-	std::string m_callsign;
-	std::string m_password;
 	std::atomic<bool> m_terminateThread{false};
 
-	IRCReceiver *m_recv;
-	IRCMessageQueue *m_recvQ;
-	IRCMessageQueue *m_sendQ;
 	IRCProtocol *m_proto;
 	IRCApplication *m_app;
 	std::thread m_thread;

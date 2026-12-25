@@ -1,6 +1,6 @@
 /*
  *   Copyright (C) 2011 by Jonathan Naylor G4KLX
- *   Copyright (c) 2021-2022 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -19,28 +19,22 @@
 
 #pragma once
 
-#include "TCPReaderWriterClient.h"
 #include "Thread.h"
-
-#include <netdb.h>
-#include <sys/time.h>
-#include <sys/types.h>
-#include <sys/socket.h>
-#include <unistd.h>
-#include <netinet/in.h>
-#include <netinet/tcp.h>
-#include <arpa/inet.h>
-#include <errno.h>
+#include <memory>
 #include <string>
 
 class CTCPReaderWriterServer : public CThread {
 public:
 	CTCPReaderWriterServer(const std::string& address, unsigned int port);
-	virtual ~CTCPReaderWriterServer();
+	CTCPReaderWriterServer(const std::string& address4, const std::string& address6, unsigned int port);
+	~CTCPReaderWriterServer() override;
+
+	unsigned int getPort() const;
 
 	virtual bool start();
 
 	virtual bool write(const unsigned char* buffer, unsigned int length);
+	// Return -1 once at a session boundary so partial blocks can be discarded.
 	virtual int  read(unsigned char* buffer, unsigned int length, unsigned int secs);
 
 	virtual void stop();
@@ -48,14 +42,6 @@ public:
 	virtual void* Entry();
 
 private:
-	std::string                m_address;
-	unsigned short          m_port;
-	int                     m_fd;
-	CTCPReaderWriterClient* m_client;
-	bool                    m_stopped;
-
-	bool    open();
-	int     accept();
-	void    close();
-	in_addr lookup(const std::string& hostname) const;
+	class CImpl;
+	std::unique_ptr<CImpl> m_impl;
 };

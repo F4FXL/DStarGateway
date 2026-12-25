@@ -5,6 +5,8 @@ Copyright (C) 2010-2011   Michael Dirska, DL1BFF (dl1bff@mdx.de)
 Copyright (C) 2011,2012   Jonathan Naylor, G4KLX
 Copyright (c) 2017 by Thomas A. Early
 
+Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
+
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
 the Free Software Foundation, either version 2 of the License, or
@@ -23,6 +25,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #include "IRCClient.h"
 #include "IRCDDBApp.h"
 #include "Utils.h"
+#include "NetUtils.h"
 #include "Log.h"
 
 struct CIRCDDBClientPrivate
@@ -32,12 +35,22 @@ struct CIRCDDBClientPrivate
 };
 
 CIRCDDBClient::CIRCDDBClient(const std::string& hostName, unsigned int port, const std::string& callsign, const std::string& password, const std::string& versionInfo, const std::string& localAddr, bool isQuadNet ) :
+CIRCDDBClient(hostName, port, callsign, password, versionInfo, localAddr.empty() ? "0.0.0.0" : localAddr, "", false, isQuadNet)
+{
+}
+
+CIRCDDBClient::CIRCDDBClient(const std::string& hostName, unsigned int port, const std::string& callsign,
+                             const std::string& password, const std::string& versionInfo, const std::string& address4,
+                             const std::string& address6, bool preferIPv6, bool isQuadNet) :
 m_d(new CIRCDDBClientPrivate),
 m_isQuadNet(isQuadNet)
 {
 	std::string update_channel("#dstar");
+	auto flags = CNetUtils::bindFamilies(CIPAddress(address4), CIPAddress(address6));
+	if (preferIPv6)
+		flags |= IPS_PREFER_IPV6;
 	m_d->m_app = new IRCDDBApp(update_channel);
-	m_d->client = new IRCClient(m_d->m_app, update_channel, hostName, port, callsign, password, versionInfo, localAddr);
+	m_d->client = new IRCClient(m_d->m_app, update_channel, hostName, port, callsign, password, versionInfo, address4, address6, flags);
 }
 
 CIRCDDBClient::~CIRCDDBClient()
@@ -303,7 +316,7 @@ IRCDDB_RESPONSE_TYPE CIRCDDBClient::getMessageType()
 
 // Get a gateway message, as a result of IDRT_REPEATER returned from getMessageType()
 // A false return implies a network error
-bool CIRCDDBClient::receiveRepeater(std::string& repeaterCallsign, std::string& gatewayCallsign, std::string& address)
+bool CIRCDDBClient::receiveRepeater(std::string& repeaterCallsign, std::string& gatewayCallsign, CIPAddresses& addresses)
 {
 	IRCDDB_RESPONSE_TYPE rt = m_d->m_app->getReplyMessageType();
 
@@ -324,22 +337,24 @@ bool CIRCDDBClient::receiveRepeater(std::string& repeaterCallsign, std::string& 
 		return false;
 	}
 
-	if (3 != m->getParamCount()) {
-		CLog::logDebug("CIRCDDBClient::receiveRepeater: unexpected number of message parameters, expected 3, got %d\n", m->getParamCount());
+	if (3 != m->getParamCount() && 4 != m->getParamCount()) {
+		CLog::logDebug("CIRCDDBClient::receiveRepeater: unexpected number of message parameters, expected 3 or 4, got %d\n", m->getParamCount());
 		delete m;
 		return false;
 	}
 
 	repeaterCallsign = m->getParam(0);
 	gatewayCallsign = m->getParam(1);
-	address = m->getParam(2);
+	addresses = CIPAddresses(m->getParam(2));
+	if (m->getParamCount() == 4)
+		addresses.add(CIPAddress(m->getParam(3)));
 	delete m;
 	return true;
 }
 
 // Get a gateway message, as a result of IDRT_GATEWAY returned from getMessageType()
 // A false return implies a network error
-bool CIRCDDBClient::receiveGateway(std::string& gatewayCallsign, std::string& address)
+bool CIRCDDBClient::receiveGateway(std::string& gatewayCallsign, CIPAddresses& addresses)
 {
 	IRCDDB_RESPONSE_TYPE rt = m_d->m_app->getReplyMessageType();
 
@@ -368,20 +383,20 @@ bool CIRCDDBClient::receiveGateway(std::string& gatewayCallsign, std::string& ad
 	}
 
 	gatewayCallsign = m->getParam(0);
-	address = m->getParam(1);
+	addresses = CIPAddresses(m->getParam(1));
 	delete m;
 	return true;
 }
 
 // Get a user message, as a result of IDRT_USER returned from getMessageType()
 // A false return implies a network error
-bool CIRCDDBClient::receiveUser(std::string& userCallsign, std::string& repeaterCallsign, std::string& gatewayCallsign, std::string& address)
+bool CIRCDDBClient::receiveUser(std::string& userCallsign, std::string& repeaterCallsign, std::string& gatewayCallsign, CIPAddresses& addresses)
 {
 	std::string dummy("");
-	return receiveUser(userCallsign, repeaterCallsign, gatewayCallsign, address, dummy);
+	return receiveUser(userCallsign, repeaterCallsign, gatewayCallsign, addresses, dummy);
 }
 
-bool CIRCDDBClient::receiveUser(std::string& userCallsign, std::string& repeaterCallsign, std::string& gatewayCallsign, std::string& address, std::string& timeStamp)
+bool CIRCDDBClient::receiveUser(std::string& userCallsign, std::string& repeaterCallsign, std::string& gatewayCallsign, CIPAddresses& addresses, std::string& timeStamp)
 {
 	IRCDDB_RESPONSE_TYPE rt = m_d->m_app->getReplyMessageType();
 
@@ -412,10 +427,9 @@ bool CIRCDDBClient::receiveUser(std::string& userCallsign, std::string& repeater
 	userCallsign = m->getParam(0);
 	repeaterCallsign = m->getParam(1);
 	gatewayCallsign = m->getParam(2);
-	address = m->getParam(3);
+	addresses = CIPAddresses(m->getParam(3));
 	timeStamp = m->getParam(4);
 
-	//CLog::logTrace("IRC Receive User %s %s %s %s %s", userCallsign.c_str(), repeaterCallsign.c_str(), gatewayCallsign.c_str(), address.c_str(), timeStamp.c_str());
 
 	delete m;
 	return true;

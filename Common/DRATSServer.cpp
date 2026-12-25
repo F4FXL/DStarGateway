@@ -1,4 +1,5 @@
 /*
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *   Copyright (C) 2011-2015 by Jonathan Naylor G4KLX
  *
  *   This program is free software; you can redistribute it and/or modify
@@ -30,15 +31,17 @@
 const unsigned int BUFFER_LENGTH = 30000U;
 
 CDRATSServer::CDRATSServer(const std::string& address, unsigned int port, const std::string& callsign, IRepeaterCallback* handler) :
+CDRATSServer(address.empty() ? "0.0.0.0" : address, "", port, callsign, handler)
+{
+}
+
+CDRATSServer::CDRATSServer(const std::string& address4, const std::string& address6, unsigned int port, const std::string& callsign, IRepeaterCallback* handler) :
 CThread("DRats"),
-m_address(address),
-m_port(port),
+m_socket(address4, address6, port),
 m_callsign(callsign),
 m_handler(handler),
-m_socket(NULL),
-m_stopped(false),
+m_stopped(true),
 m_readState(SS_FIRST),
-m_readBuffer(NULL),
 m_readLength(0U),
 m_readPos(0U),
 m_readEnd(false),
@@ -48,30 +51,30 @@ m_writeBuffer(NULL),
 m_writeLength(0U)
 {
 	assert(handler != NULL);
-	assert(port > 0U);
 
-	m_readBuffer  = new unsigned char[BUFFER_LENGTH];
 	m_writeBuffer = new unsigned char[BUFFER_LENGTH];
 	m_writeText   = new unsigned char[6U];
 }
 
 CDRATSServer::~CDRATSServer()
 {
-	delete[] m_readBuffer;
+	close();
 	delete[] m_writeBuffer;
 	delete[] m_writeText;
 }
 
 bool CDRATSServer::open()
 {
-	m_socket = new CTCPReaderWriterServer(m_address, m_port);
-	bool ret = m_socket->start();
-	if (!ret) {
-		delete m_socket;
-		m_socket = NULL;
+	if (!m_stopped)
+		return true;
+	if (!m_socket.start())
 		return false;
-	}
 
+	m_stopped = false;
+	m_pending.clear();
+	m_readLength = m_readPos = m_writeLength = 0U;
+	m_readEnd = false;
+	m_readState = m_writeState = SS_FIRST;
 	Create();
 	Run();
 
@@ -82,9 +85,9 @@ void CDRATSServer::writeHeader(const CHeaderData&)
 {
 	m_writeState = SS_FIRST;
 
-	if (m_writeLength > 0U && m_socket != NULL) {
+	if (m_writeLength > 0U) {
 		CUtils::dump("From RF", m_writeBuffer, m_writeLength);
-		m_socket->write(m_writeBuffer, m_writeLength);
+		m_socket.write(m_writeBuffer, m_writeLength);
 	}
 
 	m_writeLength = 0U;
@@ -99,9 +102,9 @@ void CDRATSServer::writeData(const CAMBEData& data)
 	}
 
 	if (data.isEnd()) {
-		if (m_writeLength > 0U && m_socket != NULL) {
+		if (m_writeLength > 0U) {
 			CUtils::dump("From RF", m_writeBuffer, m_writeLength);
-			m_socket->write(m_writeBuffer, m_writeLength);
+			m_socket.write(m_writeBuffer, m_writeLength);
 		}
 
 		m_writeLength = 0U;
@@ -142,18 +145,15 @@ void CDRATSServer::writeData(const CAMBEData& data)
 		length = 5U;
 
 	for (unsigned int i = 0U; i < length; i++) {
+		if (m_writeLength == BUFFER_LENGTH) {
+			CLog::logWarning("Discarding oversized D-RATS radio block");
+			m_writeLength = 0U;
+		}
 		m_writeBuffer[m_writeLength++] = m_writeText[i + 1U];
 
-		// Check for [EOB] in the buffer to signal the end of the D-RATS data.
-		// To allow strstr() to run correctly
-		m_writeBuffer[m_writeLength] = 0x00U;
-
-		if (::strstr((char*)m_writeBuffer, "[EOB]") != NULL) {
-			if (m_socket != NULL) {
-				CUtils::dump("From RF", m_writeBuffer, m_writeLength);
-				m_socket->write(m_writeBuffer, m_writeLength);
-			}
-
+		if (m_writeLength >= 5U && ::memcmp(m_writeBuffer + m_writeLength - 5U, "[EOB]", 5U) == 0) {
+			CUtils::dump("From RF", m_writeBuffer, m_writeLength);
+			m_socket.write(m_writeBuffer, m_writeLength);
 			m_writeLength = 0U;
 		}
 	}
@@ -161,9 +161,9 @@ void CDRATSServer::writeData(const CAMBEData& data)
 
 void CDRATSServer::writeEnd()
 {
-	if (m_writeLength > 0U && m_socket != NULL) {
+	if (m_writeLength > 0U) {
 		CUtils::dump("From RF", m_writeBuffer, m_writeLength);
-		m_socket->write(m_writeBuffer, m_writeLength);
+		m_socket.write(m_writeBuffer, m_writeLength);
 	}
 
 	m_writeLength = 0U;
@@ -333,8 +333,6 @@ void* CDRATSServer::Entry()
 			Sleep(50UL);
 		}
 
-		if (m_socket != NULL)
-			m_socket->stop();
 #ifndef DEBUG_DSTARGW
 	}
 	catch (std::exception& e) {
@@ -353,32 +351,50 @@ void* CDRATSServer::Entry()
 
 void CDRATSServer::close()
 {
-	m_stopped = true;
-
-	Wait();
+	if (!m_stopped.exchange(true)) {
+		Wait();
+		m_socket.stop();
+	}
 }
 
 void CDRATSServer::serviceSocket()
 {
-	if (m_socket == NULL) {
-		m_readLength  = 0U;
-		m_readPos     = 0U;
-		m_readEnd     = false;
+	// Keep the current block stable while it is being transmitted over RF.
+	if (m_readEnd)
+		return;
+
+	// One TCP read may contain several blocks or only part of a marker.
+	auto end = m_pending.find("[EOB]");
+	if (end == std::string::npos) {
+		unsigned char buffer[4096];
+		const int len = m_socket.read(buffer, sizeof(buffer), 0U);
+		if (len < 0) {
+			// A new client must never inherit an incomplete block.
+			m_pending.clear();
+			return;
+		}
+		if (len == 0)
+			return;
+		m_pending.append(reinterpret_cast<const char*>(buffer), len);
+		end = m_pending.find("[EOB]");
+	}
+
+	if (end == std::string::npos) {
+		if (m_pending.size() >= BUFFER_LENGTH) {
+			CLog::logWarning("Discarding oversized D-RATS TCP block");
+			m_pending.clear();
+		}
 		return;
 	}
 
-	int len = m_socket->read(m_readBuffer + m_readLength, BUFFER_LENGTH - m_readLength, 0U);
-	if (len > 0) {
-		m_readLength += len;
-
-		if (!m_readEnd) {
-			// To allow strstr() to run correctly
-			m_readBuffer[m_readLength] = 0x00U;
-
-			if (::strstr((char*)m_readBuffer, "[EOB]") != NULL) {
-				CUtils::dump("To RF", m_readBuffer, m_readLength);
-				m_readEnd = true;
-			}
-		}
+	const auto length = end + 5U;
+	if (length <= BUFFER_LENGTH) {
+		m_readBuffer.assign(m_pending, 0U, length);
+		m_readLength = length;
+		m_readEnd = true;
+		CUtils::dump("To RF", reinterpret_cast<const unsigned char*>(m_readBuffer.data()), m_readLength);
+	} else {
+		CLog::logWarning("Discarding oversized D-RATS TCP block");
 	}
+	m_pending.erase(0U, length);
 }

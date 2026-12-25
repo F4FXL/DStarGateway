@@ -1,4 +1,5 @@
 /*
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *   Copyright (C) 2010-2015 by Jonathan Naylor G4KLX
  *
  *   This program is free software; you can redistribute it and/or modify
@@ -18,11 +19,14 @@
 
 #include "RepeaterHandler.h"
 #include "DExtraHandler.h"
+#include "CacheManager.h"
 #include "DStarDefines.h"
 #include "Utils.h"
 #include "Log.h"
+#include <memory>
 #include "StringUtils.h"
 
+CCacheManager* CDExtraHandler::m_cache = nullptr;
 unsigned int                CDExtraHandler::m_maxReflectors = 0U;
 unsigned int                CDExtraHandler::m_maxDongles = 0U;
 CDExtraHandler**            CDExtraHandler::m_reflectors = NULL;
@@ -39,12 +43,11 @@ CCallsignList*              CDExtraHandler::m_whiteList = NULL;
 CCallsignList*              CDExtraHandler::m_blackList = NULL;
 
 
-CDExtraHandler::CDExtraHandler(IReflectorCallback* handler, const std::string& reflector, const std::string& repeater, CDExtraProtocolHandler* protoHandler, const in_addr& address, unsigned int port, DIRECTION direction) :
+CDExtraHandler::CDExtraHandler(IReflectorCallback* handler, const std::string& reflector, const std::string& repeater, CDExtraProtocolHandler* protoHandler, const CIPEndpoint& peer, DIRECTION direction) :
 m_reflector(reflector),
 m_repeater(repeater),
 m_handler(protoHandler),
-m_yourAddress(address),
-m_yourPort(port),
+m_peer(peer),
 m_direction(direction),
 m_linkState(DEXTRA_LINKING),
 m_destination(handler),
@@ -60,7 +63,7 @@ m_header(NULL)
 {
 	assert(protoHandler != NULL);
 	assert(handler != NULL);
-	assert(port > 0U);
+	assert(peer.getPort() > 0U);
 
 	m_pollInactivityTimer.start();
 
@@ -76,12 +79,11 @@ m_header(NULL)
 	}
 }
 
-CDExtraHandler::CDExtraHandler(CDExtraProtocolHandler* protoHandler, const std::string& reflector, const in_addr& address, unsigned int port, DIRECTION direction) :
+CDExtraHandler::CDExtraHandler(CDExtraProtocolHandler* protoHandler, const std::string& reflector, const CIPEndpoint& peer, DIRECTION direction) :
 m_reflector(reflector),
 m_repeater(),
 m_handler(protoHandler),
-m_yourAddress(address),
-m_yourPort(port),
+m_peer(peer),
 m_direction(direction),
 m_linkState(DEXTRA_LINKING),
 m_destination(NULL),
@@ -96,7 +98,7 @@ m_inactivityTimer(1000U, NETWORK_TIMEOUT),
 m_header(NULL)
 {
 	assert(protoHandler != NULL);
-	assert(port > 0U);
+	assert(peer.getPort() > 0U);
 
 	m_pollInactivityTimer.start();
 
@@ -120,10 +122,11 @@ CDExtraHandler::~CDExtraHandler()
 	delete m_header;
 }
 
-void CDExtraHandler::initialise(unsigned int maxReflectors)
+void CDExtraHandler::initialise(unsigned int maxReflectors, CCacheManager& cache)
 {
 	assert(maxReflectors > 0U);
 
+	m_cache = &cache;
 	m_maxReflectors = maxReflectors;
 
 	m_reflectors = new CDExtraHandler*[m_maxReflectors];
@@ -227,34 +230,31 @@ std::string CDExtraHandler::getDongles()
 	return dongles;
 }
 
+bool CDExtraHandler::matches(const CIPEndpoint& peer, unsigned int localPort) const
+{
+	return m_peer == peer && m_handler->getPort() == localPort;
+}
+
 void CDExtraHandler::process(CHeaderData& header)
 {
-	in_addr   yourAddress = header.getYourAddress();
-	unsigned int yourPort = header.getYourPort();
-
+	const auto peer = header.getDestination();
+	const auto localPort = header.getMyPort();
 	for (unsigned int i = 0U; i < m_maxReflectors; i++) {
 		CDExtraHandler* reflector = m_reflectors[i];
-		if (reflector != NULL) {
-			if (reflector->m_yourAddress.s_addr == yourAddress.s_addr &&
-				reflector->m_yourPort           == yourPort)
-				reflector->processInt(header);
-		}
-	}	
+		if (reflector != NULL && reflector->matches(peer, localPort))
+			reflector->processInt(header);
+	}
 }
 
 void CDExtraHandler::process(CAMBEData& data)
 {
-	in_addr   yourAddress = data.getYourAddress();
-	unsigned int yourPort = data.getYourPort();
-
+	const auto peer = data.getDestination();
+	const auto localPort = data.getMyPort();
 	for (unsigned int i = 0U; i < m_maxReflectors; i++) {
 		CDExtraHandler* reflector = m_reflectors[i];
-		if (reflector != NULL) {
-			if (reflector->m_yourAddress.s_addr == yourAddress.s_addr &&
-				reflector->m_yourPort           == yourPort)
-				reflector->processInt(data);
-		}
-	}	
+		if (reflector != NULL && reflector->matches(peer, localPort))
+			reflector->processInt(data);
+	}
 }
 
 void CDExtraHandler::process(const CPollData& poll)
@@ -262,15 +262,13 @@ void CDExtraHandler::process(const CPollData& poll)
 	bool found = false;
 
 	std::string    reflector = poll.getData1();
-	in_addr   yourAddress = poll.getYourAddress();
-	unsigned int yourPort = poll.getYourPort();
+	const auto& peer = poll.getDestination();
 
 	// Check to see if we already have a link
 	for (unsigned int i = 0U; i < m_maxReflectors; i++) {
 		if (m_reflectors[i] != NULL) {
 			if (m_reflectors[i]->m_reflector.substr(0, LONG_CALLSIGN_LENGTH - 1U) == reflector.substr(0, LONG_CALLSIGN_LENGTH - 1U) &&
-				m_reflectors[i]->m_yourAddress.s_addr == yourAddress.s_addr &&
-				m_reflectors[i]->m_yourPort           == yourPort &&
+				m_reflectors[i]->matches(peer, poll.getMyPort()) &&
 				m_reflectors[i]->m_linkState          == DEXTRA_LINKED) {
 				m_reflectors[i]->m_pollInactivityTimer.start();
 				found = true;
@@ -282,7 +280,7 @@ void CDExtraHandler::process(const CPollData& poll)
 		return;
 
 	// A repeater poll arriving here is an error
-	if (!poll.isDongle())
+	if (!poll.isDongle() || m_incoming == NULL || poll.getMyPort() != m_incoming->getPort())
 		return;
 
 	// Check to see if we are allowed to accept it
@@ -300,7 +298,7 @@ void CDExtraHandler::process(const CPollData& poll)
 	// An unmatched poll indicates the need for a new entry
 	CLog::logInfo("New incoming DExtra Dongle from %s", reflector.c_str());
 
-	CDExtraHandler* handler = new CDExtraHandler(m_incoming, reflector, yourAddress, yourPort, DIR_INCOMING);
+	CDExtraHandler* handler = new CDExtraHandler(m_incoming, reflector, peer, DIR_INCOMING);
 
 	found = false;
 
@@ -314,8 +312,8 @@ void CDExtraHandler::process(const CPollData& poll)
 
 	if (found) {
 		// Return the poll
-		CPollData poll(m_callsign, yourAddress, yourPort);
-		m_incoming->writePoll(poll);
+		CPollData reply(m_callsign, peer);
+		m_incoming->writePoll(reply);
 	} else {
 		CLog::logError("No space to add new DExtra Dongle, ignoring");
 		delete handler;
@@ -340,9 +338,10 @@ void CDExtraHandler::process(CConnectData& connect)
 		return;
 	}
 
-	// else if type == CT_LINK1 or type == CT_LINK2
-	in_addr   yourAddress = connect.getYourAddress();
-	unsigned int yourPort = connect.getYourPort();
+	// New links are accepted only on the incoming socket.
+	if (m_incoming == NULL || connect.getMyPort() != m_incoming->getPort())
+		return;
+	const auto& peer = connect.getDestination();
 
 	std::string repeaterCallsign = connect.getRepeater();
 
@@ -355,8 +354,7 @@ void CDExtraHandler::process(CConnectData& connect)
 	for (unsigned int i = 0U; i < m_maxReflectors; i++) {
 		if (m_reflectors[i] != NULL) {
 			if (m_reflectors[i]->m_direction          == DIR_INCOMING &&
-			    m_reflectors[i]->m_yourAddress.s_addr == yourAddress.s_addr &&
-			    m_reflectors[i]->m_yourPort           == yourPort &&
+			    m_reflectors[i]->matches(peer, connect.getMyPort()) &&
 			    m_reflectors[i]->m_repeater == reflectorCallsign &&
 			    m_reflectors[i]->m_reflector == repeaterCallsign)
 				return;
@@ -367,7 +365,7 @@ void CDExtraHandler::process(CConnectData& connect)
 	IReflectorCallback* handler = CRepeaterHandler::findDVRepeater(reflectorCallsign);
 	if (handler == NULL) {
 		CLog::logInfo("DExtra connect to unknown reflector %s from %s", reflectorCallsign.c_str(), repeaterCallsign.c_str());
-		CConnectData reply(repeaterCallsign, reflectorCallsign, CT_NAK, yourAddress, yourPort);
+		CConnectData reply(repeaterCallsign, reflectorCallsign, CT_NAK, peer);
 		m_incoming->writeConnect(reply);
 		return;
 	}
@@ -375,7 +373,7 @@ void CDExtraHandler::process(CConnectData& connect)
 	// A new connect packet indicates the need for a new entry
 	CLog::logInfo("New incoming DExtra link to %s from %s", reflectorCallsign.c_str(), repeaterCallsign.c_str());
 
-	CDExtraHandler* dextra = new CDExtraHandler(handler, repeaterCallsign, reflectorCallsign, m_incoming, yourAddress, yourPort, DIR_INCOMING);
+	CDExtraHandler* dextra = new CDExtraHandler(handler, repeaterCallsign, reflectorCallsign, m_incoming, peer, DIR_INCOMING);
 
 	bool found = false;
 	for (unsigned int i = 0U; i < m_maxReflectors; i++) {
@@ -387,15 +385,15 @@ void CDExtraHandler::process(CConnectData& connect)
 	}
 
 	if (found) {
-		CConnectData reply(repeaterCallsign, reflectorCallsign, CT_ACK, yourAddress, yourPort);
+		CConnectData reply(repeaterCallsign, reflectorCallsign, CT_ACK, peer);
 		m_incoming->writeConnect(reply);
 
 		std::string callsign = repeaterCallsign;
 		callsign[LONG_CALLSIGN_LENGTH - 1U] = ' ';
-		CPollData poll(callsign, yourAddress, yourPort);
+		CPollData poll(callsign, peer);
 		m_incoming->writePoll(poll);
 	} else {
-		CConnectData reply(repeaterCallsign, reflectorCallsign, CT_NAK, yourAddress, yourPort);
+		CConnectData reply(repeaterCallsign, reflectorCallsign, CT_NAK, peer);
 		m_incoming->writeConnect(reply);
 
 		CLog::logError("No space to add new DExtra repeater, ignoring");
@@ -403,14 +401,20 @@ void CDExtraHandler::process(CConnectData& connect)
 	}
 }
 
-void CDExtraHandler::link(IReflectorCallback* handler, const std::string& repeater, const std::string &gateway, const in_addr& address, unsigned int& localPort)
+void CDExtraHandler::link(IReflectorCallback* handler, const std::string& repeater, const std::string &gateway, const CIPEndpoint& peer, unsigned int& localPort)
 {
 	localPort = 0U;
+	if (m_pool == NULL || !peer.getAddress().isValid() || peer.getPort() == 0U)
+		return;
 	CDExtraProtocolHandler* protoHandler = m_pool->getHandler();
 	if (protoHandler == NULL)
 		return;
+	if (!protoHandler->supports(peer.getAddress())) {
+		m_pool->release(protoHandler);
+		return;
+	}
 
-	CDExtraHandler* dextra = new CDExtraHandler(handler, gateway, repeater, protoHandler, address, DEXTRA_PORT, DIR_OUTGOING);
+	CDExtraHandler* dextra = new CDExtraHandler(handler, gateway, repeater, protoHandler, peer, DIR_OUTGOING);
 
 	bool found = false;
 
@@ -424,7 +428,7 @@ void CDExtraHandler::link(IReflectorCallback* handler, const std::string& repeat
 
 	if (found) {
 		localPort = protoHandler->getPort();
-		CConnectData reply(repeater, gateway, CT_LINK1, address, DEXTRA_PORT);
+		CConnectData reply(repeater, gateway, CT_LINK1, peer);
 		protoHandler->writeConnect(reply);
 	} else {
 		CLog::logError("No space to add new DExtra link, ignoring");
@@ -445,7 +449,7 @@ void CDExtraHandler::unlink(IReflectorCallback* handler, const std::string& call
 					CLog::logInfo("Removing outgoing DExtra link %s, %s", reflector->m_repeater.c_str(), reflector->m_reflector.c_str());
 
 					if (reflector->m_linkState == DEXTRA_LINKING || reflector->m_linkState == DEXTRA_LINKED) {
-						CConnectData connect(reflector->m_repeater, reflector->m_yourAddress, reflector->m_yourPort);
+						CConnectData connect(reflector->m_repeater, reflector->m_peer);
 						reflector->m_handler->writeConnect(connect);
 
 						reflector->m_linkState = DEXTRA_UNLINKING;
@@ -460,7 +464,7 @@ void CDExtraHandler::unlink(IReflectorCallback* handler, const std::string& call
 					CLog::logInfo("Removing DExtra link %s, %s", reflector->m_repeater.c_str(), reflector->m_reflector.c_str());
 
 					if (reflector->m_linkState == DEXTRA_LINKING || reflector->m_linkState == DEXTRA_LINKED) {
-						CConnectData connect(reflector->m_repeater, reflector->m_yourAddress, reflector->m_yourPort);
+						CConnectData connect(reflector->m_repeater, reflector->m_peer);
 						reflector->m_handler->writeConnect(connect);
 
 						reflector->m_linkState = DEXTRA_UNLINKING;
@@ -506,7 +510,7 @@ void CDExtraHandler::unlink()
 			if (!reflector->m_repeater.empty()) {
 				CLog::logInfo("Unlinking from DExtra reflector %s", reflector->m_reflector.c_str());
 
-				CConnectData connect(reflector->m_repeater, reflector->m_yourAddress, reflector->m_yourPort);
+				CConnectData connect(reflector->m_repeater, reflector->m_peer);
 				reflector->m_handler->writeConnect(connect);
 
 				reflector->m_linkState = DEXTRA_UNLINKING;
@@ -531,33 +535,32 @@ void CDExtraHandler::writeAMBE(IReflectorCallback* handler, CAMBEData& data, DIR
 	}	
 }
 
-void CDExtraHandler::gatewayUpdate(const std::string& reflector, const std::string& address)
+void CDExtraHandler::gatewayUpdate(const std::string& gateway)
 {
-	std::string gateway = reflector;
-	gateway.resize(LONG_CALLSIGN_LENGTH - 1U);
-
+	std::unique_ptr<CGatewayData> data;
 	for (unsigned int i = 0U; i < m_maxReflectors; i++) {
-		CDExtraHandler* reflector = m_reflectors[i];
-		if (reflector != NULL) {
-			if (reflector->m_reflector.substr(0, LONG_CALLSIGN_LENGTH - 1U) == gateway) {
-				if (!address.empty()) {
-					// A new address, change the value
-					CLog::logInfo("Changing IP address of DExtra gateway or reflector %s to %s", reflector->m_reflector.c_str(), address.c_str());
-					reflector->m_yourAddress.s_addr = ::inet_addr(address.c_str());
-				} else {
-					CLog::logInfo("IP address for DExtra gateway or reflector %s has been removed", reflector->m_reflector.c_str());
+		auto* reflector = m_reflectors[i];
+		if (reflector == nullptr || reflector->m_reflector.empty())
+			continue;
+		if (reflector->m_reflector.compare(0, LONG_CALLSIGN_LENGTH - 1U, gateway, 0, LONG_CALLSIGN_LENGTH - 1U) != 0)
+			continue;
 
-					// No address, this probably shouldn't happen....
-					if (reflector->m_direction == DIR_OUTGOING && reflector->m_destination != NULL)
-						reflector->m_destination->linkFailed(DP_DEXTRA, reflector->m_reflector, false);
-
-					m_stateChange = true;
-
-					delete m_reflectors[i];
-					m_reflectors[i] = NULL;
-				}
-			}
+		// Read one snapshot only if a link uses this gateway.
+		if (data == nullptr) {
+			data.reset(m_cache->findGateway(gateway));
+			if (data == nullptr)
+				return;
 		}
+
+		// An established link keeps its address family and remote port.
+		const auto& peer = reflector->m_peer;
+		const auto& current = peer.getAddress();
+		const auto& updated = current.isIPv6() ? data->getAddress6() : data->getAddress4();
+		if (!updated.isValid() || updated == current || !reflector->m_handler->supports(updated))
+			continue;
+
+		CLog::logInfo("Changing IP address of DExtra gateway or reflector %s to %s", reflector->m_reflector.c_str(), updated.toString().c_str());
+		reflector->m_peer = CIPEndpoint(updated, peer.getPort());
 	}
 }
 
@@ -580,6 +583,11 @@ void CDExtraHandler::finalise()
 		delete m_reflectors[i];
 
 	delete[] m_reflectors;
+	m_reflectors = NULL;
+	m_maxReflectors = 0U;
+	m_cache = nullptr;
+	m_incoming = NULL;
+	m_pool = NULL;
 }
 
 void CDExtraHandler::processInt(CHeaderData& header)
@@ -702,7 +710,7 @@ void CDExtraHandler::processInt(CAMBEData& data)
 	if (m_linkState != DEXTRA_LINKED)
 		return;
 
-	if (m_dExtraId != data.getId())
+	if (m_dExtraId == 0U || m_dExtraId != data.getId())
 		return;
 
 	m_pollInactivityTimer.start();
@@ -732,11 +740,10 @@ void CDExtraHandler::processInt(CAMBEData& data)
 
 bool CDExtraHandler::processInt(CConnectData& connect, CD_TYPE type)
 {
-	in_addr yourAddress   = connect.getYourAddress();
-	unsigned int yourPort = connect.getYourPort();
+	const auto& peer = connect.getDestination();
 	std::string     repeater = connect.getRepeater();
 
-	if (m_yourAddress.s_addr != yourAddress.s_addr || m_yourPort != yourPort)
+	if (!matches(peer, connect.getMyPort()))
 		return false;
 
 	switch (type) {
@@ -827,7 +834,7 @@ bool CDExtraHandler::clockInt(unsigned int ms)
 		if (m_direction == DIR_OUTGOING) {
 			bool reconnect = m_destination->linkFailed(DP_DEXTRA, m_reflector, true);
 			if (reconnect) {
-				CConnectData reply(m_repeater, m_reflector, CT_LINK1, m_yourAddress, m_yourPort);
+				CConnectData reply(m_repeater, m_reflector, CT_LINK1, m_peer);
 				m_handler->writeConnect(reply);
 				m_linkState = DEXTRA_LINKING;
 				m_tryTimer.start(1U);
@@ -844,10 +851,10 @@ bool CDExtraHandler::clockInt(unsigned int ms)
 			if (!m_repeater.empty()) {
 				std::string callsign = m_repeater;
 				callsign[LONG_CALLSIGN_LENGTH - 1U] = ' ';
-				CPollData poll(callsign, m_yourAddress, m_yourPort);
+				CPollData poll(callsign, m_peer);
 				m_handler->writePoll(poll);
 			} else {
-				CPollData poll(m_callsign, m_yourAddress, m_yourPort);
+				CPollData poll(m_callsign, m_peer);
 				m_handler->writePoll(poll);
 			}
 		}
@@ -867,7 +874,7 @@ bool CDExtraHandler::clockInt(unsigned int ms)
 
 	if (m_linkState == DEXTRA_LINKING) {
 		if (m_tryTimer.isRunning() && m_tryTimer.hasExpired()) {
-			CConnectData reply(m_repeater, m_reflector, CT_LINK1, m_yourAddress, m_yourPort);
+			CConnectData reply(m_repeater, m_reflector, CT_LINK1, m_peer);
 			m_handler->writeConnect(reply);
 
 			unsigned int timeout = calcBackoff();
@@ -894,14 +901,14 @@ void CDExtraHandler::writeHeaderInt(IReflectorCallback* handler, CHeaderData& he
 	switch (m_direction) {
 		case DIR_OUTGOING:
 			if (m_destination == handler) {
-				header.setDestination(m_yourAddress, m_yourPort);
+				header.setDestination(m_peer);
 				m_handler->writeHeader(header);
 			}
 			break;
 
 		case DIR_INCOMING:
 			if (m_repeater.empty() || m_destination == handler) {
-				header.setDestination(m_yourAddress, m_yourPort);
+				header.setDestination(m_peer);
 				m_handler->writeHeader(header);
 			}
 			break;
@@ -924,14 +931,14 @@ void CDExtraHandler::writeAMBEInt(IReflectorCallback* handler, CAMBEData& data, 
 	switch (m_direction) {
 		case DIR_OUTGOING:
 			if (m_destination == handler) {
-				data.setDestination(m_yourAddress, m_yourPort);
+				data.setDestination(m_peer);
 				m_handler->writeAMBE(data);
 			}
 			break;
 
 		case DIR_INCOMING:
 			if (m_repeater.empty() || m_destination == handler) {
-				data.setDestination(m_yourAddress, m_yourPort);
+				data.setDestination(m_peer);
 				m_handler->writeAMBE(data);
 			}
 			break;

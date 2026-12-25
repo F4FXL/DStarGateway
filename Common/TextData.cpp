@@ -1,7 +1,7 @@
 /*
  *   Copyright (C) 2010,2012,2013 by Jonathan Naylor G4KLX
  *   Copyright (c) 2017 by Thomas A. Early N7TAE
- *   Copyright (c) 2021 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -25,15 +25,19 @@
 #include "DStarDefines.h"
 #include "Utils.h"
 
-CTextData::CTextData(LINK_STATUS status, const std::string& reflector, const std::string& text, const in_addr& address, unsigned int port, bool temporary) :
+CTextData::CTextData(const std::string& text, const CIPEndpoint& destination, bool temporary) :
+CTextData(LS_NONE, "", text, destination, temporary)
+{
+}
+
+CTextData::CTextData(LINK_STATUS status, const std::string& reflector, const std::string& text, const CIPEndpoint& destination, bool temporary) :
 m_status(status),
 m_reflector(NULL),
 m_text(NULL),
-m_address(address),
-m_port(port),
+m_destination(destination),
 m_temporary(temporary)
 {
-	assert(port > 0U);
+	assert(destination.getPort() > 0U);
 
 	m_reflector = new unsigned char[8U];
 	m_text      = new unsigned char[20U];
@@ -45,26 +49,6 @@ m_temporary(temporary)
 		for (unsigned int i = 0U; i < reflector.size() && i < 8U; i++)
 			m_reflector[i] = reflector.at(i);
 	}
-
-	for (unsigned int i = 0U; i < text.size() && i < 20U; i++)
-		m_text[i] = text.at(i);
-}
-
-CTextData::CTextData(const std::string& text, const in_addr& address, unsigned int port, bool temporary) :
-m_status(LS_NONE),
-m_reflector(NULL),
-m_text(NULL),
-m_address(address),
-m_port(port),
-m_temporary(temporary)
-{
-	assert(port > 0U);
-
-	m_reflector = new unsigned char[8U];
-	m_text      = new unsigned char[20U];
-
-	::memset(m_reflector, ' ', 8U);
-	::memset(m_text, ' ', 20U);
 
 	for (unsigned int i = 0U; i < text.size() && i < 20U; i++)
 		m_text[i] = text.at(i);
@@ -99,12 +83,7 @@ unsigned int CTextData::getHBRepeaterData(unsigned char *data, unsigned int leng
 	}
 }
 
-in_addr CTextData::getAddress() const
-{
-	return m_address;
-}
-
 unsigned int CTextData::getPort() const
 {
-	return m_port;
+	return m_destination.getPort();
 }

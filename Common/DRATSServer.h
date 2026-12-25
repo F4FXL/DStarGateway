@@ -1,4 +1,5 @@
 /*
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *   Copyright (C) 2011,2012 by Jonathan Naylor G4KLX
  *
  *   This program is free software; you can redistribute it and/or modify
@@ -26,12 +27,15 @@
 #include "Defs.h"
 #include "Thread.h"
 
+#include <atomic>
 #include <string>
 
 class CDRATSServer : public CThread {
 public:
 	CDRATSServer(const std::string& address, unsigned int port, const std::string& callsign, IRepeaterCallback* handler);
-	virtual ~CDRATSServer();
+	CDRATSServer(const std::string& address4, const std::string& address6, unsigned int port, const std::string& callsign, IRepeaterCallback* handler);
+	~CDRATSServer() override;
+	unsigned int getPort() const { return m_socket.getPort(); }
 
 	virtual bool open();
 
@@ -44,14 +48,13 @@ public:
 	virtual void* Entry();
 
 private:
-	std::string                   m_address;
-	unsigned int               m_port;
+	CTCPReaderWriterServer     m_socket;
 	std::string                   m_callsign;
 	IRepeaterCallback*         m_handler;
-	CTCPReaderWriterServer*    m_socket;
-	bool                       m_stopped;
+	std::atomic<bool>          m_stopped;
 	SLOWDATA_STATE             m_readState;
-	unsigned char*             m_readBuffer;
+	std::string                m_pending;
+	std::string                m_readBuffer;
 	unsigned int               m_readLength;
 	unsigned int               m_readPos;
 	bool                       m_readEnd;

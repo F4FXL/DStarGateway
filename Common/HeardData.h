@@ -1,7 +1,7 @@
 /*
  *   Copyright (C) 2012,2013 by Jonathan Naylor G4KLX
  *   Copyright (c) 2017 by Thomas A. Early N7TAE
- *   Copyright (c) 2021 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -19,10 +19,10 @@
  */
 
 #pragma once
-#include <netinet/in.h>
 
 #include "DStarDefines.h"
 #include "HeaderData.h"
+#include "IPEndpoint.h"
 
 class CHeardData {
 public:
@@ -31,16 +31,16 @@ public:
 	CHeardData(const CHeaderData& data, const std::string& repeater, const std::string& reflector);
 	~CHeardData();
 
-	bool setIcomRepeaterData(const unsigned char* data, unsigned int length, const in_addr& address, unsigned int port);
+	bool setIcomRepeaterData(const unsigned char* data, unsigned int length, const CIPEndpoint& sender);
 
 	unsigned int getCCSData(unsigned char* data, unsigned int length) const;
 
 	std::string     getRepeater() const;
 	std::string     getUser() const;
 
-	void setDestination(const in_addr& address, unsigned int port);
+	void setDestination(const CIPEndpoint& destination) { m_destination = destination; }
+	const CIPEndpoint& getDestination() const { return m_destination; }
 
-	in_addr      getAddress() const;
 	unsigned int getPort() const;
 
 private:
@@ -48,6 +48,5 @@ private:
 	std::string  m_repeater;
 	std::string  m_user;
 	std::string  m_ext;
-	in_addr      m_address;
-	unsigned int m_port;
+	CIPEndpoint  m_destination;
 };

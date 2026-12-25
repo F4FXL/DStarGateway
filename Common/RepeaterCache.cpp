@@ -1,7 +1,7 @@
 /*
  *   Copyright (C) 2010 by Jonathan Naylor G4KLX
  *   Copyright (c) 2017 by Thomas A. Early N7TAE
- *   Copyright (c) 2021 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -19,6 +19,7 @@
  */
 
 #include "RepeaterCache.h"
+#include "DStarDefines.h"
 
 CRepeaterCache::CRepeaterCache()
 {
@@ -32,19 +33,26 @@ CRepeaterCache::~CRepeaterCache()
 
 CRepeaterRecord* CRepeaterCache::find(const std::string& repeater)
 {
-	return m_cache[repeater];
+	const auto it = m_cache.find(repeater);
+	return it == m_cache.end() ? nullptr : it->second;
 }
 
 void CRepeaterCache::update(const std::string& repeater, const std::string& gateway)
 {
-	CRepeaterRecord* rec = m_cache[repeater];
+	// Only non-standard gateway assignments need a cache entry.
+	const auto it = m_cache.find(repeater);
+	if (repeater.compare(0, LONG_CALLSIGN_LENGTH - 1U, gateway, 0, LONG_CALLSIGN_LENGTH - 1U) == 0) {
+		if (it != m_cache.end()) {
+			delete it->second;
+			m_cache.erase(it);
+		}
+		return;
+	}
 
-	if (rec == NULL)
-		// A brand new record is needed
+	if (it == m_cache.end())
 		m_cache[repeater] = new CRepeaterRecord(repeater, gateway);
 	else
-		// Update an existing record
-		rec->setGateway(gateway);
+		it->second->setGateway(gateway);
 }
 
 unsigned int CRepeaterCache::getCount() const

@@ -1,7 +1,7 @@
 /*
  *   Copyright (C) 2010,2011,2012 by Jonathan Naylor G4KLX
  *   Copyright (c) 2017 by Thomas A. Early N7TAE
- *   Copyright (c) 2021 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -32,105 +32,115 @@ CCacheManager::~CCacheManager()
 {
 }
 
-// returns a new CUserData if there is a user and a and gateway
-CUserData *CCacheManager::findUser(const std::string& user)
+bool CCacheManager::updateAddress(const std::string& gateway, const CIPAddresses& addresses, DSTAR_PROTOCOL protocol, bool addrLock, bool protoLock)
 {
-	mux.lock();
-	CUserRecord *ur = m_userCache.find(user);
-	if (ur == NULL) {
-		mux.unlock();
-		return NULL;
+	// Announcements may update either family or both in one reply.
+	if (addresses.empty())
+		return false;
+
+	CIPAddress address4, address6;
+	const auto* record = m_gatewayCache.find(gateway);
+	// A directory announcement cannot change a protocol locked by the Hosts file.
+	if (!addrLock && record != nullptr) {
+		// A directory confirming the protocol can also supply just one family.
+		const bool protocolChanged = !protoLock && !record->isProtocolLocked() &&
+									record->getProtocol() != protocol;
+
+		if (!protocolChanged) {
+			address4 = record->getAddress4();
+			address6 = record->getAddress6();
+		}
 	}
 
-	std::string gateway(ur->getRepeater()); // it's not a gateway yet
-	CRepeaterRecord *rr = m_repeaterCache.find(gateway);
-	if (rr == NULL) {
-		gateway = ur->getRepeater();
-		gateway.resize(LONG_CALLSIGN_LENGTH - 1U, ' ');
-		gateway.push_back('G');	          // now it's a gateway
-	} else
-		gateway = rr->getGateway();
+	if (addresses.getAddress4().isValid())
+		address4 = addresses.getAddress4();
+	if (addresses.getAddress6().isValid())
+		address6 = addresses.getAddress6();
 
-	CGatewayRecord *gr = m_gatewayCache.find(gateway);
-	if (gr == NULL) {
-		mux.unlock();
-		return NULL;
-	}
-
-	CUserData *userdata =  new CUserData(user, ur->getRepeater(), gr->getGateway(), gr->getAddress());
-	mux.unlock();
-	return userdata;
+	m_gatewayCache.update(gateway, address4, address6, protocol, addrLock, protoLock);
+	return true;
 }
 
-CGatewayData *CCacheManager::findGateway(const std::string& gateway)
+bool CCacheManager::updateHost(const std::string& gateway, const std::vector<CIPAddress>& addresses, DSTAR_PROTOCOL protocol, bool addrLock)
 {
-	mux.lock();
-	CGatewayRecord *gr = m_gatewayCache.find(gateway);
-	if (gr == NULL)
-		return NULL;
-
-	CGatewayData *gatewaydata = new CGatewayData(gateway, gr->getAddress(), gr->getProtocol());
-	mux.unlock();
-	return gatewaydata;
+	// A host refresh replaces both families, including a removed A or AAAA record.
+	const CIPAddresses host(addresses);
+	std::lock_guard<std::mutex> lock(mux);
+	const auto* record = m_gatewayCache.find(gateway);
+	if ((record != nullptr && record->isLocked()) || host.empty())
+		return false;
+	m_gatewayCache.update(gateway, host.getAddress4(), host.getAddress6(), protocol, addrLock, true);
+	return true;
 }
 
-CRepeaterData* CCacheManager::findRepeater(const std::string& repeater)
+CUserData* CCacheManager::findUser(const std::string& user)
 {
-	mux.lock();
-    CRepeaterRecord *rr = m_repeaterCache.find(repeater);
-	std::string gateway;
-	if (rr == NULL) {
-		gateway = repeater;
+	std::lock_guard<std::mutex> lock(mux);
+	const auto* ur = m_userCache.find(user);
+	if (ur == nullptr)
+		return nullptr;
+
+	std::string gateway = ur->getRepeater();
+	const auto* rr = m_repeaterCache.find(gateway);
+	if (rr == nullptr) {
 		gateway.resize(LONG_CALLSIGN_LENGTH - 1U, ' ');
 		gateway.push_back('G');
 	} else {
 		gateway = rr->getGateway();
 	}
 
-	CGatewayRecord *gr = m_gatewayCache.find(gateway);
-	if (gr == NULL) {
-		mux.unlock();
-		return NULL;
+	const auto* gr = m_gatewayCache.find(gateway);
+	if (gr == nullptr)
+		return nullptr;
+	return new CUserData(user, ur->getRepeater(), CGatewayData(*gr));
+}
+
+CGatewayData* CCacheManager::findGateway(const std::string& gateway)
+{
+	std::lock_guard<std::mutex> lock(mux);
+	const auto* gr = m_gatewayCache.find(gateway);
+	if (gr == nullptr)
+		return nullptr;
+	return new CGatewayData(*gr);
+}
+
+CRepeaterData* CCacheManager::findRepeater(const std::string& repeater)
+{
+	std::lock_guard<std::mutex> lock(mux);
+	const auto* rr = m_repeaterCache.find(repeater);
+	std::string gateway = repeater;
+	if (rr == nullptr) {
+		gateway.resize(LONG_CALLSIGN_LENGTH - 1U, ' ');
+		gateway.push_back('G');
+	} else {
+		gateway = rr->getGateway();
 	}
 
-	CRepeaterData *repeaterdata = new CRepeaterData(repeater, gr->getGateway(), gr->getAddress(), gr->getProtocol());
-	mux.unlock();
-	return repeaterdata;
+	const auto* gr = m_gatewayCache.find(gateway);
+	if (gr == nullptr)
+		return nullptr;
+	return new CRepeaterData(repeater, CGatewayData(*gr));
 }
 
-void CCacheManager::updateUser(const std::string& user, const std::string& repeater, const std::string& gateway, const std::string& address, const std::string& timestamp, DSTAR_PROTOCOL protocol, bool addrLock, bool protoLock)
+void CCacheManager::updateUser(const std::string& user, const std::string& repeater, const std::string& gateway, const CIPAddresses& addresses, const std::string& timestamp, DSTAR_PROTOCOL protocol, bool addrLock, bool protoLock)
 {
-	mux.lock();
-	std::string repeater7 = repeater.substr(0, LONG_CALLSIGN_LENGTH - 1U);
-	std::string gateway7  = gateway.substr(0, LONG_CALLSIGN_LENGTH - 1U);
-
+	std::lock_guard<std::mutex> lock(mux);
+	if (!updateAddress(gateway, addresses, protocol, addrLock, protoLock))
+		return;
 	m_userCache.update(user, repeater, timestamp);
-
-	// Only store non-standard repeater-gateway pairs
-	if (repeater7.compare(gateway7))
-		m_repeaterCache.update(repeater, gateway);
-
-	m_gatewayCache.update(gateway, address, protocol, addrLock, protoLock);
-	mux.unlock();
+	m_repeaterCache.update(repeater, gateway);
 }
 
-void CCacheManager::updateRepeater(const std::string& repeater, const std::string& gateway, const std::string& address, DSTAR_PROTOCOL protocol, bool addrLock, bool protoLock)
+void CCacheManager::updateRepeater(const std::string& repeater, const std::string& gateway, const CIPAddresses& addresses, DSTAR_PROTOCOL protocol, bool addrLock, bool protoLock)
 {
-	mux.lock();
-	std::string repeater7 = repeater.substr(0, LONG_CALLSIGN_LENGTH - 1U);
-	std::string gateway7  = gateway.substr(0, LONG_CALLSIGN_LENGTH - 1U);
-
-	// Only store non-standard repeater-gateway pairs
-	if (repeater7.compare(gateway7))
-		m_repeaterCache.update(repeater, gateway);
-
-	m_gatewayCache.update(gateway, address, protocol, addrLock, protoLock);
-	mux.unlock();
+	std::lock_guard<std::mutex> lock(mux);
+	if (!updateAddress(gateway, addresses, protocol, addrLock, protoLock))
+		return;
+	m_repeaterCache.update(repeater, gateway);
 }
 
-void CCacheManager::updateGateway(const std::string& gateway, const std::string& address, DSTAR_PROTOCOL protocol, bool addrLock, bool protoLock)
+void CCacheManager::updateGateway(const std::string& gateway, const CIPAddresses& addresses, DSTAR_PROTOCOL protocol, bool addrLock, bool protoLock)
 {
-	mux.lock();
-	m_gatewayCache.update(gateway, address, protocol, addrLock, protoLock);
-	mux.unlock();
+	std::lock_guard<std::mutex> lock(mux);
+	updateAddress(gateway, addresses, protocol, addrLock, protoLock);
 }

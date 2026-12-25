@@ -1,6 +1,6 @@
 /*
  *   Copyright (C) 2010,2011 by Jonathan Naylor G4KLX
- *   Copyright (c) 2022 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -58,7 +58,8 @@ bool CDGWRemoteControlConfig::loadGateways(CConfig & cfg)
 		TRemoteGateway * gateway = new TRemoteGateway();
 
 		bool ret = cfg.getValue(section, "name", gateway->m_name, 0U, 1024U, section);
-		ret = cfg.getValue(section, "address", gateway->m_address, 0U, 1024U, "127.0.0.1") && ret;
+		ret = cfg.getValue(section, "address", gateway->m_address, 1U, 1024U, "127.0.0.1") && ret;
+		ret = cfg.getValue(section, "preferIPv6", gateway->m_preferIPv6, false) && ret;
 		ret = cfg.getValue(section, "port", gateway->m_port, 1U, 65535U, 4242U) && ret;
 		ret = cfg.getValue(section, "password", gateway->m_password, 0U, 1024U, "") && ret;
 

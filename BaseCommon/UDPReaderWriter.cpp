@@ -1,5 +1,6 @@
 /*
  *   Copyright (C) 2006-2014 by Jonathan Naylor G4KLX
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -16,171 +17,231 @@
  *   Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
  */
 
-#include <cerrno>
-#include <cstring>
-#include <string.h>
 #include "UDPReaderWriter.h"
+#include "AsioAddress.h"
 #include "Log.h"
 #include "NetUtils.h"
 
+#include <boost/asio/ip/udp.hpp>
+#include <boost/asio/ip/v6_only.hpp>
+#include <optional>
+
+using boost::asio::ip::udp;
+using boost::system::error_code;
+
+class CUDPReaderWriter::CImpl {
+public:
+	CImpl(const std::string& address, unsigned int port) :
+		local(address.empty() ? "0.0.0.0" : address), requestedPort(port) {}
+
+	error_code bindSocket(const CIPAddress& address, uint16_t port, IPV6_SOURCE_PREFERENCE source)
+	{
+		udp::endpoint endpoint(CAsioAddress::toNative(address), port);
+		auto& socket = address.isIPv6() ? v6 : v4;
+		error_code ec;
+		socket.open(endpoint.protocol(), ec);
+		if (!ec && address.isIPv6())
+			socket.set_option(boost::asio::ip::v6_only(true), ec);
+		if (!ec && source == IPV6_SOURCE_PREFER_PUBLIC)
+			CNetUtils::preferPublicIPv6(socket.native_handle(), address);
+		if (!ec && port != 0U)
+			socket.set_option(udp::socket::reuse_address(true), ec);
+		if (!ec)
+			socket.bind(endpoint, ec);
+		if (!ec)
+			socket.non_blocking(true, ec);
+		if (!ec) {
+			const auto localEndpoint = socket.local_endpoint(ec);
+			if (!ec)
+				(address.isIPv6() ? boundPort6 : boundPort4) = localEndpoint.port();
+		}
+		if (ec) {
+			error_code ignored;
+			socket.close(ignored);
+		}
+		return ec;
+	}
+
+	int receive(unsigned char* buffer, unsigned int length, udp::endpoint& sender)
+	{
+		if (!v4.is_open() && !v6.is_open())
+			return -1;
+		// Alternate the first socket after each packet to avoid starvation.
+		for (unsigned int i = 0; i < 2U; ++i) {
+			const bool useV6 = i == 0U ? v6First : !v6First;
+			auto& socket = useV6 ? v6 : v4;
+			if (!socket.is_open())
+				continue;
+			error_code ec;
+			auto size = socket.receive_from(boost::asio::buffer(buffer, length), sender, 0, ec);
+			if (ec == boost::asio::error::would_block || ec == boost::asio::error::try_again)
+				continue;
+			if (ec) {
+				CLog::logError("UDP receive on port %u failed: %s", useV6 ? boundPort6 : boundPort4, ec.message().c_str());
+				return -1;
+			}
+			v6First = !useV6;
+			return size == 0U ? -1 : static_cast<int>(size);
+		}
+		return 0;
+	}
+
+	bool send(const unsigned char* buffer, unsigned int length, const udp::endpoint& endpoint)
+	{
+		auto& socket = endpoint.address().is_v6() ? v6 : v4;
+		if (!socket.is_open())
+			return false;
+		error_code ec;
+		auto size = socket.send_to(boost::asio::buffer(buffer, length), endpoint, 0, ec);
+		if (ec)
+			CLog::logError("UDP send on port %u failed: %s", endpoint.address().is_v6() ? boundPort6 : boundPort4, ec.message().c_str());
+		return !ec && size == length;
+	}
+
+	boost::asio::io_context context;
+	udp::socket v4{context};
+	udp::socket v6{context};
+	CIPAddress local;
+	CIPAddress secondary;
+	unsigned int requestedPort;
+	std::optional<unsigned int> secondaryPort;
+	unsigned int boundPort4{0U};
+	unsigned int boundPort6{0U};
+	bool v6First{false};
+};
+
 CUDPReaderWriter::CUDPReaderWriter(const std::string& address, unsigned int port) :
-m_address(address),
-m_port(port),
-m_addr(),
-m_fd(-1)
+	m_impl(std::make_unique<CImpl>(address, port))
 {
 }
 
-CUDPReaderWriter::CUDPReaderWriter() :
-m_address(),
-m_port(0U),
-m_addr(),
-m_fd(-1)
+CUDPReaderWriter::CUDPReaderWriter(const std::string& address4, const std::string& address6, unsigned int port) :
+	CUDPReaderWriter(address4.empty() ? address6 : address4, port)
 {
-}
-
-CUDPReaderWriter::~CUDPReaderWriter()
-{
-}
-
-in_addr CUDPReaderWriter::lookup(const std::string& hostname)
-{
-	in_addr addr;
-	in_addr_t address = ::inet_addr(hostname.c_str());
-	if (address != in_addr_t(-1)) {
-		addr.s_addr = address;
-		return addr;
+	if ((!address4.empty() && !m_impl->local.isIPv4()) ||
+	    (address4.empty() && !m_impl->local.isIPv6())) {
+		m_impl->local = CIPAddress();
+	} else if (!address4.empty() && !address6.empty()) {
+		m_impl->secondary = CIPAddress(address6);
+		if (!m_impl->secondary.isIPv6())
+			m_impl->local = CIPAddress();
 	}
-
-	struct hostent* hp = ::gethostbyname(hostname.c_str());
-	if (hp != NULL) {
-		::memcpy(&addr, hp->h_addr_list[0], sizeof(struct in_addr));
-		return addr;
-	}
-
-	CLog::logWarning("Cannot find address for host %s\n", hostname.c_str());
-
-	addr.s_addr = INADDR_NONE;
-	return addr;
 }
+
+CUDPReaderWriter::CUDPReaderWriter(const std::string& address4, const std::string& address6,
+                                   unsigned int port4, unsigned int port6) :
+	CUDPReaderWriter(address4, address6, address4.empty() ? port6 : port4)
+{
+	if (m_impl->secondary.isValid())
+		m_impl->secondaryPort = port6;
+}
+
+CUDPReaderWriter::CUDPReaderWriter() : CUDPReaderWriter("", 0U) {}
+CUDPReaderWriter::~CUDPReaderWriter() = default;
 
 bool CUDPReaderWriter::open()
 {
-	m_fd = ::socket(PF_INET, SOCK_DGRAM, 0);
-	if (m_fd < 0) {
-		CLog::logError("Cannot create the UDP socket, err: %s\n", strerror(errno));
+	return openSockets(false, IPV6_SOURCE_DEFAULT);
+}
+
+bool CUDPReaderWriter::openWithIPv4Fallback(IPV6_SOURCE_PREFERENCE source)
+{
+	return openSockets(true, source);
+}
+
+uint8_t CUDPReaderWriter::getIPFamilies() const
+{
+	uint8_t flags = IPS_NONE;
+	if (isIPv4Open())
+		flags |= IPS_IPV4;
+	if (isIPv6Open())
+		flags |= IPS_IPV6;
+	return flags;
+}
+
+bool CUDPReaderWriter::isIPv4Open() const { return m_impl->v4.is_open(); }
+bool CUDPReaderWriter::isIPv6Open() const { return m_impl->v6.is_open(); }
+
+bool CUDPReaderWriter::openSockets(bool allowFallback, IPV6_SOURCE_PREFERENCE source)
+{
+	close();
+	const auto& secondary = m_impl->secondary;
+	const auto& secondaryPort = m_impl->secondaryPort;
+	if (!m_impl->local.isValid() || m_impl->requestedPort > UINT16_MAX ||
+	    (secondaryPort && *secondaryPort > UINT16_MAX)) {
+		CLog::logError("Invalid local UDP address or port");
 		return false;
 	}
 
-	if (m_port > 0U) {
-		sockaddr_in addr;
-		::memset(&addr, 0x00, sizeof(sockaddr_in));
-		addr.sin_family      = AF_INET;
-		addr.sin_port        = htons(m_port);
-		addr.sin_addr.s_addr = htonl(INADDR_ANY);
+	auto ec = m_impl->bindSocket(m_impl->local, m_impl->requestedPort, source);
+	if (ec) {
+		CLog::logError("Cannot open UDP socket on %s: %s",
+			CIPEndpoint(m_impl->local, m_impl->requestedPort).toString().c_str(), ec.message().c_str());
+		close();
+		return false;
+	}
 
-		if (m_address.size()) {
-			addr.sin_addr.s_addr = ::inet_addr(m_address.c_str());
-			if (addr.sin_addr.s_addr == INADDR_NONE) {
-				CLog::logError("The address is invalid - %s\n", m_address.c_str());
-				return false;
+	if (secondary.isValid()) {
+		// The single-port API shares the actual port even when the OS chose it.
+		const auto port = secondaryPort.value_or(m_impl->boundPort4);
+		ec = m_impl->bindSocket(secondary, port, source);
+		if (ec) {
+			const auto endpoint = CIPEndpoint(secondary, port).toString();
+			if (allowFallback && (ec == boost::system::errc::address_family_not_supported ||
+			                      ec == boost::system::errc::protocol_not_supported ||
+			                      ec == boost::system::errc::address_not_available)) {
+				CLog::logWarning("UDP %s unavailable (%s), keeping IPv4 only on port %u",
+					endpoint.c_str(), ec.message().c_str(), m_impl->boundPort4);
+				return true;
 			}
-		}
-
-		int reuse = 1;
-		if (::setsockopt(m_fd, SOL_SOCKET, SO_REUSEADDR, (char *)&reuse, sizeof(reuse)) == -1) {
-			CLog::logError("Cannot set the UDP socket option (port: %u), err: %s\n", m_port, strerror(errno));
+			CLog::logError("Cannot open UDP socket on %s: %s", endpoint.c_str(), ec.message().c_str());
+			close();
 			return false;
 		}
-
-		if (::bind(m_fd, (sockaddr*)&addr, sizeof(sockaddr_in)) == -1) {
-			CLog::logError("Cannot bind the UDP address (port: %u), err: %s\n", m_port, strerror(errno));
-			return false;
-		}
+		CLog::logInfo("UDP listening on %s and %s", CIPEndpoint(m_impl->local, m_impl->boundPort4).toString().c_str(),
+			CIPEndpoint(secondary, m_impl->boundPort6).toString().c_str());
 	}
-
 	return true;
 }
-
-int CUDPReaderWriter::read(unsigned char* buffer, unsigned int length, struct sockaddr_storage& addr)
-{
-	// Check that the readfrom() won't block
-	fd_set readFds;
-	FD_ZERO(&readFds);
-	FD_SET(m_fd, &readFds);
-
-	// Return immediately
-	timeval tv;
-	tv.tv_sec  = 0L;
-	tv.tv_usec = 0L;
-
-	int ret = ::select(m_fd + 1, &readFds, NULL, NULL, &tv);
-	if (ret < 0) {
-		CLog::logError("Error returned from UDP select (port: %u), err: %s\n", m_port, strerror(errno));
-		return -1;
-	}
-
-	if (ret == 0)
-		return 0;
-
-	socklen_t size = sizeof(addr);
-
-	ssize_t len = ::recvfrom(m_fd, (char*)buffer, length, 0, (sockaddr *)&addr, &size);
-	if (len <= 0) {
-		CLog::logError("Error returned from recvfrom (port: %u), err: %s\n", m_port, strerror(errno));
-		return -1;
-	}
-
-	return len;
-}
-
-int CUDPReaderWriter::read(unsigned char* buffer, unsigned int length, in_addr& address, unsigned int& port)
-{
-	struct sockaddr_storage addr;
-	auto res = read(buffer, length, addr);
-	
-	if(res >= 0 && addr.ss_family == AF_INET) {
-		address = TOIPV4(addr)->sin_addr;
-		port    = ntohs(TOIPV4(addr)->sin_port);
-	}
-
-	return res;
-}
-
-bool CUDPReaderWriter::write(const unsigned char* buffer, unsigned int length, const in_addr& address, unsigned int port)
-{
-	struct sockaddr_storage addr;
-	::memset(&addr, 0, sizeof(sockaddr_storage));
-
-	addr.ss_family = AF_INET;
-	TOIPV4(addr)->sin_addr = address;
-	TOIPV4(addr)->sin_port = htons(port);
-
-	return write(buffer, length, addr);
-}
-
-bool CUDPReaderWriter::write(const unsigned char* buffer, unsigned int length, const struct sockaddr_storage& addr)
-{
-	ssize_t ret = ::sendto(m_fd, (char *)buffer, length, 0, (sockaddr *)&addr, sizeof(addr));
-	if (ret < 0) {
-		CLog::logError("Error returned from sendto (port: %u), err: %s\n", m_port, strerror(errno));
-		return false;
-	}
-
-	if (ret != ssize_t(length))
-		return false;
-
-	return true;
-}
-
-
 
 void CUDPReaderWriter::close()
 {
-	::close(m_fd);
+	error_code ec;
+	m_impl->v4.close(ec);
+	m_impl->v6.close(ec);
+	m_impl->boundPort4 = 0U;
+	m_impl->boundPort6 = 0U;
+	m_impl->v6First = false;
 }
 
 unsigned int CUDPReaderWriter::getPort() const
 {
-	return m_port;
+	const auto port = getPort(m_impl->local.getFamily());
+	return port ? port : m_impl->requestedPort;
+}
+
+unsigned int CUDPReaderWriter::getPort(CIPAddress::Family family) const
+{
+	switch (family) {
+		case CIPAddress::Family::IPv4: return m_impl->boundPort4;
+		case CIPAddress::Family::IPv6: return m_impl->boundPort6;
+		default: return 0U;
+	}
+}
+
+int CUDPReaderWriter::read(unsigned char* buffer, unsigned int length, CIPEndpoint& sender)
+{
+	udp::endpoint peer;
+	int size = m_impl->receive(buffer, length, peer);
+	if (size > 0)
+		sender = CIPEndpoint(CAsioAddress::fromNative(peer.address()), peer.port());
+	return size;
+}
+
+bool CUDPReaderWriter::write(const unsigned char* buffer, unsigned int length, const CIPEndpoint& destination)
+{
+	if (!destination.getAddress().isValid())
+		return false;
+	return m_impl->send(buffer, length, udp::endpoint(
+		CAsioAddress::toNative(destination.getAddress()), destination.getPort()));
 }

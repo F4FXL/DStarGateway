@@ -1,6 +1,6 @@
 /*
  *   Copyright (C) 2012,2013,2015 by Jonathan Naylor G4KLX
- *   Copyright (c) 2021 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -18,6 +18,7 @@
  */
 
 #include "DPlusProtocolHandler.h"
+#include <cstring>
 #include "Log.h"
 #include "DStarDefines.h"
 #include "Utils.h"
@@ -26,14 +27,12 @@
 
 const unsigned int BUFFER_LENGTH = 1000U;
 
-CDPlusProtocolHandler::CDPlusProtocolHandler(unsigned int port, const std::string& addr) :
-m_socket(addr, port),
+CDPlusProtocolHandler::CDPlusProtocolHandler(unsigned int port, const std::string& addr, const std::string& addr6) :
+m_socket(addr, addr6, port),
 m_type(DP_NONE),
 m_buffer(NULL),
 m_length(0U),
-m_yourAddress(),
-m_yourPort(0U),
-m_myPort(port)
+m_sender()
 {
 	m_buffer = new unsigned char[BUFFER_LENGTH];
 }
@@ -45,12 +44,17 @@ CDPlusProtocolHandler::~CDPlusProtocolHandler()
 
 bool CDPlusProtocolHandler::open()
 {
-	return m_socket.open();
+	return m_socket.openWithIPv4Fallback(IPV6_SOURCE_PREFER_PUBLIC);
 }
 
 unsigned int CDPlusProtocolHandler::getPort() const
 {
-	return m_myPort;
+	return m_socket.getPort();
+}
+
+bool CDPlusProtocolHandler::supports(const CIPAddress& address) const
+{
+	return (address.isIPv4() && m_socket.isIPv4Open()) || (address.isIPv6() && m_socket.isIPv6Open());
 }
 
 bool CDPlusProtocolHandler::writeHeader(const CHeaderData& header)
@@ -63,7 +67,7 @@ bool CDPlusProtocolHandler::writeHeader(const CHeaderData& header)
 #endif
 
 	for (unsigned int i = 0U; i < 5U; i++) {
-		bool res = m_socket.write(buffer, length, header.getYourAddress(), header.getYourPort());
+		bool res = m_socket.write(buffer, length, header.getDestination());
 		if (!res)
 			return false;
 	}
@@ -80,7 +84,7 @@ bool CDPlusProtocolHandler::writeAMBE(const CAMBEData& data)
 	CUtils::dump("Sending Data", buffer, length);
 #endif
 
-	return m_socket.write(buffer, length, data.getYourAddress(), data.getYourPort());
+	return m_socket.write(buffer, length, data.getDestination());
 }
 
 bool CDPlusProtocolHandler::writePoll(const CPollData& poll)
@@ -92,7 +96,7 @@ bool CDPlusProtocolHandler::writePoll(const CPollData& poll)
 	CUtils::dump("Sending Poll", buffer, length);
 #endif
 
-	return m_socket.write(buffer, length, poll.getYourAddress(), poll.getYourPort());
+	return m_socket.write(buffer, length, poll.getDestination());
 }
 
 bool CDPlusProtocolHandler::writeConnect(const CConnectData& connect)
@@ -104,18 +108,23 @@ bool CDPlusProtocolHandler::writeConnect(const CConnectData& connect)
 	CUtils::dump("Sending Connect", buffer, length);
 #endif
 
-	return m_socket.write(buffer, length, connect.getYourAddress(), connect.getYourPort());
+	return m_socket.write(buffer, length, connect.getDestination());
 }
 
 void CDPlusProtocolHandler::traverseNat(const std::string& address, unsigned int remotePort)
 {
-	unsigned char buffer = 0x00U;
-	
-	in_addr addr = CUDPReaderWriter::lookup(address);
+	if (remotePort == 0U || remotePort > UINT16_MAX)
+		return;
 
-	CLog::logInfo("DPlus Punching hole to %s:%u", address.c_str(), remotePort);
-
-	m_socket.write(&buffer, 1U, addr, remotePort);
+	const unsigned char buffer = 0x00U;
+	for (const auto& candidate : CIPAddress::resolve(address)) {
+		if (!supports(candidate))
+			continue;
+		const CIPEndpoint peer(candidate, remotePort);
+		CLog::logInfo("DPlus Punching hole to %s", peer.toString().c_str());
+		if (m_socket.write(&buffer, 1U, peer))
+			return;
+	}
 }
 
 DPLUS_TYPE CDPlusProtocolHandler::read()
@@ -134,44 +143,38 @@ bool CDPlusProtocolHandler::readPackets()
 	m_type = DP_NONE;
 
 	// No more data?
-	int length = m_socket.read(m_buffer, BUFFER_LENGTH, m_yourAddress, m_yourPort);
+	int length = m_socket.read(m_buffer, BUFFER_LENGTH, m_sender);
 	if (length <= 0)
 		return false;
 
 	m_length = length;
+	if (m_sender.getPort() == 0U || m_buffer[0] != m_length)
+		return true;
 
-	if (m_buffer[2] != 'D' || m_buffer[3] != 'S' || m_buffer[4] != 'V' || m_buffer[5] != 'T') {
-		switch (m_length) {
-			case 3U:
-				m_type = DP_POLL;
-				return false;
-			case 5U:
-			case 8U:
-			case 28U:
-				m_type = DP_CONNECT;
-				return false;
-			default:
-				// An unknown type
-				// CUtils::dump("Unknown packet type from D-Plus", m_buffer, m_length);
+	switch (m_length) {
+		case 3U:
+			m_type = DP_POLL;
+			break;
+		case 5U:
+			if (m_buffer[4] > 1U)
 				return true;
-		}
-	} else {
-		// Header or data packet type?
-		if (m_buffer[0] == 0x3A && m_buffer[1] == 0x80) {
-			m_type = DP_HEADER;
-			return false;
-		} else if (m_buffer[0] == 0x1D && m_buffer[1] == 0x80) {
-			m_type = DP_AMBE;
-			return false;
-		} else if (m_buffer[0] == 0x20 && m_buffer[1] == 0x80) {
-			m_type = DP_AMBE;
-			return false;
-		} else {
-			// An unknown type
-			CUtils::dump("Unknown packet type from D-Plus", m_buffer, m_length);
+			m_type = DP_CONNECT;
+			break;
+		case 8U:
+		case 28U:
+			m_type = DP_CONNECT;
+			break;
+		case 29U:
+		case 32U:
+		case 58U:
+			if (m_buffer[1] != 0x80 || ::memcmp(m_buffer + 2U, "DSVT", 4U) != 0)
+				return true;
+			m_type = m_length == 58U ? DP_HEADER : DP_AMBE;
+			break;
+		default:
 			return true;
-		}
 	}
+	return false;
 }
 
 CHeaderData* CDPlusProtocolHandler::readHeader()
@@ -182,7 +185,7 @@ CHeaderData* CDPlusProtocolHandler::readHeader()
 	CHeaderData* header = new CHeaderData;
 
 	// DPlus checksums are unreliable
-	bool res = header->setDPlusData(m_buffer, m_length, false, m_yourAddress, m_yourPort, m_myPort);
+	bool res = header->setDPlusData(m_buffer, m_length, false, m_sender, getPort());
 	if (!res) {
 		delete header;
 		return NULL;
@@ -198,7 +201,7 @@ CAMBEData* CDPlusProtocolHandler::readAMBE()
 
 	CAMBEData* data = new CAMBEData;
 
-	bool res = data->setDPlusData(m_buffer, m_length, m_yourAddress, m_yourPort, m_myPort);
+	bool res = data->setDPlusData(m_buffer, m_length, m_sender, getPort());
 	if (!res) {
 		delete data;
 		return NULL;
@@ -214,7 +217,7 @@ CPollData* CDPlusProtocolHandler::readPoll()
 
 	CPollData* poll = new CPollData;
 
-	bool res = poll->setDPlusData(m_buffer, m_length, m_yourAddress, m_yourPort, m_myPort);
+	bool res = poll->setDPlusData(m_buffer, m_length, m_sender, getPort());
 	if (!res) {
 		delete poll;
 		return NULL;
@@ -230,7 +233,7 @@ CConnectData* CDPlusProtocolHandler::readConnect()
 
 	CConnectData* connect = new CConnectData;
 
-	bool res = connect->setDPlusData(m_buffer, m_length, m_yourAddress, m_yourPort, m_myPort);
+	bool res = connect->setDPlusData(m_buffer, m_length, m_sender, getPort());
 	if (!res) {
 		delete connect;
 		return NULL;

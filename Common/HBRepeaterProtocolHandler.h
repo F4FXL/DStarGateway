@@ -1,6 +1,6 @@
 /*
  *   Copyright (C) 2010-2013 by Jonathan Naylor G4KLX
- *   Copyright (C) 2021 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -20,7 +20,7 @@
 #ifndef	HBRepeaterProtocolHandler_H
 #define	HBRepeaterProtocolHandler_H
 
-#include <netinet/in.h>
+#include "IPEndpoint.h"
 #include <string>
 
 #include "RepeaterProtocolHandler.h"
@@ -37,9 +37,10 @@
 class CHBRepeaterProtocolHandler : public IRepeaterProtocolHandler {
 public:
 	CHBRepeaterProtocolHandler(const std::string& address, unsigned int port);
-	virtual ~CHBRepeaterProtocolHandler();
+	virtual ~CHBRepeaterProtocolHandler() = default;
 
 	virtual bool open();
+	unsigned int getPort() const { return m_socket.getPort(); }
 
 	virtual bool writeHeader(CHeaderData& header);
 	virtual bool writeAMBE(CAMBEData& data);
@@ -61,10 +62,10 @@ public:
 private:
 	CUDPReaderWriter m_socket;
 	REPEATER_TYPE    m_type;
-	unsigned char*   m_buffer;
+	// One extra byte distinguishes an oversized datagram from a full DD packet.
+	unsigned char    m_buffer[CDDData::MAX_HB_LENGTH + 1U];
 	unsigned int     m_length;
-	in_addr          m_address;
-	unsigned int     m_port;
+	CIPEndpoint      m_sender;
 
 	bool readPackets();
 };

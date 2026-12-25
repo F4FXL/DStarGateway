@@ -4,6 +4,7 @@ CIRCDDB - ircDDB client library in C++
 Copyright (C) 2010-2011   Michael Dirska, DL1BFF (dl1bff@mdx.de)
 Copyright (C) 2012        Jonathan Naylor, G4KLX
 Copyright (c) 2017 by Thomas A. Early N7TAE
+Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -35,7 +36,7 @@ class IRCDDBAppPrivate;
 class IRCDDBApp : public IRCApplication
 {
 public:
-	IRCDDBApp(const std::string& update_channel);
+	explicit IRCDDBApp(const std::string& update_channel);
 
 	virtual ~IRCDDBApp();
 

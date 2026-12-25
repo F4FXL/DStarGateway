@@ -1,6 +1,6 @@
 /*
  *   Copyright (C) 2010-2013 by Jonathan Naylor G4KLX
- *   Copyright (C) 2021 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -18,32 +18,20 @@
  */
 
 #include <cassert>
+#include <cstring>
 
 #include "HBRepeaterProtocolHandler.h"
-#include "CCITTChecksum.h"
 #include "DStarDefines.h"
 #include "Utils.h"
 #include "Log.h"
 
-const unsigned int BUFFER_LENGTH = 255U;
-
 CHBRepeaterProtocolHandler::CHBRepeaterProtocolHandler(const std::string& address, unsigned int port) :
 m_socket(address, port),
 m_type(RT_NONE),
-m_buffer(NULL),
 m_length(0U),
-m_address(),
-m_port(0U)
+m_sender()
 {
 	assert(!address.empty());
-	assert(port > 0U);
-
-	m_buffer = new unsigned char[BUFFER_LENGTH];
-}
-
-CHBRepeaterProtocolHandler::~CHBRepeaterProtocolHandler()
-{
-	delete[] m_buffer;
 }
 
 bool CHBRepeaterProtocolHandler::open()
@@ -60,7 +48,7 @@ bool CHBRepeaterProtocolHandler::writeHeader(CHeaderData& header)
 	CUtils::dump("Sending Header", buffer, length);
 	return true;
 #else
-	return m_socket.write(buffer, length, header.getYourAddress(), header.getYourPort());
+	return m_socket.write(buffer, length, header.getDestination());
 #endif
 }
 
@@ -73,20 +61,22 @@ bool CHBRepeaterProtocolHandler::writeAMBE(CAMBEData& data)
 	CUtils::dump("Sending Data", buffer, length);
 	return true;
 #else
-	return m_socket.write(buffer, length, data.getYourAddress(), data.getYourPort());
+	return m_socket.write(buffer, length, data.getDestination());
 #endif
 }
 
 bool CHBRepeaterProtocolHandler::writeDD(CDDData& data)
 {
-	unsigned char buffer[2000U];
-	unsigned int length = data.getHBRepeaterData(buffer, 2000U);
+	unsigned char buffer[CDDData::MAX_HB_LENGTH];
+	unsigned int length = data.getHBRepeaterData(buffer, sizeof(buffer));
+	if (length == 0U)
+		return false;
 
 #if defined(DUMP_TX)
 	CUtils::dump("Sending DD Data", buffer, length);
 	return true;
 #else
-	return m_socket.write(buffer, length, data.getYourAddress(), data.getYourPort());
+	return m_socket.write(buffer, length, data.getDestination());
 #endif
 }
 
@@ -99,7 +89,7 @@ bool CHBRepeaterProtocolHandler::writeText(CTextData& text)
 	CUtils::dump("Sending Text", buffer, length);
 	return true;
 #else
-	return m_socket.write(buffer, length, text.getAddress(), text.getPort());
+	return m_socket.write(buffer, length, text.getDestination());
 #endif
 }
 
@@ -112,7 +102,7 @@ bool CHBRepeaterProtocolHandler::writeStatus(CStatusData& status)
 	CUtils::dump("Sending Status", buffer, length);
 	return true;
 #else
-	return m_socket.write(buffer, length, status.getAddress(), status.getPort());
+	return m_socket.write(buffer, length, status.getDestination());
 #endif
 }
 
@@ -131,55 +121,39 @@ bool CHBRepeaterProtocolHandler::readPackets()
 {
 	m_type = RT_NONE;
 
-	// No more data?
-	int length = m_socket.read(m_buffer, BUFFER_LENGTH, m_address, m_port);
+	const int length = m_socket.read(m_buffer, sizeof(m_buffer), m_sender);
 	if (length <= 0)
 		return false;
 
-	m_length = length;
+	m_length = static_cast<unsigned int>(length);
+	if (m_length < 5U || m_length > CDDData::MAX_HB_LENGTH || ::memcmp(m_buffer, "DSRP", 4U) != 0)
+		return true;
 
-	// Invalid packet type?
-	if (m_buffer[0] == 'D' && m_buffer[1] == 'S' && m_buffer[2] == 'R' && m_buffer[3] == 'P') {
-		// Poll data
-		if (m_buffer[4] == 0x0AU) {
-			m_type = RT_POLL;
-			return false;
-		}
-
-		// Header data
-		else if (m_buffer[4] == 0x20U) {
-			m_type = RT_HEADER;
-			return false;
-		}
-
-		// User data
-		else if (m_buffer[4] == 0x21U) {
-			m_type = RT_AMBE;
-			return false;
-		}
-
-		// DD data
-		else if (m_buffer[4] == 0x24U) {
+	// Check the minimum decoder sizes before dispatch. End frames can be longer.
+	switch (m_buffer[4]) {
+	case 0x0AU:
+		m_type = RT_POLL;
+		break;
+	case 0x20U:
+	case 0x22U:
+		if (m_length >= 49U)
+			m_type = m_buffer[4] == 0x20U ? RT_HEADER : RT_BUSY_HEADER;
+		break;
+	case 0x21U:
+	case 0x23U:
+		if (m_length >= 21U)
+			m_type = m_buffer[4] == 0x21U ? RT_AMBE : RT_BUSY_AMBE;
+		break;
+	case 0x24U:
+		if (m_length >= 60U)
 			m_type = RT_DD;
-			return false;
-		}
-
-		// Busy header data
-		else if (m_buffer[4] == 0x22U) {
-			m_type = RT_BUSY_HEADER;
-			return false;
-		}
-
-		// Busy user data
-		else if (m_buffer[4] == 0x23U) {
-			m_type = RT_BUSY_AMBE;
-			return false;
-		}
+		break;
+	default:
+		CUtils::dump("Unknown packet from the repeater", m_buffer, m_length);
+		break;
 	}
 
-	CUtils::dump("Unknown packet from the Repeater", m_buffer, m_length);
-
-	return true;
+	return m_type == RT_NONE;
 }
 
 CPollData* CHBRepeaterProtocolHandler::readPoll()
@@ -187,9 +161,13 @@ CPollData* CHBRepeaterProtocolHandler::readPoll()
 	if (m_type != RT_POLL)
 		return NULL;
 
-	std::string text = std::string((char*)(m_buffer + 5U));
+	// Some controllers omit the trailing NUL. Never read beyond this poll.
+	std::string text(reinterpret_cast<const char*>(m_buffer + 5U), m_length - 5U);
+	const auto end = text.find('\0');
+	if (end != std::string::npos)
+		text.resize(end);
 
-	return new CPollData(text, m_address, m_port, m_socket.getPort());
+	return new CPollData(text, m_sender, m_socket.getPort());
 }
 
 CHeaderData* CHBRepeaterProtocolHandler::readHeader()
@@ -199,7 +177,7 @@ CHeaderData* CHBRepeaterProtocolHandler::readHeader()
 
 	CHeaderData* header = new CHeaderData;
 
-	bool res = header->setHBRepeaterData(m_buffer, m_length, true, m_address, m_port);
+	bool res = header->setHBRepeaterData(m_buffer, m_length, true, m_sender);
 	if (!res) {
 		CLog::logError("Invalid checksum from the repeater");
 		delete header;
@@ -216,7 +194,7 @@ CAMBEData* CHBRepeaterProtocolHandler::readAMBE()
 
 	CAMBEData* data = new CAMBEData;
 
-	bool res = data->setHBRepeaterData(m_buffer, m_length, m_address, m_port);
+	bool res = data->setHBRepeaterData(m_buffer, m_length, m_sender);
 	if (!res) {
 		CLog::logError("Invalid AMBE data from the repeater");
 		delete data;
@@ -233,7 +211,7 @@ CHeaderData* CHBRepeaterProtocolHandler::readBusyHeader()
 
 	CHeaderData* header = new CHeaderData;
 
-	bool res = header->setHBRepeaterData(m_buffer, m_length, true, m_address, m_port);
+	bool res = header->setHBRepeaterData(m_buffer, m_length, true, m_sender);
 	if (!res) {
 		CLog::logError("Invalid checksum from the repeater");
 		delete header;
@@ -250,7 +228,7 @@ CAMBEData* CHBRepeaterProtocolHandler::readBusyAMBE()
 
 	CAMBEData* data = new CAMBEData;
 
-	bool res = data->setHBRepeaterData(m_buffer, m_length, m_address, m_port);
+	bool res = data->setHBRepeaterData(m_buffer, m_length, m_sender);
 	if (!res) {
 		CLog::logError("Invalid AMBE data from the repeater");
 		delete data;
@@ -272,7 +250,7 @@ CDDData* CHBRepeaterProtocolHandler::readDD()
 
 	CDDData* data = new CDDData;
 
-	bool res = data->setHBRepeaterData(m_buffer, m_length, m_address, m_port);
+	bool res = data->setHBRepeaterData(m_buffer, m_length, m_sender);
 	if (!res) {
 		CLog::logError("Invalid DD data from the repeater");
 		delete data;
@@ -284,5 +262,6 @@ CDDData* CHBRepeaterProtocolHandler::readDD()
 
 void CHBRepeaterProtocolHandler::close()
 {
+	m_type = RT_NONE;
 	m_socket.close();
 }
