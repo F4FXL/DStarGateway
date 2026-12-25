@@ -30,7 +30,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "IRCDDBApp.h"
 #include "Utils.h"
-#include "NetUtils.h"
+#include "IPAddresses.h"
 #include "Log.h"
 
 class IRCDDBAppUserObject
@@ -102,7 +102,6 @@ public:
 	std::string m_currentServer;
 	std::string m_myNick;
 	std::string m_updateChannel;
-	uint8_t m_ipFlags;
 	std::string m_channelTopic;
 	std::string m_bestServer;
 
@@ -132,7 +131,7 @@ public:
 	std::mutex m_moduleWDMutex;
 };
 
-IRCDDBApp::IRCDDBApp(const std::string& u_chan, uint8_t ipFlags)
+IRCDDBApp::IRCDDBApp(const std::string& u_chan)
 	: m_d(new IRCDDBAppPrivate)
 	, m_maxTime((time_t)time(0) - (time_t)(60 * 24 * 60 * 60)) // look 60 days in the past
 {
@@ -146,7 +145,6 @@ IRCDDBApp::IRCDDBApp(const std::string& u_chan, uint8_t ipFlags)
 	m_d->m_myNick = std::string("none");
 
 	m_d->m_updateChannel = u_chan;
-	m_d->m_ipFlags = ipFlags;
 
 	m_d->m_terminateThread = false;
 }
@@ -509,14 +507,12 @@ static void findReflector(const std::string& rptrCall, IRCDDBAppPrivate *d)
 {
 	// Only XRF lookups can be returned as DExtra routes.
 	std::string zonerp_cs;
-	std::string ipAddr;
+	CIPAddresses addresses;
 	if (rptrCall.compare(0, 3, "XRF") != 0) {
 		CLog::logWarning("IRCDDBApp::findReflector: DNS lookup only supports XRF, skipping %s", rptrCall.c_str());
 	} else if (rptrCall.size() == 8U) {
-		const auto addresses = CIPAddress::resolve(rptrCall.substr(0, 6) + ".reflector.ircddb.net");
-		const auto address = CNetUtils::selectAddress(addresses, d->m_ipFlags);
-		if (address.isValid()) {
-			ipAddr = address.toString();
+		addresses = CIPAddresses(CIPAddress::resolve(rptrCall.substr(0, 6) + ".reflector.ircddb.net"));
+		if (!addresses.empty()) {
 			zonerp_cs = rptrCall;
 			zonerp_cs[7] = 'G';
 		}
@@ -526,7 +522,9 @@ static void findReflector(const std::string& rptrCall, IRCDDBAppPrivate *d)
 	IRCMessage *m2 = new IRCMessage("IDRT_REPEATER");
 	m2->addParam(rptrCall);
 	m2->addParam(zonerp_cs);
-	m2->addParam(ipAddr);
+	m2->addParam(addresses.getAddress4().toString());
+	if (addresses.getAddress6().isValid())
+		m2->addParam(addresses.getAddress6().toString());
 	d->m_replyQ.putMessage(m2);
 }
 

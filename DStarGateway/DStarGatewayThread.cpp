@@ -25,6 +25,7 @@
 
 #include "DStarGatewayThread.h"
 #include "IPSelection.h"
+#include <memory>
 #include "DStarGatewayDefs.h"
 #include "RepeaterHandler.h"
 #ifdef USE_STARNET
@@ -121,8 +122,8 @@ m_restrictList(nullptr)
 {
 	CHeaderData::initialise();
 	CG2Handler::initialise(MAX_ROUTES);
-	CDExtraHandler::initialise(MAX_DEXTRA_LINKS);
-	CDPlusHandler::initialise(MAX_DPLUS_LINKS);
+	CDExtraHandler::initialise(MAX_DEXTRA_LINKS, m_cache);
+	CDPlusHandler::initialise(MAX_DPLUS_LINKS, m_cache);
 	CDCSHandler::initialise(MAX_DCS_LINKS);
 	CRepeaterHandler::initialise(MAX_REPEATERS);
 #ifdef USE_STARNET
@@ -549,7 +550,7 @@ void CDStarGatewayThread::addRepeater(const std::string& callsign, const std::st
 	repeater += band;
 
 	// Add a fixed address and protocol for the local repeaters
-	m_cache.updateRepeater(repeater, m_gatewayCallsign, "127.0.0.1", DP_LOOPBACK, true, true);
+	m_cache.updateRepeater(repeater, m_gatewayCallsign, CIPAddresses("127.0.0.1"), DP_LOOPBACK, true, true);
 
 	CLog::logInfo("Adding %s to the cache as a local repeater", repeater.c_str());
 }
@@ -767,52 +768,58 @@ void CDStarGatewayThread::processIrcDDB()
 
 		switch (type) {
 			case IDRT_USER: {
-					std::string user, repeater, gateway, address, timestamp;
-					bool res = m_irc->receiveUser(user, repeater, gateway, address, timestamp);
-					if (!res)
+					std::string user, repeater, gateway, timestamp;
+					CIPAddresses addresses;
+					if (!m_irc->receiveUser(user, repeater, gateway, addresses, timestamp))
 						break;
 
-					CRepeaterHandler::resolveUser(user, repeater, gateway, address);
-					if (!address.empty()) {
-						if(m_logIRCDDB) CLog::logInfo("USER: %s %s %s %s", user.c_str(), repeater.c_str(), gateway.c_str(), address.c_str());
-						m_cache.updateUser(user, repeater, gateway, address, timestamp, DP_DEXTRA, false, false);
-					} else {
-						if(m_logIRCDDB) CLog::logInfo("USER: %s NOT FOUND", user.c_str());
+					if (!addresses.empty()) {
+						if (m_logIRCDDB)
+							CLog::logInfo("USER: %s %s %s %s", user.c_str(), repeater.c_str(), gateway.c_str(), addresses.toString().c_str());
+						m_cache.updateUser(user, repeater, gateway, addresses, timestamp, DP_DEXTRA, false, false);
+					} else if (m_logIRCDDB) {
+						CLog::logInfo("USER: %s NOT FOUND", user.c_str());
 					}
+					std::unique_ptr<CUserData> data(addresses.empty() ? nullptr : m_cache.findUser(user));
+					const auto route = data != nullptr ? CRepeaterHandler::selectAddress(data->getGatewayData(), DP_G2) : CIPAddress();
+					CRepeaterHandler::resolveUser(user, data != nullptr ? data->getRepeater() : repeater, data != nullptr ? data->getGateway() : gateway, route.toString());
 				}
 				break;
 
 			case IDRT_REPEATER: {
-					std::string repeater, gateway, address;
-					bool res = m_irc->receiveRepeater(repeater, gateway, address);
-					if (!res)
+					std::string repeater, gateway;
+					CIPAddresses addresses;
+					if (!m_irc->receiveRepeater(repeater, gateway, addresses))
 						break;
 
-					CRepeaterHandler::resolveRepeater(repeater, gateway, address, DP_DEXTRA);
-					if (!address.empty()){
-						if (m_logIRCDDB) CLog::logInfo("REPEATER: %s %s %s", repeater.c_str(), gateway.c_str(), address.c_str());
-						m_cache.updateRepeater(repeater, gateway, address, DP_DEXTRA, false, false);
+					if (!addresses.empty()) {
+						if (m_logIRCDDB)
+							CLog::logInfo("REPEATER: %s %s %s", repeater.c_str(), gateway.c_str(), addresses.toString().c_str());
+						m_cache.updateRepeater(repeater, gateway, addresses, DP_DEXTRA, false, false);
+					} else if (m_logIRCDDB) {
+						CLog::logInfo("REPEATER: %s NOT FOUND", repeater.c_str());
 					}
-					else{
-						if (m_logIRCDDB) CLog::logInfo("REPEATER: %s NOT FOUND", repeater.c_str());
-					}
+					std::unique_ptr<CRepeaterData> data(addresses.empty() ? nullptr : m_cache.findRepeater(repeater));
+					const auto route = data != nullptr ? CRepeaterHandler::selectAddress(data->getGatewayData(), DP_G2) : CIPAddress();
+					CRepeaterHandler::resolveRepeater(repeater, data != nullptr ? data->getGateway() : gateway, route.toString(), data != nullptr ? data->getProtocol() : DP_DEXTRA);
 				}
 				break;
 
 			case IDRT_GATEWAY: {
-					std::string gateway, address;
-					bool res = m_irc->receiveGateway(gateway, address);
-					if (!res)
+					std::string gateway;
+					CIPAddresses addresses;
+					if (!m_irc->receiveGateway(gateway, addresses))
 						break;
 
-					CDExtraHandler::gatewayUpdate(gateway, address);
-					CDPlusHandler::gatewayUpdate(gateway, address);
+					if (!addresses.empty()) {
+						if (m_logIRCDDB)
+							CLog::logInfo("GATEWAY: %s %s", gateway.c_str(), addresses.toString().c_str());
 
-					if (!address.empty()) {
-						if(m_logIRCDDB) CLog::logInfo("GATEWAY: %s %s", gateway.c_str(), address.c_str());
-						m_cache.updateGateway(gateway, address, DP_DEXTRA, false, false);
-					} else {
-							if(m_logIRCDDB) CLog::logInfo("GATEWAY: %s NOT FOUND", gateway.c_str());
+						m_cache.updateGateway(gateway, addresses, DP_DEXTRA, false, false);
+						CDExtraHandler::gatewayUpdate(gateway);
+						CDPlusHandler::gatewayUpdate(gateway);
+					} else if (m_logIRCDDB) {
+						CLog::logInfo("GATEWAY: %s NOT FOUND", gateway.c_str());
 					}
 				}
 				break;

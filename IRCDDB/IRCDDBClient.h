@@ -126,17 +126,17 @@ public:
 
 	// Get a gateway message, as a result of IDRT_REPEATER returned from getMessageType()
 	// A false return implies a network error
-	bool receiveRepeater(std::string& repeaterCallsign, std::string& gatewayCallsign, std::string& address);
+	bool receiveRepeater(std::string& repeaterCallsign, std::string& gatewayCallsign, CIPAddresses& addresses);
 
 	// Get a gateway message, as a result of IDRT_GATEWAY returned from getMessageType()
 	// A false return implies a network error
-	bool receiveGateway(std::string& gatewayCallsign, std::string& address);
+	bool receiveGateway(std::string& gatewayCallsign, CIPAddresses& addresses);
 
 	// Get a user message, as a result of IDRT_USER returned from getMessageType()
 	// A false return implies a network error
-	bool receiveUser(std::string& userCallsign, std::string& repeaterCallsign, std::string& gatewayCallsign, std::string& address);
+	bool receiveUser(std::string& userCallsign, std::string& repeaterCallsign, std::string& gatewayCallsign, CIPAddresses& addresses);
 
-	bool receiveUser(std::string& userCallsign, std::string& repeaterCallsign, std::string& gatewayCallsign, std::string& address, std::string& timeStamp);
+	bool receiveUser(std::string& userCallsign, std::string& repeaterCallsign, std::string& gatewayCallsign, CIPAddresses& addresses, std::string& timeStamp);
 
     bool receiveNATTraversalG2(std::string& address);
 	bool receiveNATTraversalDextra(std::string& address, std::string& remotePort);

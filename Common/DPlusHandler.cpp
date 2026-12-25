@@ -25,8 +25,10 @@
 #include "DStarDefines.h"
 #include "Utils.h"
 #include "Log.h"
+#include <memory>
 #include "StringUtils.h"
 
+CCacheManager* CDPlusHandler::m_cache = nullptr;
 unsigned int               CDPlusHandler::m_maxReflectors = 0U;
 unsigned int               CDPlusHandler::m_maxDongles = 0U;
 CDPlusHandler**            CDPlusHandler::m_reflectors = NULL;
@@ -114,10 +116,11 @@ CDPlusHandler::~CDPlusHandler()
 	delete m_header;
 }
 
-void CDPlusHandler::initialise(unsigned int maxReflectors)
+void CDPlusHandler::initialise(unsigned int maxReflectors, CCacheManager& cache)
 {
 	assert(maxReflectors > 0U);
 
+	m_cache = &cache;
 	m_maxReflectors = maxReflectors;
 
 	m_reflectors = new CDPlusHandler*[m_maxReflectors];
@@ -458,35 +461,32 @@ void CDPlusHandler::writeAMBE(IReflectorCallback* handler, CAMBEData& data, DIRE
 	}	
 }
 
-void CDPlusHandler::gatewayUpdate(const std::string& gateway, const std::string& address)
+void CDPlusHandler::gatewayUpdate(const std::string& gateway)
 {
-	std::string gatewayBase = gateway;
-	gatewayBase.resize(LONG_CALLSIGN_LENGTH - 1U);
-
+	std::unique_ptr<CGatewayData> data;
 	for (unsigned int i = 0U; i < m_maxReflectors; i++) {
-		CDPlusHandler* reflector = m_reflectors[i];
-		if (reflector != NULL) {
-			if (!reflector->m_reflector.empty() && reflector->m_reflector.substr(0, LONG_CALLSIGN_LENGTH - 1U) == gatewayBase) {
-				if (!address.empty()) {
-					const CIPAddress updated(address);
-					if (!reflector->m_handler->supports(updated))
-						continue;
-					CLog::logInfo("Changing IP address of D-Plus gateway or reflector %s to %s", gatewayBase.c_str(), address.c_str());
-					reflector->m_peer = CIPEndpoint(updated, reflector->m_peer.getPort());
-				} else {
-					CLog::logInfo("IP address for D-Plus gateway or reflector %s has been removed", gatewayBase.c_str());
+		auto* reflector = m_reflectors[i];
+		if (reflector == nullptr || reflector->m_reflector.empty())
+			continue;
+		if (reflector->m_reflector.compare(0, LONG_CALLSIGN_LENGTH - 1U, gateway, 0, LONG_CALLSIGN_LENGTH - 1U) != 0)
+			continue;
 
-					// No address, this probably shouldn't happen....
-					if (reflector->m_direction == DIR_OUTGOING && reflector->m_destination != NULL)
-						reflector->m_destination->linkFailed(DP_DPLUS, reflector->m_reflector, false);
-
-					m_stateChange = true;
-
-					delete m_reflectors[i];
-					m_reflectors[i] = NULL;
-				}
-			}
+		// Read one snapshot only if a link uses this gateway.
+		if (data == nullptr) {
+			data.reset(m_cache->findGateway(gateway));
+			if (data == nullptr)
+				return;
 		}
+
+		// An established link keeps its address family and remote port.
+		const auto& peer = reflector->m_peer;
+		const auto& current = peer.getAddress();
+		const auto& updated = current.isIPv6() ? data->getAddress6() : data->getAddress4();
+		if (!updated.isValid() || updated == current || !reflector->m_handler->supports(updated))
+			continue;
+
+		CLog::logInfo("Changing IP address of D-Plus gateway or reflector %s to %s", reflector->m_reflector.c_str(), updated.toString().c_str());
+		reflector->m_peer = CIPEndpoint(updated, peer.getPort());
 	}
 }
 
@@ -517,6 +517,7 @@ void CDPlusHandler::finalise()
 	delete[] m_reflectors;
 	m_reflectors = NULL;
 	m_maxReflectors = 0U;
+	m_cache = nullptr;
 	m_incoming = NULL;
 	m_pool = NULL;
 }

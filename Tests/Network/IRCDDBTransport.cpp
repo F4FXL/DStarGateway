@@ -118,7 +118,7 @@ void checkIndependentNetworks(int family)
 	const char* bind4 = family == AF_INET ? host : "";
 	const char* bind6 = family == AF_INET6 ? host : "";
 	const auto secondFlags = family == AF_INET6 ? IPS_IPV6 : IPS_IPV4;
-	IRCDDBApp app4("#dstar", IPS_IPV4), secondApp("#dstar", secondFlags);
+	IRCDDBApp app4("#dstar"), secondApp("#dstar");
 	secondApp.setCurrentNick("test-6");
 	IRCClient a(&app4, "#dstar", "127.0.0.1", v4.port, "TEST-4", "four", "", "127.0.0.1", "", IPS_IPV4);
 	IRCClient b(&secondApp, "#dstar", host, second.port, "TEST-6", "six", "", bind4, bind6, secondFlags);
@@ -159,7 +159,7 @@ TEST(IRCDDBTransport, FallbackToIPv4)
 {
 	IRCListener v4;
 	ASSERT_TRUE(v4.listenOn(AF_INET)) << "IPv4 fallback listener must start.";
-	IRCDDBApp app("#dstar", IPS_DUAL_PREFER_IPV6);
+	IRCDDBApp app("#dstar");
 	IRCClient client(&app, "#dstar", "localhost", v4.port, "test-1", "local", "", "127.0.0.1", "::1", IPS_DUAL_PREFER_IPV6);
 	client.startWork();
 	ASSERT_TRUE(v4.acceptClient()) << "Try IPv4 when the preferred IPv6 endpoint is unavailable.";
@@ -170,7 +170,7 @@ TEST(IRCDDBTransport, DisabledIPv4CannotBeReenabledByEmptyBind)
 {
 	IRCListener v4;
 	ASSERT_TRUE(v4.listenOn(AF_INET)) << "IPv4 listener must start.";
-	IRCDDBApp app("#dstar", IPS_IPV6);
+	IRCDDBApp app("#dstar");
 	IRCClient client(&app, "#dstar", "127.0.0.1", v4.port, "test-1", "local", "", "", "::1", IPS_IPV6);
 	client.startWork();
 	pollfd fd{v4.listener, POLLIN, 0};
@@ -180,7 +180,7 @@ TEST(IRCDDBTransport, DisabledIPv4CannotBeReenabledByEmptyBind)
 
 TEST(IRCDDBTransport, UnsupportedReflectorsReturnNegativeReply)
 {
-	IRCDDBApp app("#dstar", IPS_DUAL);
+	IRCDDBApp app("#dstar");
 	for (const std::string& call : {std::string("DCS208 A"), std::string("REF001 C"), std::string("XLX208 B")}) {
 		SCOPED_TRACE(call);
 		ASSERT_TRUE(app.findRepeater(call));

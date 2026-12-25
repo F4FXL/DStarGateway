@@ -45,9 +45,11 @@ enum DEXTRA_STATE {
 	DEXTRA_UNLINKING
 };
 
+class CCacheManager;
+
 class CDExtraHandler {
 public:
-	static void initialise(unsigned int maxReflectors);
+	static void initialise(unsigned int maxReflectors, CCacheManager& cache);
 
 	static void setCallsign(const std::string& callsign);
 	static void setDExtraProtocolHandlerPool(CDExtraProtocolHandlerPool* pool);
@@ -67,7 +69,7 @@ public:
 	static void process(const CPollData& poll);
 	static void process(CConnectData& connect);
 
-	static void gatewayUpdate(const std::string& reflector, const std::string& address);
+	static void gatewayUpdate(const std::string& gateway);
 	static void clock(unsigned int ms);
 
 	static bool stateChange();
@@ -99,6 +101,7 @@ protected:
 	bool clockInt(unsigned int ms);
 
 private:
+	static CCacheManager* m_cache;
 	static unsigned int                m_maxReflectors;
 	static unsigned int                m_maxDongles;
 	static CDExtraHandler**            m_reflectors;

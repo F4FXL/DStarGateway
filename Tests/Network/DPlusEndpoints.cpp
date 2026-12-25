@@ -17,6 +17,7 @@
  */
 
 #include "DPlusHandler.h"
+#include "CacheManager.h"
 #include <gtest/gtest.h>
 #include <memory>
 #include <cerrno>
@@ -37,11 +38,12 @@ public:
 
 class DPlusEndpoints : public ::testing::Test {
 protected:
+	CCacheManager cache;
 	std::unique_ptr<CDPlusProtocolHandlerPool> pool;
 
 	void SetUp() override
 	{
-		CDPlusHandler::initialise(4U);
+		CDPlusHandler::initialise(4U, cache);
 		CDPlusHandler::setCallsign("F5ZEE  G");
 		CDPlusHandler::setMaxDongles(3U);
 		CDPlusHandler::setDPlusLogin("F4FXL");
@@ -52,7 +54,7 @@ protected:
 		CDPlusHandler::finalise();
 	}
 
-	void checkLink(const std::string& host, bool busy = false)
+	void checkLink(const std::string& host, bool busy = false, bool testUpdates = false)
 	{
 		CUDPReaderWriter remote(host, 0), probe(host, 0);
 		ASSERT_TRUE(remote.open()) << "The simulated reflector should bind to " << host;
@@ -62,7 +64,7 @@ protected:
 		probe.close();
 		const CIPAddress ip(host);
 		const CIPEndpoint peer(ip, remote.getPort());
-		pool.reset(new CDPlusProtocolHandlerPool(port - 1U, ip.isIPv4() ? host : "", ip.isIPv6() ? host : ""));
+		pool.reset(new CDPlusProtocolHandlerPool(port - 1U, (testUpdates || ip.isIPv4()) ? "127.0.0.1" : "", (testUpdates || ip.isIPv6()) ? "::1" : ""));
 		CDPlusHandler::setDPlusProtocolHandlerPool(pool.get());
 		Callback callback;
 		unsigned int local = 0U;
@@ -125,6 +127,33 @@ protected:
 		header.setId(42U);
 		header.setRepeaters("F5ZEE  B", "REF999 A");
 		size = header.getDPlusData(raw, sizeof(raw), true);
+		if (testUpdates) {
+			const std::string gateway = "REF999 G";
+			const CIPAddress other(ip.isIPv4() ? "::1" : "127.0.0.1");
+			const CIPAddress moved(ip.isIPv4() ? "192.0.2.42" : "2001:db8::42");
+			auto announce = [&](const CIPAddress& address) {
+				cache.updateGateway(gateway, CIPAddresses(address.toString()), DP_DEXTRA, false, false);
+				CDPlusHandler::gatewayUpdate(gateway);
+			};
+			auto receive = [&](const CIPAddress& address) {
+				CHeaderData packet;
+				ASSERT_TRUE(packet.setDPlusData(raw, size, true, CIPEndpoint(address, peer.getPort()), local));
+				CDPlusHandler::process(packet);
+			};
+
+			announce(other);
+			receive(other);
+			ASSERT_EQ(callback.headers, 0U) << "The other family must not take over a dual-stack link.";
+			announce(moved);
+			announce(other);
+			receive(ip);
+			receive(other);
+			ASSERT_EQ(callback.headers, 0U) << "Only the new address in the original family may send.";
+			receive(moved);
+			EXPECT_EQ(callback.headers, 1U) << "A same-family update must preserve the UDP port.";
+			return;
+		}
+
 		ASSERT_TRUE(remote.write(raw, size, target)) << "The reflector should send the voice header.";
 		ASSERT_EQ(pool->read(), DP_HEADER) << "The pool should classify the packet as a header.";
 		std::unique_ptr<CHeaderData> received(pool->readHeader());
@@ -200,6 +229,16 @@ protected:
 		ASSERT_EQ(result, 0) << "The OS should bind the probe to ::1.";
 	}
 };
+
+TEST_F(DPlusIPv6, GatewayUpdateKeepsIPv4Link)
+{
+	checkLink("127.0.0.1", false, true);
+}
+
+TEST_F(DPlusIPv6, GatewayUpdateKeepsIPv6Link)
+{
+	checkLink("::1", false, true);
+}
 
 TEST_F(DPlusIPv6, IPv6Link)
 {

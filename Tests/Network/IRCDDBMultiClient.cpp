@@ -35,12 +35,12 @@ public:
 		return m_repeater.empty() ? IDRT_NONE : IDRT_REPEATER;
 	}
 
-	bool receiveRepeater(std::string& repeater, std::string& gateway, std::string& address) override
+	bool receiveRepeater(std::string& repeater, std::string& gateway, CIPAddresses& addresses) override
 	{
 		repeater = m_repeater;
 		m_repeater.clear();
 		gateway = m_address.empty() ? "" : "F5ZOW  G";
-		address = m_address;
+		addresses = CIPAddresses(m_address);
 		return true;
 	}
 
@@ -58,29 +58,57 @@ TEST(IRCDDBMultiClient, KeepRepeaterAddressInEitherOrder)
 			CIRCDDBMultiClient client({new RepeaterReply(first ? ip : ""), new RepeaterReply(first ? "" : ip)});
 			ASSERT_TRUE(client.findRepeater("F5ZOW  B"));
 			ASSERT_EQ(IDRT_REPEATER, client.getMessageType()) << "A negative reply still counts towards completion.";
-			std::string repeater, gateway, address;
-			ASSERT_TRUE(client.receiveRepeater(repeater, gateway, address));
+			std::string repeater, gateway;
+			CIPAddresses addresses;
+			ASSERT_TRUE(client.receiveRepeater(repeater, gateway, addresses));
 			EXPECT_EQ("F5ZOW  B", repeater);
 			EXPECT_EQ(*ip ? "F5ZOW  G" : "", gateway);
-			EXPECT_EQ(ip, address);
+			EXPECT_EQ(ip, addresses.toString());
 			EXPECT_EQ(IDRT_NONE, client.getMessageType()) << "One query produces a single reply.";
 		}
 	}
 }
 
+TEST(IRCDDBMultiClient, AggregateBothFamiliesInOneReply)
+{
+	for (bool first6 : {false, true}) {
+		CIRCDDBMultiClient client({new RepeaterReply(first6 ? "2001:db8::1" : "192.0.2.1"),
+		                           new RepeaterReply(first6 ? "192.0.2.1" : "2001:db8::1"), new RepeaterReply("")});
+		ASSERT_TRUE(client.findRepeater("F5ZOW  B"));
+		ASSERT_EQ(IDRT_REPEATER, client.getMessageType());
+		std::string repeater, gateway;
+		CIPAddresses addresses;
+		ASSERT_TRUE(client.receiveRepeater(repeater, gateway, addresses));
+		EXPECT_EQ(addresses.getAddress4(), CIPAddress("192.0.2.1"));
+		EXPECT_EQ(addresses.getAddress6(), CIPAddress("2001:db8::1"));
+		EXPECT_EQ(IDRT_NONE, client.getMessageType()) << "Only one header should be triggered.";
+	}
+}
+
+TEST(IRCDDBMultiClient, OlderReportCanOnlyCompleteTheSameRoute)
+{
+	CIRCDDBMultiClientQuery q("F4FXL   ", "F5ZOW  B", "F5ZOW  G", CIPAddresses("192.0.2.1"), "12:02:00", "", IDRT_USER);
+	q.Update("F4FXL   ", "F5ZOW  B", "F5ZOW  G", CIPAddresses("2001:db8::1"), "12:01:00", "");
+	q.Update("F4FXL   ", "F5ZOW  B", "F5ZOW  G", CIPAddresses("192.0.2.2"), "12:00:00", "");
+	EXPECT_EQ(q.getTimestamp(), "12:02:00");
+	EXPECT_EQ(q.getAddresses().getAddress4(), CIPAddress("192.0.2.1"));
+	EXPECT_EQ(q.getAddresses().getAddress6(), CIPAddress("2001:db8::1"));
+}
+
 TEST(IRCDDBMultiClient, PreserveUserRouteAndAllowMoves)
 {
-	CIRCDDBMultiClientQuery q("F4FXL   ", "", "", "", "", "", IDRT_USER);
-	q.Update("F4FXL   ", "", "", "", "2026-12-24 13:00:00", "");
-	q.Update("F4FXL   ", "F5ZOW  B", "F5ZOW  G", "2001:db8::1", "2026-12-24 12:00:00", "");
-	q.Update("F4FXL   ", "", "", "", "", "");
+	CIRCDDBMultiClientQuery q("F4FXL   ", "", "", {}, "", "", IDRT_USER);
+	q.Update("F4FXL   ", "", "", CIPAddresses(""), "2026-12-24 13:00:00", "");
+	q.Update("F4FXL   ", "F5ZOW  B", "F5ZOW  G", CIPAddresses("2001:db8::1"), "2026-12-24 12:00:00", "");
+	q.Update("F4FXL   ", "", "", CIPAddresses(""), "", "");
 	EXPECT_EQ("F5ZOW  B", q.getRepeater()) << "A missing address must not displace a usable route.";
-	EXPECT_EQ("2001:db8::1", q.getAddress());
-	q.Update("F4FXL   ", "F5ZEE  B", "F5ZEE  G", "192.0.2.2", "2026-12-24 12:01:00", "");
-	q.Update("F4FXL   ", "F5ZOW  B", "F5ZOW  G", "2001:db8::1", "2026-12-24 12:00:00", "");
+	EXPECT_EQ("2001:db8::1", q.getAddresses().getAddress6().toString());
+	q.Update("F4FXL   ", "F5ZEE  B", "F5ZEE  G", CIPAddresses("192.0.2.2"), "2026-12-24 12:01:00", "");
+	q.Update("F4FXL   ", "F5ZOW  B", "F5ZOW  G", CIPAddresses("2001:db8::1"), "2026-12-24 12:00:00", "");
 	EXPECT_EQ("F5ZEE  B", q.getRepeater()) << "An older route cannot undo a move.";
 	EXPECT_EQ("F5ZEE  G", q.getGateway());
-	EXPECT_EQ("192.0.2.2", q.getAddress());
+	EXPECT_EQ("192.0.2.2", q.getAddresses().getAddress4().toString());
+	EXPECT_FALSE(q.getAddresses().getAddress6().isValid()) << "The old gateway must keep its IPv6 address.";
 }
 }
 

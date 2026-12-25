@@ -5,7 +5,7 @@ CIRCDDB - ircDDB client library in C++
 Copyright (C) 2010-2011   Michael Dirska, DL1BFF (dl1bff@mdx.de)
 Copyright (C) 2011,2012   Jonathan Naylor, G4KLX
 Copyright (c) 2017 by Thomas A Early N7TAE
-Copyright (c) 2021 by Geoffrey Merck F4FXL / KC3FRA
+Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -24,6 +24,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 #pragma once
 
+#include "IPAddresses.h"
 #include <string>
 #include <vector>
 
@@ -130,17 +131,17 @@ public:
 
 	// Get a gateway message, as a result of IDRT_REPEATER returned from getMessageType()
 	// A false return implies a network error
-	virtual bool receiveRepeater(std::string& repeaterCallsign, std::string& gatewayCallsign, std::string& address) = 0;
+	virtual bool receiveRepeater(std::string& repeaterCallsign, std::string& gatewayCallsign, CIPAddresses& addresses) = 0;
 
 	// Get a gateway message, as a result of IDRT_GATEWAY returned from getMessageType()
 	// A false return implies a network error
-	virtual bool receiveGateway(std::string& gatewayCallsign, std::string& address) = 0;
+	virtual bool receiveGateway(std::string& gatewayCallsign, CIPAddresses& addresses) = 0;
 
 	// Get a user message, as a result of IDRT_USER returned from getMessageType()
 	// A false return implies a network error
-	virtual bool receiveUser(std::string& userCallsign, std::string& repeaterCallsign, std::string& gatewayCallsign, std::string& address) = 0;
+	virtual bool receiveUser(std::string& userCallsign, std::string& repeaterCallsign, std::string& gatewayCallsign, CIPAddresses& addresses) = 0;
 
-	virtual bool receiveUser(std::string& userCallsign, std::string& repeaterCallsign, std::string& gatewayCallsign, std::string& address, std::string& timeStamp) = 0;
+	virtual bool receiveUser(std::string& userCallsign, std::string& repeaterCallsign, std::string& gatewayCallsign, CIPAddresses& addresses, std::string& timeStamp) = 0;
 
 	virtual bool receiveNATTraversalG2(std::string& address) = 0;
 	virtual bool receiveNATTraversalDextra(std::string& address, std::string& remotePort) = 0;

@@ -23,7 +23,7 @@
 #include <string>
 #include <mutex>
 #include <vector>
-#include "IPAddress.h"
+#include "IPAddresses.h"
 
 #include "RepeaterCache.h"
 #include "GatewayCache.h"
@@ -100,12 +100,12 @@ public:
 	CGatewayData*  findGateway(const std::string& gateway);
 	CRepeaterData* findRepeater(const std::string& repeater);
 
-	void updateUser(const std::string& user, const std::string& repeater, const std::string& gateway, const std::string& address, const std::string& timeStamp, DSTAR_PROTOCOL protocol, bool addrLock, bool protoLock);
-	void updateRepeater(const std::string& repeater, const std::string& gateway, const std::string& address, DSTAR_PROTOCOL protocol, bool addrLock, bool protoLock);
-	void updateGateway(const std::string& gateway, const std::string& address, DSTAR_PROTOCOL protocol, bool addrLock, bool protoLock);
+	void updateUser(const std::string& user, const std::string& repeater, const std::string& gateway, const CIPAddresses& addresses, const std::string& timeStamp, DSTAR_PROTOCOL protocol, bool addrLock, bool protoLock);
+	void updateRepeater(const std::string& repeater, const std::string& gateway, const CIPAddresses& addresses, DSTAR_PROTOCOL protocol, bool addrLock, bool protoLock);
+	void updateGateway(const std::string& gateway, const CIPAddresses& addresses, DSTAR_PROTOCOL protocol, bool addrLock, bool protoLock);
 
 private:
-	bool updateAddress(const std::string& gateway, const CIPAddress& address, DSTAR_PROTOCOL protocol, bool addrLock, bool protoLock);
+	bool updateAddress(const std::string& gateway, const CIPAddresses& addresses, DSTAR_PROTOCOL protocol, bool addrLock, bool protoLock);
 
 	CUserCache     m_userCache;
 	CGatewayCache  m_gatewayCache;
