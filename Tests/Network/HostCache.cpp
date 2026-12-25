@@ -31,6 +31,37 @@ namespace {
 const CIPAddress ipv4("192.0.2.208");
 const CIPAddress ipv6("2001:db8::208");
 
+TEST(HostCache, RestoreStandardGatewayFromUserOrRepeater)
+{
+	for (bool viaUser : {false, true}) {
+		SCOPED_TRACE(viaUser);
+		CCacheManager cache;
+		cache.updateUser("F4FXL   ", "F5ZOW  B", "F1ABC  G", CIPAddresses("192.0.2.1"),
+		                 "2026-12-25 09:00:00", DP_DEXTRA, false, false);
+		cache.updateRepeater("F5ZOW  C", "F1ABC  G", CIPAddresses("192.0.2.1"), DP_DEXTRA, false, false);
+		std::unique_ptr<CRepeaterData> route(cache.findRepeater("F5ZOW  B"));
+		ASSERT_NE(route, nullptr);
+		ASSERT_EQ(route->getGateway(), "F1ABC  G") << "A shared gateway must remain supported.";
+
+		if (viaUser)
+			cache.updateUser("F4FXL   ", "F5ZOW  B", "F5ZOW  G", CIPAddresses("2001:db8::1"),
+			                 "2026-12-25 09:01:00", DP_DEXTRA, false, false);
+		else
+			cache.updateRepeater("F5ZOW  B", "F5ZOW  G", CIPAddresses("2001:db8::1"), DP_DEXTRA, false, false);
+
+		route.reset(cache.findRepeater("F5ZOW  B"));
+		ASSERT_NE(route, nullptr);
+		EXPECT_EQ(route->getGateway(), "F5ZOW  G") << "The old exception should be removed.";
+		EXPECT_EQ(route->getGatewayData().getAddress6(), CIPAddress("2001:db8::1"));
+		std::unique_ptr<CUserData> user(cache.findUser("F4FXL   "));
+		ASSERT_NE(user, nullptr);
+		EXPECT_EQ(user->getGateway(), "F5ZOW  G") << "User routing should follow the repeater.";
+		route.reset(cache.findRepeater("F5ZOW  C"));
+		ASSERT_NE(route, nullptr);
+		EXPECT_EQ(route->getGateway(), "F1ABC  G") << "Other modules must keep their own mapping.";
+	}
+}
+
 TEST(HostCache, GatewaySnapshotKeepsBothFamilies)
 {
 	CCacheManager cache;

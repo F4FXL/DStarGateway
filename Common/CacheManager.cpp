@@ -126,14 +126,8 @@ void CCacheManager::updateUser(const std::string& user, const std::string& repea
 	std::lock_guard<std::mutex> lock(mux);
 	if (!updateAddress(gateway, addresses, protocol, addrLock, protoLock))
 		return;
-	std::string repeater7 = repeater.substr(0, LONG_CALLSIGN_LENGTH - 1U);
-	std::string gateway7  = gateway.substr(0, LONG_CALLSIGN_LENGTH - 1U);
-
 	m_userCache.update(user, repeater, timestamp);
-
-	// Only store non-standard repeater-gateway pairs
-	if (repeater7.compare(gateway7))
-		m_repeaterCache.update(repeater, gateway);
+	m_repeaterCache.update(repeater, gateway);
 }
 
 void CCacheManager::updateRepeater(const std::string& repeater, const std::string& gateway, const CIPAddresses& addresses, DSTAR_PROTOCOL protocol, bool addrLock, bool protoLock)
@@ -141,12 +135,7 @@ void CCacheManager::updateRepeater(const std::string& repeater, const std::strin
 	std::lock_guard<std::mutex> lock(mux);
 	if (!updateAddress(gateway, addresses, protocol, addrLock, protoLock))
 		return;
-	std::string repeater7 = repeater.substr(0, LONG_CALLSIGN_LENGTH - 1U);
-	std::string gateway7  = gateway.substr(0, LONG_CALLSIGN_LENGTH - 1U);
-
-	// Only store non-standard repeater-gateway pairs
-	if (repeater7.compare(gateway7))
-		m_repeaterCache.update(repeater, gateway);
+	m_repeaterCache.update(repeater, gateway);
 }
 
 void CCacheManager::updateGateway(const std::string& gateway, const CIPAddresses& addresses, DSTAR_PROTOCOL protocol, bool addrLock, bool protoLock)
