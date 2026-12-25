@@ -186,6 +186,33 @@ TEST_F(DPlusAuth, IPv6TransportAndMixedDirectory)
 	checkPoll(client, receiver, "::1");
 }
 
+TEST_F(DPlusAuth, DirectoryUpdatesOnlyThePublishedFamily)
+{
+	ASSERT_TRUE(listenOn(AF_INET));
+	TestAuthenticator client("F5ZEE", "F5ZEE  G", "127.0.0.1", "", false, &cache);
+	const CIPAddress old4("192.0.2.10"), old6("2001:db8:1234:5678::1");
+	ASSERT_TRUE(cache.updateHost("REF001 G", {old4, old6}, DP_DPLUS, false));
+	ASSERT_TRUE(cache.updateHost("REF002 G", {old4, old6}, DP_DPLUS, false));
+	cache.updateGateway("F5ZOW  G", CIPAddresses(old6.toString()), DP_DEXTRA, false, false);
+
+	const auto reply = packet({entry("REF001", "192.0.2.1"), entry("REF002", "2001:db8::2"),
+	                           entry("F5ZOW", "192.0.2.3")});
+	ASSERT_TRUE(exchange(client, "127.0.0.1", reply));
+	std::unique_ptr<CGatewayData> gateway(cache.findGateway("REF001 G"));
+	ASSERT_NE(gateway, nullptr);
+	EXPECT_EQ(gateway->getAddress4(), CIPAddress("192.0.2.1"));
+	EXPECT_EQ(gateway->getAddress6(), old6) << "An IPv4 refresh must preserve the Hosts IPv6 address.";
+	gateway.reset(cache.findGateway("REF002 G"));
+	ASSERT_NE(gateway, nullptr);
+	EXPECT_EQ(gateway->getAddress4(), old4) << "An IPv6 refresh must preserve the Hosts IPv4 address.";
+	EXPECT_EQ(gateway->getAddress6(), CIPAddress("2001:db8::2"));
+	gateway.reset(cache.findGateway("F5ZOW  G"));
+	ASSERT_NE(gateway, nullptr);
+	EXPECT_EQ(gateway->getProtocol(), DP_DPLUS);
+	EXPECT_EQ(gateway->getAddress4(), CIPAddress("192.0.2.3"));
+	EXPECT_EQ(gateway->getAddress6(), old6) << "Confirming DPlus must preserve an IPv6 learned via ircDDB.";
+}
+
 TEST_F(DPlusAuth, DualStackFallbackPreservesLockedHosts)
 {
 	ASSERT_TRUE(listenOn(AF_INET)) << "The fallback directory should listen only on IPv4.";

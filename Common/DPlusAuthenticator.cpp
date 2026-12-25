@@ -213,14 +213,12 @@ bool CDPlusAuthenticator::authenticate(const std::string& hostname, unsigned int
 	if (m_killed)
 		return false;
 
-	// Publish only complete replies, with all candidates for each callsign.
-	unsigned int count = 0U;
-	for (const auto& entry : directory) {
-		if (m_cache->updateHost(entry.first, entry.second, DP_DPLUS, false))
-			++count;
-	}
-	CLog::logInfo("Registered with %s using callsign %s, loaded %u D-Plus hosts",
-	              hostname.c_str(), m_loginCallsign.c_str(), count);
+	// A complete directory can still omit one family for a given gateway.
+	for (const auto& entry : directory)
+		m_cache->updateGateway(entry.first, CIPAddresses(entry.second), DP_DPLUS, false, true);
+
+	CLog::logInfo("Registered with %s using callsign %s, received %zu D-Plus hosts",
+	              hostname.c_str(), m_loginCallsign.c_str(), directory.size());
 	return true;
 }
 

@@ -42,7 +42,8 @@ bool CCacheManager::updateAddress(const std::string& gateway, const CIPAddresses
 	const auto* record = m_gatewayCache.find(gateway);
 	// A directory announcement cannot change a protocol locked by the Hosts file.
 	if (!addrLock && record != nullptr) {
-		const bool protocolChanged = !record->isProtocolLocked() &&
+		// A directory confirming the protocol can also supply just one family.
+		const bool protocolChanged = !protoLock && !record->isProtocolLocked() &&
 									record->getProtocol() != protocol;
 
 		if (!protocolChanged) {
