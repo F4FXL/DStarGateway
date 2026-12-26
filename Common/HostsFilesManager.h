@@ -1,5 +1,5 @@
 /*
- *	 Copyright (c) 2024 by Geoffrey F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -21,6 +21,8 @@
 
 #include <string>
 #include <future>
+#include <unordered_map>
+#include "IPAddresses.h"
 
 #include "CacheManager.h"
 #include "Timer.h"
@@ -31,6 +33,7 @@ typedef bool (*HostFileDownloadCallback)(const std::string &, const std::string 
 class CHostsFilesManager {
 public: 
     static void setHostFilesDirectories(const std::string & hostFilesDir, const std::string & customHostFilesDir);
+    static void setJsonHostfileUrl(const std::string& url);
     static void setDownloadCallback(HostFileDownloadCallback downloadCallback);
     static void setDextra(bool enabled, const std::string & dextraUrl);
     static void setDCS(bool enabled, const std::string & dcsUrl);
@@ -57,14 +60,24 @@ private:
     static std::string m_dcsUrl;
     static std::string m_dplusUrl;
     static std::string m_xlxUrl;
+    static std::string m_jsonUrl;
 
     static CCacheManager * m_cache;
     static CTimer m_downloadTimer;
 
     static HostFileDownloadCallback m_downloadCallback;
 
-    static void loadReflectors(const std::string & directory);
-    static void loadReflectors(const std::string & hostFileName, DSTAR_PROTOCOL proto);
+    struct THost {
+        CIPAddresses addresses;
+        DSTAR_PROTOCOL protocol;
+        bool locked;
+    };
+    using THosts = std::unordered_map<std::string, THost>;
+
+    static void loadReflectors(const std::string& directory, bool loadJson);
+    static void loadTextHosts(const std::string& path, DSTAR_PROTOCOL protocol, THosts& hosts);
+    static void loadJsonHosts(const std::string& path, THosts& hosts);
+    static void mergeHost(THosts& hosts, std::string name, const THost& host);
 };
 
 #endif

@@ -26,6 +26,7 @@
 #include <fstream>
 #include <memory>
 #include <unistd.h>
+#include <sys/stat.h>
 
 namespace {
 const CIPAddress ipv4("192.0.2.208");
@@ -286,12 +287,155 @@ protected:
 	void TearDown() override
 	{
 		CHostsFilesManager::setCache(nullptr);
+		CHostsFilesManager::setJsonHostfileUrl("");
+		CHostsFilesManager::setDownloadCallback(nullptr);
 		if (!directory.empty()) {
 			::unlink((directory + "/XLX_Hosts.txt").c_str());
+			::unlink((directory + "/DStar_Hosts.json").c_str());
+			::unlink((directory + "/custom/XLX_Hosts.txt").c_str());
+			::unlink((directory + "/custom/DStar_Hosts.json").c_str());
+			::rmdir((directory + "/custom").c_str());
 			::rmdir(directory.c_str());
 		}
 	}
 };
+
+TEST_F(HostCacheFile, JsonOverridesOnlyItsOwnFamilies)
+{
+	std::ofstream(directory + "/XLX_Hosts.txt") << "XLX208 192.0.2.1\nXLX208 2001:db8::208\n";
+	std::ofstream(directory + "/DStar_Hosts.json") << R"({"reflectors":[
+		{"name":"XLX208","reflector_type":"DCS","ipv4":"192.0.2.208"}
+	]})";
+	CHostsFilesManager::UpdateHostsFromLocal();
+	std::unique_ptr<CGatewayData> gateway(cache.findGateway("XLX208 G"));
+	ASSERT_NE(gateway, nullptr);
+	EXPECT_EQ(gateway->getAddress4(), ipv4);
+	EXPECT_EQ(gateway->getAddress6(), ipv6) << "Pi-Star's IPv4 entry must preserve the TXT IPv6 address.";
+
+	std::ofstream(directory + "/XLX_Hosts.txt") << "XLX208 192.0.2.1\n";
+	CHostsFilesManager::UpdateHostsFromLocal();
+	gateway.reset(cache.findGateway("XLX208 G"));
+	ASSERT_NE(gateway, nullptr);
+	EXPECT_FALSE(gateway->getAddress6().isValid()) << "A refresh must not merge with the previous snapshot.";
+}
+
+TEST_F(HostCacheFile, CustomPairReplacesDownloadedPair)
+{
+	ASSERT_EQ(::mkdir((directory + "/custom").c_str(), 0700), 0);
+	CHostsFilesManager::setHostFilesDirectories(directory, directory + "/custom");
+	CHostsFilesManager::setJsonHostfileUrl("https://example.org/hosts.json");
+	CHostsFilesManager::setDownloadCallback([](const std::string& url, const std::string& path) {
+		EXPECT_EQ(url, "https://example.org/hosts.json");
+		EXPECT_EQ(path.substr(path.rfind('/') + 1U), "DStar_Hosts.json");
+		std::ofstream(path) << R"({"reflectors":[
+			{"name":"XLX208","reflector_type":"DCS","ipv4":"192.0.2.1","ipv6":"2001:db8::1"}
+		]})";
+		return true;
+	});
+	ASSERT_TRUE(CHostsFilesManager::UpdateHosts());
+	std::unique_ptr<CGatewayData> gateway(cache.findGateway("XLX208 G"));
+	ASSERT_NE(gateway, nullptr);
+	EXPECT_EQ(gateway->getAddress6(), CIPAddress("2001:db8::1"));
+
+	std::ofstream(directory + "/custom/XLX_Hosts.txt") << "XLX208 192.0.2.208\n";
+	ASSERT_TRUE(CHostsFilesManager::UpdateHosts());
+	gateway.reset(cache.findGateway("XLX208 G"));
+	ASSERT_NE(gateway, nullptr);
+	EXPECT_EQ(gateway->getAddress4(), ipv4);
+	EXPECT_FALSE(gateway->getAddress6().isValid()) << "A custom IPv4 route must not use the Internet IPv6 address.";
+
+	std::ofstream(directory + "/custom/DStar_Hosts.json") << R"({"reflectors":[
+		{"name":"XLX208","reflector_type":"DCS","ipv6":"2001:db8::208"}
+	]})";
+	ASSERT_TRUE(CHostsFilesManager::UpdateHosts());
+	gateway.reset(cache.findGateway("XLX208 G"));
+	ASSERT_NE(gateway, nullptr);
+	EXPECT_EQ(gateway->getAddress4(), ipv4);
+	EXPECT_EQ(gateway->getAddress6(), ipv6);
+}
+
+TEST_F(HostCacheFile, JsonRespectsEnabledProtocolsAndAddressFamilies)
+{
+	CHostsFilesManager::setDextra(true, "");
+	CHostsFilesManager::setDPlus(true, "");
+	std::ofstream(directory + "/DStar_Hosts.json") << R"({"reflectors":[
+		{"name":"DCS208","reflector_type":"DCS","ipv4":"192.0.2.1"},
+		{"name":"XRF208","reflector_type":"XRF","ipv4":"localhost","ipv6":"192.0.2.1"},
+		{"name":"REF208","reflector_type":"REF","ipv4":"::1","ipv6":"2001:db8::208"}
+	]})";
+	CHostsFilesManager::UpdateHostsFromLocal();
+	EXPECT_EQ(cache.findGateway("DCS208 G"), nullptr) << "Enabling XLX must not enable other DCS entries.";
+	std::unique_ptr<CGatewayData> xrf(cache.findGateway("XRF208 G"));
+	ASSERT_NE(xrf, nullptr);
+	EXPECT_EQ(xrf->getProtocol(), DP_DEXTRA);
+	EXPECT_TRUE(xrf->getAddress4().isLoopback());
+	EXPECT_FALSE(xrf->getAddress6().isValid());
+	std::unique_ptr<CGatewayData> ref(cache.findGateway("REF208 G"));
+	ASSERT_NE(ref, nullptr);
+	EXPECT_EQ(ref->getProtocol(), DP_DPLUS);
+	EXPECT_FALSE(ref->getAddress4().isValid());
+	EXPECT_EQ(ref->getAddress6(), ipv6);
+}
+
+TEST_F(HostCacheFile, EmptyUrlIgnoresOldDownloadButAllowsLocalJson)
+{
+	CHostsFilesManager::setHostFilesDirectories(directory, directory);
+	CHostsFilesManager::setJsonHostfileUrl("");
+	CHostsFilesManager::setDownloadCallback([](const std::string&, const std::string&) {
+		ADD_FAILURE() << "An empty URL must not trigger a download.";
+		return false;
+	});
+	std::ofstream(directory + "/DStar_Hosts.json") << R"({"reflectors":[
+		{"name":"XLX208","reflector_type":"DCS","ipv6":"2001:db8::208"}
+	]})";
+	ASSERT_TRUE(CHostsFilesManager::UpdateHostsFromInternet());
+	EXPECT_EQ(cache.findGateway("XLX208 G"), nullptr);
+	ASSERT_TRUE(CHostsFilesManager::UpdateHostsFromLocal());
+	std::unique_ptr<CGatewayData> gateway(cache.findGateway("XLX208 G"));
+	ASSERT_NE(gateway, nullptr);
+	EXPECT_EQ(gateway->getAddress6(), ipv6);
+}
+
+TEST_F(HostCacheFile, DoNotCombineDifferentProtocols)
+{
+	CHostsFilesManager::setDPlus(true, "");
+	std::ofstream(directory + "/XLX_Hosts.txt") << "XLX208 2001:db8::208\n";
+	std::ofstream(directory + "/DStar_Hosts.json") << R"({"reflectors":[
+		{"name":"XLX208","reflector_type":"REF","ipv4":"192.0.2.208"}
+	]})";
+	CHostsFilesManager::UpdateHostsFromLocal();
+	std::unique_ptr<CGatewayData> gateway(cache.findGateway("XLX208 G"));
+	ASSERT_NE(gateway, nullptr);
+	EXPECT_EQ(gateway->getProtocol(), DP_DPLUS);
+	EXPECT_EQ(gateway->getAddress4(), ipv4);
+	EXPECT_FALSE(gateway->getAddress6().isValid()) << "The TXT address belongs to DCS.";
+}
+
+TEST_F(HostCacheFile, BadJsonDoesNotDiscardTextOrOtherRows)
+{
+	std::ofstream(directory + "/XLX_Hosts.txt") << "XLX208 192.0.2.208 L\n";
+	std::ofstream(directory + "/DStar_Hosts.json") << "{";
+	CHostsFilesManager::UpdateHostsFromLocal();
+	std::unique_ptr<CGatewayData> gateway(cache.findGateway("XLX208 G"));
+	ASSERT_NE(gateway, nullptr);
+	EXPECT_EQ(gateway->getAddress4(), ipv4);
+	std::ofstream(directory + "/DStar_Hosts.json") << R"({"reflectors":[
+		null, {}, {"name":42},
+		{"name":"XLX208","reflector_type":"DCS","ipv6":"2001:db8::208"},
+		{"name":"XLX209","reflector_type":"DCS","ipv4":false,"locked":true},
+		{"name":"XLX209","reflector_type":"DCS","ipv6":"2001:db8::208","locked":true},
+		{"name":"XLX209","reflector_type":"DCS","ipv4":"192.0.2.1"}
+	]})";
+	CHostsFilesManager::UpdateHostsFromLocal();
+	gateway.reset(cache.findGateway("XLX208 G"));
+	ASSERT_NE(gateway, nullptr);
+	EXPECT_FALSE(gateway->getAddress6().isValid()) << "A TXT lock also applies to JSON.";
+	gateway.reset(cache.findGateway("XLX209 G"));
+	ASSERT_NE(gateway, nullptr);
+	EXPECT_EQ(gateway->getAddress6(), ipv6);
+	EXPECT_FALSE(gateway->getAddress4().isValid());
+	EXPECT_FALSE(cache.updateHost("XLX209 G", {ipv4}, DP_DCS, false)) << "A JSON lock must reach the cache.";
+}
 
 TEST_F(HostCacheFile, OnlyUsableEntriesCanLockAnAddress)
 {
