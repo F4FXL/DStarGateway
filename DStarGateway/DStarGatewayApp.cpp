@@ -427,11 +427,8 @@ void CDStarGatewayApp::sigHandlerFatal(int sig)
 
 void CDStarGatewayApp::sigHandlerUSR(int sig)
 {
-	if(sig == SIGUSR1) {
-		CLog::logInfo("Caught signal : %s, updating host files", strsignal(sig));
-
-		CHostsFilesManager::UpdateHostsAsync(); // call and forget
-	}
+	if (sig == SIGUSR1)
+		CHostsFilesManager::requestUpdate();
 }
 
 void CDStarGatewayApp::terminateHandler()

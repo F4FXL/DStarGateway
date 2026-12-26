@@ -228,6 +228,10 @@ jsonHostfileUrl=https://www.pistar.uk/downloads/DStar_Hosts.json
 ```
 
 Both formats use `downloadTimer` in hours (minimum 24, default 72).
+After the initial load, periodic refreshes run in the background. Send
+`SIGUSR1` to request a refresh without changing the schedule. Requests
+received during a refresh trigger a single follow-up refresh.
+
 If another tool manages `DStar_Hosts.json`, leave `jsonHostfileUrl`
 empty or omit it to disable downloads by DStarGateway. At startup and on
 each refresh, DStarGateway reads the file in `downloadedHostsFiles` if present,
