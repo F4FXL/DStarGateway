@@ -223,9 +223,11 @@ jsonHostfileUrl=https://www.pistar.uk/downloads/DStar_Hosts.json
 ```
 
 Both formats use `downloadTimer` in hours (minimum 24, default 72).
-An empty or missing URL disables the JSON download and ignores any previous
-JSON download. You can still put a local `DStar_Hosts.json` in the directory
-specified by `customHostsfiles`.
+If another tool manages `DStar_Hosts.json`, leave `jsonHostfileUrl`
+empty or omit it to disable downloads by DStarGateway. At startup and on
+each refresh, DStarGateway reads the file in `downloadedHostsFiles` if present,
+even when the URL is empty or the download fails. It then applies local
+overrides from `customHostsfiles`.
 
 **How addresses are combined**
 

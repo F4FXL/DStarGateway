@@ -377,9 +377,9 @@ TEST_F(HostCacheFile, JsonRespectsEnabledProtocolsAndAddressFamilies)
 	EXPECT_EQ(ref->getAddress6(), ipv6);
 }
 
-TEST_F(HostCacheFile, EmptyUrlIgnoresOldDownloadButAllowsLocalJson)
+TEST_F(HostCacheFile, EmptyUrlReadsExistingJsonWithoutDownloading)
 {
-	CHostsFilesManager::setHostFilesDirectories(directory, directory);
+	CHostsFilesManager::setHostFilesDirectories(directory, directory + "/custom");
 	CHostsFilesManager::setJsonHostfileUrl("");
 	CHostsFilesManager::setDownloadCallback([](const std::string&, const std::string&) {
 		ADD_FAILURE() << "An empty URL must not trigger a download.";
@@ -389,11 +389,34 @@ TEST_F(HostCacheFile, EmptyUrlIgnoresOldDownloadButAllowsLocalJson)
 		{"name":"XLX208","reflector_type":"DCS","ipv6":"2001:db8::208"}
 	]})";
 	ASSERT_TRUE(CHostsFilesManager::UpdateHostsFromInternet());
-	EXPECT_EQ(cache.findGateway("XLX208 G"), nullptr);
-	ASSERT_TRUE(CHostsFilesManager::UpdateHostsFromLocal());
 	std::unique_ptr<CGatewayData> gateway(cache.findGateway("XLX208 G"));
-	ASSERT_NE(gateway, nullptr);
+	ASSERT_NE(gateway, nullptr) << "Read the JSON file maintained by Pi-Star.";
 	EXPECT_EQ(gateway->getAddress6(), ipv6);
+
+	std::ofstream(directory + "/DStar_Hosts.json") << R"({"reflectors":[
+		{"name":"XLX208","reflector_type":"DCS","ipv4":"192.0.2.208"}
+	]})";
+	ASSERT_TRUE(CHostsFilesManager::UpdateHostsFromInternet());
+	gateway.reset(cache.findGateway("XLX208 G"));
+	ASSERT_NE(gateway, nullptr);
+	EXPECT_EQ(gateway->getAddress4(), ipv4) << "Reload external changes even without a URL.";
+	EXPECT_FALSE(gateway->getAddress6().isValid());
+}
+
+TEST_F(HostCacheFile, FailedDownloadStillReadsExistingJson)
+{
+	CHostsFilesManager::setHostFilesDirectories(directory, directory + "/custom");
+	CHostsFilesManager::setJsonHostfileUrl("https://example.org/hosts.json");
+	CHostsFilesManager::setDownloadCallback([](const std::string&, const std::string&) {
+		return false;
+	});
+	std::ofstream(directory + "/DStar_Hosts.json") << R"({"reflectors":[
+		{"name":"XLX208","reflector_type":"DCS","ipv4":"192.0.2.208"}
+	]})";
+	EXPECT_FALSE(CHostsFilesManager::UpdateHostsFromInternet()) << "Report the download failure.";
+	std::unique_ptr<CGatewayData> gateway(cache.findGateway("XLX208 G"));
+	ASSERT_NE(gateway, nullptr) << "The existing file must still populate an empty cache.";
+	EXPECT_EQ(gateway->getAddress4(), ipv4);
 }
 
 TEST_F(HostCacheFile, DoNotCombineDifferentProtocols)

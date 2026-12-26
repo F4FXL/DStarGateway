@@ -74,7 +74,7 @@ private:
     };
     using THosts = std::unordered_map<std::string, THost>;
 
-    static void loadReflectors(const std::string& directory, bool loadJson);
+    static void loadReflectors(const std::string& directory);
     static void loadTextHosts(const std::string& path, DSTAR_PROTOCOL protocol, THosts& hosts);
     static void loadJsonHosts(const std::string& path, THosts& hosts);
     static void mergeHost(THosts& hosts, std::string name, const THost& host);
