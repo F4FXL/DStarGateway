@@ -137,6 +137,11 @@ for booleans and a decimal point for floating-point values.
 Use either `[Gateway]` or the Pi-Star alias `[General]` for gateway and network
 settings. Both names accept the same keys. Specify exactly one of these sections.
 
+For each number from 1 to 4, use either `[Repeater_1]` or `[Repeater 1]`,
+and either `[ircddb_1]` or `[IRCDDB 1]`, replacing `1` with that number.
+You can mix styles across numbers. Giving both names for the same repeater
+or network is an error, even if a section is empty or disabled.
+
 ### 3.7.1. Enable dual stack
 
 Add or update these keys in the section you chose. This example

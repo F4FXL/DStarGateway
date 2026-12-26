@@ -19,6 +19,7 @@
  */
 
 #include <boost/algorithm/string/predicate.hpp>
+#include <map>
 #include <string>
 #include <sstream>
 #include <iostream>
@@ -30,6 +31,42 @@
 #include "Log.h"
 
 namespace {
+const std::map<std::string, std::string> sectionAliases = {
+	{"Gateway",       "General"},
+	{"Repeater_1",    "Repeater 1"},
+	{"Repeater_2",    "Repeater 2"},
+	{"Repeater_3",    "Repeater 3"},
+	{"Repeater_4",    "Repeater 4"},
+	{"IRCDDB_1",      "IRCDDB 1"},
+	{"IRCDDB_2",      "IRCDDB 2"},
+	{"IRCDDB_3",      "IRCDDB 3"},
+	{"IRCDDB_4",	  "IRCDDB 4"},
+	{"DRATS",         "D-RATS"},
+	{"HostsFiles",    "Hosts Files"},
+	{"AccessControl", "Access Control"},
+	{"DPlus",         "D-Plus"},
+	{"Remote",        "Remote Commands"},
+	{"AccessControl", "Access Control"}
+};
+
+bool checkSections(const CConfig& cfg)
+{
+	bool valid = true;
+	for (const auto& [name, alias] : sectionAliases) {
+		if (cfg.hasSection(name) && cfg.hasSection(alias)) {
+			CLog::logError("Configuration error: use either [%s] or [%s], not both", name.c_str(), alias.c_str());
+			valid = false;
+		}
+	}
+	return valid;
+}
+
+std::string selectSection(const CConfig& cfg, const std::string& name)
+{
+	const auto it = sectionAliases.find(name);
+	return it != sectionAliases.end() && cfg.hasSection(it->second) ? it->second : name;
+}
+
 bool readIPAddress(const CConfig& cfg, const std::string& section, const std::string& key,
                    std::string& value, const std::string& defaultValue)
 {
@@ -57,20 +94,9 @@ bool CDStarGatewayConfig::load()
 	CLog::logInfo("Loading Configuration from %s", m_fileName.c_str());
 	CConfig cfg(m_fileName);
 
-	ret = open(cfg);
+	ret = open(cfg) && checkSections(cfg);
 	if(ret) {
-		const bool hasGateway = cfg.hasSection("Gateway");
-		const bool hasGeneral = cfg.hasSection("General");
-		if (hasGateway && hasGeneral) {
-			CLog::logError("Configuration error: use either [Gateway] or [General], not both");
-			return false;
-		}
-		if (!hasGateway && !hasGeneral) {
-			CLog::logError("Configuration error: missing [Gateway] or [General] section");
-			return false;
-		}
-
-		const std::string section = hasGateway ? "Gateway" : "General";
+		const std::string section = selectSection(cfg, "Gateway");
 		ret = loadGateway(section, cfg);
 		ret = loadNetwork(section, cfg) && ret;
 		ret = loadIrcDDB(cfg) && ret;
@@ -261,7 +287,7 @@ bool CDStarGatewayConfig::loadRepeaters(const CConfig & cfg)
 	bool validAddresses = true;
 	m_repeaters.clear();
 	for(unsigned int i = 0; i < 4; i++) {
-		std::string section = CStringUtils::string_format("repeater_%d", i+ 1);
+		const std::string section = selectSection(cfg, "Repeater_" + std::to_string(i + 1U));
 		bool repeaterEnabled;
 
 		bool ret = cfg.getValue(section, "enabled", repeaterEnabled, false);
@@ -353,7 +379,7 @@ bool CDStarGatewayConfig::loadIrcDDB(const CConfig & cfg)
 {
 	bool ret = true;
 	for(unsigned int i = 0; i < 4; i++) {
-		std::string section = CStringUtils::string_format("ircddb_%d", i + 1);
+		const std::string section = selectSection(cfg, "IRCDDB_" + std::to_string(i + 1U));
 		bool ircEnabled;
 
 		ret = cfg.getValue(section, "enabled", ircEnabled, false) && ret;

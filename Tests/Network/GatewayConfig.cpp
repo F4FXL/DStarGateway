@@ -107,6 +107,56 @@ TEST_F(GatewayNetwork, RequireExactlyOneGatewaySection)
 		<< "Invalid settings must not fall back to another section.";
 }
 
+TEST_F(GatewayNetwork, PiStarNumberedSections)
+{
+	ASSERT_TRUE(loadConfig("[General]\nCallsign=F4FXL\n"
+	                       "[IRCDDB 1]\nEnabled=1\nHostname=irc.example.org\n"
+	                       "[Repeater 1]\nEnabled=1\nType=HB\nBand=B\nPort=20012\n"));
+	ASSERT_EQ(1U, networks.size()) << "The Pi-Star ircDDB section must not be silently ignored.";
+	EXPECT_EQ("irc.example.org", networks[0].hostname);
+	ASSERT_EQ(1U, repeaters.size());
+	EXPECT_EQ("B", repeaters[0].band);
+	EXPECT_EQ(20012U, repeaters[0].port);
+}
+
+TEST_F(GatewayNetwork, NumberedAliasesAreIndependentPerIndex)
+{
+	ASSERT_TRUE(load("[ircddb_1]\nenabled=true\nhostname=one.example.org\n"
+	                 "[IrCdDb 3]\nenabled=false\n"
+	                 "[IRCDDB 4]\nenabled=true\nhostname=four.example.org\n",
+	                 "[Repeater_1]\nenabled=true\ntype=hb\nband=B\n"
+	                 "[rEpEaTeR 4]\nenabled=true\ntype=hb\nband=C\n"));
+	ASSERT_EQ(2U, networks.size());
+	EXPECT_EQ("one.example.org", networks[0].hostname);
+	EXPECT_EQ("four.example.org", networks[1].hostname);
+	ASSERT_EQ(2U, repeaters.size());
+	EXPECT_EQ("B", repeaters[0].band);
+	EXPECT_EQ("C", repeaters[1].band);
+}
+
+TEST_F(GatewayNetwork, RejectBothAliasesForTheSameIndex)
+{
+	EXPECT_FALSE(load("[IRCDDB 2]\n[ircddb_2]\nenabled=false\n"))
+		<< "A disabled section must not hide a duplicate.";
+	EXPECT_FALSE(load("", "[Repeater_1]\nenabled=true\ntype=hb\n[Repeater 1]\n"))
+		<< "An empty alias still conflicts with the original section.";
+}
+
+TEST_F(GatewayNetwork, RejectConflictsBeforeLoadingAnyModules)
+{
+	std::ofstream file(path);
+	file << "[Gateway]\ncallsign=F5ZEE\n"
+	     << "[IRCDDB 1]\nenabled=true\n"
+	     << "[Repeater_1]\nenabled=true\ntype=hb\n"
+	     << "[Repeater_4]\n[Repeater 4]\n";
+	file.close();
+	ASSERT_TRUE(file);
+	CDStarGatewayConfig config(path);
+	EXPECT_FALSE(config.load());
+	EXPECT_EQ(0U, config.getIrcDDBCount());
+	EXPECT_EQ(0U, config.getRepeaterCount());
+}
+
 TEST_F(GatewayNetwork, DetectQuadNetPerHostname)
 {
 	ASSERT_TRUE(load("ipMode=dual\n[ircddb_1]\nenabled=true\nhostname=ircv6.openquad.net\n"
