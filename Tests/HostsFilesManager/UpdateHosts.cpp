@@ -57,6 +57,7 @@ namespace HostsFilesManagerTests
                 m_customPath = path + "/HostsFilesManager/custom/";
             }
 
+            CHostsFilesManager::setJsonHostfileUrl("");
             CHostsFilesManager::setDCS(false, "");
             CHostsFilesManager::setDextra(false, "");
             CHostsFilesManager::setXLX(false, "");
@@ -65,6 +66,9 @@ namespace HostsFilesManagerTests
 
         void TearDown() override
         {
+            CHostsFilesManager::waitForUpdate();
+            CHostsFilesManager::setDownloadTimeout(0U);
+            CHostsFilesManager::setDownloadCallback(nullptr);
             CHostsFilesManager::setCache(nullptr);
         }
 
@@ -74,6 +78,83 @@ namespace HostsFilesManagerTests
             return true;
         }
     };
+
+    TEST_F(HostsFilesManager_UpdateHosts, PeriodicRefreshWithoutUrlReadsDisk)
+    {
+        CHostsFilesManager::setHostFilesDirectories(m_internetPath, m_customPath);
+        CHostsFilesManager::setCache(&m_cache);
+        CHostsFilesManager::setDextra(true, "");
+        CHostsFilesManager::setDownloadTimeout(72U * 3600U);
+
+        CHostsFilesManager::clock(72U * 3600000U - 1U);
+        CHostsFilesManager::waitForUpdate();
+        std::unique_ptr<CGatewayData> gw(m_cache.findGateway("XRF123 G"));
+        EXPECT_EQ(nullptr, gw.get());
+
+        CHostsFilesManager::clock(1U);
+        CHostsFilesManager::waitForUpdate();
+        gw.reset(m_cache.findGateway("XRF123 G"));
+        ASSERT_NE(nullptr, gw.get());
+        EXPECT_EQ(CIPAddress("2.2.2.2"), gw->getAddress4());
+    }
+
+    TEST_F(HostsFilesManager_UpdateHosts, FailedDownloadStillReadsDiskAndReschedules)
+    {
+        static unsigned int calls;
+        calls = 0U;
+        CHostsFilesManager::setHostFilesDirectories(m_internetPath, m_customPath);
+        CHostsFilesManager::setCache(&m_cache);
+        CHostsFilesManager::setDextra(true, "test");
+        CHostsFilesManager::setDownloadCallback([](const std::string&, const std::string&) {
+            ++calls;
+            return false;
+        });
+        CHostsFilesManager::setDownloadTimeout(24U * 3600U);
+        CHostsFilesManager::clock(24U * 3600000U);
+        CHostsFilesManager::waitForUpdate();
+        EXPECT_EQ(1U, calls);
+        std::unique_ptr<CGatewayData> gw(m_cache.findGateway("XRF123 G"));
+        ASSERT_NE(nullptr, gw.get());
+        EXPECT_EQ(CIPAddress("2.2.2.2"), gw->getAddress4());
+
+        CHostsFilesManager::clock(23U * 3600000U);
+        CHostsFilesManager::waitForUpdate();
+        EXPECT_EQ(1U, calls);
+        CHostsFilesManager::clock(3600000U);
+        CHostsFilesManager::waitForUpdate();
+        EXPECT_EQ(2U, calls);
+    }
+
+    TEST_F(HostsFilesManager_UpdateHosts, RequestsDuringRefreshAreCoalesced)
+    {
+        static std::atomic<unsigned int> calls;
+        calls = 0U;
+        std::promise<void> release;
+        static std::shared_future<void> gate;
+        gate = release.get_future().share();
+        CHostsFilesManager::setDextra(true, "test");
+        CHostsFilesManager::setDownloadCallback([](const std::string&, const std::string&) {
+            if (++calls == 1U) {
+                EXPECT_EQ(std::future_status::ready, gate.wait_for(std::chrono::seconds(5)));
+            }
+            return true;
+        });
+
+        CHostsFilesManager::requestUpdate();
+        CHostsFilesManager::clock(0U);
+        CHostsFilesManager::requestUpdate();
+        CHostsFilesManager::requestUpdate();
+        CHostsFilesManager::clock(0U);
+        release.set_value();
+        CHostsFilesManager::waitForUpdate();
+        EXPECT_EQ(1U, calls.load());
+
+        CHostsFilesManager::clock(0U);
+        CHostsFilesManager::waitForUpdate();
+        CHostsFilesManager::clock(0U);
+        CHostsFilesManager::waitForUpdate();
+        EXPECT_EQ(2U, calls.load());
+    }
 
     TEST_F(HostsFilesManager_UpdateHosts, DownloadPathHasOneSeparator)
     {

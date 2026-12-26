@@ -20,6 +20,7 @@
 #define	HostsFilesManager_H
 
 #include <string>
+#include <atomic>
 #include <future>
 #include <unordered_map>
 #include "IPAddresses.h"
@@ -45,7 +46,8 @@ public:
     static bool UpdateHostsFromInternet();
     static bool UpdateHostsFromLocal();
     static bool UpdateHosts();
-    static std::future<bool> UpdateHostsAsync();
+    static void requestUpdate() noexcept;
+    static void waitForUpdate();
 
 private:
     static std::string m_hostFilesDirectory;
@@ -64,6 +66,8 @@ private:
 
     static CCacheManager * m_cache;
     static CTimer m_downloadTimer;
+    static std::atomic<bool> m_updateRequested;
+    static std::future<bool> m_update;
 
     static HostFileDownloadCallback m_downloadCallback;
 

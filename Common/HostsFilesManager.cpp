@@ -41,6 +41,9 @@ std::string CHostsFilesManager::m_jsonUrl;
 CCacheManager * CHostsFilesManager::m_cache = nullptr;
 CTimer CHostsFilesManager::m_downloadTimer(1000U, 60 * 60 * 24);
 
+std::atomic<bool> CHostsFilesManager::m_updateRequested{false};
+std::future<bool> CHostsFilesManager::m_update;
+
 HostFileDownloadCallback CHostsFilesManager::m_downloadCallback = nullptr;
 
 void CHostsFilesManager::setHostFilesDirectories(const std::string & hostFilesDir, const std::string & customHostFilesDir)
@@ -88,20 +91,56 @@ void CHostsFilesManager::setCache(CCacheManager * cache)
     m_cache = cache;
 }
 
+void CHostsFilesManager::setDownloadTimeout(unsigned int seconds)
+{
+	m_downloadTimer.start(seconds);
+}
+
+void CHostsFilesManager::requestUpdate() noexcept
+{
+    static_assert(std::atomic<bool>::is_always_lock_free, "SIGUSR1 requires a lock-free flag");
+    m_updateRequested.store(true, std::memory_order_relaxed);
+}
+
 void CHostsFilesManager::clock(unsigned int ms)
 {
     m_downloadTimer.clock(ms);
 
-    if(m_downloadTimer.hasExpired()) {
-		CLog::logInfo("Downloading hosts files after %u hours", m_downloadTimer.getTimeout() / 3600U);
-        UpdateHostsAsync(); // call and forget
-		m_downloadTimer.start();
+    // Leave any SIGUSR1 request pending while the worker is busy.
+    if (m_update.valid()) {
+        if (m_update.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+            return;
+        waitForUpdate();
+    }
+
+    const bool due = m_downloadTimer.hasExpired();
+    const bool requested = m_updateRequested.exchange(false, std::memory_order_relaxed);
+    if (!due && !requested)
+        return;
+
+    if (due)
+        m_downloadTimer.start();
+
+    CLog::logInfo("Refreshing host files (%s)", requested ? "SIGUSR1" : "timer");
+    try {
+        m_update = std::async(std::launch::async, UpdateHosts);
+    } catch (const std::exception& e) {
+        CLog::logError("Failed to start host file refresh: %s", e.what());
     }
 }
 
-void CHostsFilesManager::setDownloadTimeout(unsigned int seconds)
+void CHostsFilesManager::waitForUpdate()
 {
-	m_downloadTimer.start(seconds);
+    if (!m_update.valid())
+        return;
+
+    try {
+        m_update.get();
+    } catch (const std::exception& e) {
+        CLog::logError("Host file refresh failed: %s", e.what());
+    } catch (...) {
+        CLog::logError("Unknown exception during host file refresh");
+    }
 }
 
 static std::string hostFilePath(const std::string& directory, const std::string& fileName)
@@ -142,12 +181,6 @@ bool CHostsFilesManager::UpdateHosts()
     UpdateHostsFromLocal() && ret;
 
     return ret;
-}
-
-std::future<bool> CHostsFilesManager::UpdateHostsAsync()
-{
-    auto fut = std::async(std::launch::async, UpdateHosts);
-    return fut;
 }
 
 void CHostsFilesManager::loadReflectors(const std::string& directory)

@@ -377,6 +377,7 @@ void* CDStarGatewayThread::Entry()
 			unsigned long ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()- timePoint).count();
 			timePoint = std::chrono::steady_clock::now();
 
+			CHostsFilesManager::clock(ms);
 			CRepeaterHandler::clock(ms);
 			CG2Handler::clock(ms);
 			CDExtraHandler::clock(ms);
@@ -436,6 +437,7 @@ void* CDStarGatewayThread::Entry()
 #endif
 
 	CLog::logInfo("Stopping the DStar Gateway thread");
+	CHostsFilesManager::waitForUpdate();
 
 	// Unlink from all reflectors
 	CDExtraHandler::unlink();
