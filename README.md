@@ -19,8 +19,8 @@
       - [3.5.0.2. Debug Build](#3502-debug-build)
   - [3.6. Installing](#36-installing)
   - [3.7. Configuring](#37-configuring)
-    - [Enable dual stack](#enable-dual-stack)
-    - [Verify the running gateway](#verify-the-running-gateway)
+    - [3.7.1. Enable dual stack](#371-enable-dual-stack)
+    - [3.7.2. Verify the running gateway](#372-verify-the-running-gateway)
   - [3.8. Updating host files](#38-updating-host-files)
 - [4. Dashboard](#4-dashboard)
 - [5. Contributing](#5-contributing)
@@ -134,7 +134,7 @@ preserves an existing configuration file, so new options may be missing.
 Section names and keys are case insensitive. Use `true`, `false`, `1` or `0`
 for booleans and a decimal point for floating-point values.
 
-### Enable dual stack
+### 3.7.1. Enable dual stack
 
 Add or update these keys in the existing `[Gateway]` section. This example
 keeps your IPv4 binding and prefers IPv6 when both addresses are available.
@@ -183,7 +183,7 @@ does not discard a valid reply from another. G2 and reflector links choose
 an address when routing, using the families available on their own sockets.
 For example, G2 can use IPv6 while DExtra falls back to IPv4.
 
-### Verify the running gateway
+### 3.7.2. Verify the running gateway
 
 Restart the service when the gateway is idle. Check local listeners and
 outgoing ircDDB connections separately.
