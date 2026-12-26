@@ -51,9 +51,13 @@ protected:
 	bool load(const std::string& settings,
 	          const std::string& modules = "[Repeater_1]\nenabled=true\ntype=hb\n")
 	{
+		return loadConfig("[Gateway]\ncallsign=F5ZEE\n" + settings + '\n' + modules);
+	}
+
+	bool loadConfig(const std::string& contents)
+	{
 		std::ofstream file(path);
-		file << "[Gateway]\ncallsign=F5ZEE\n" << settings
-		     << '\n' << modules;
+		file << contents;
 		file.close();
 		if (!file) {
 			ADD_FAILURE() << "Cannot write test configuration";
@@ -78,6 +82,30 @@ protected:
 		return true;
 	}
 };
+
+TEST_F(GatewayNetwork, GeneralAndGatewayUseTheSameSettings)
+{
+	for (const std::string section : {"[Gateway]", "[General]", "[gEnErAl]"}) {
+		SCOPED_TRACE(section);
+		ASSERT_TRUE(loadConfig(section + "\ncallsign=F4FXL\nhbPort=20123\nipMode=dual\npreferIPv6=true\n"
+		                       "[Repeater_1]\nenabled=true\ntype=hb\n"));
+		EXPECT_EQ("F4FXL  G", gateway.callsign);
+		EXPECT_EQ(20123U, gateway.hbPort);
+		EXPECT_EQ(IPM_DUAL, network.ipMode);
+		EXPECT_TRUE(network.preferIPv6);
+	}
+}
+
+TEST_F(GatewayNetwork, RequireExactlyOneGatewaySection)
+{
+	const std::string repeater = "[Repeater_1]\nenabled=true\ntype=hb\n";
+	EXPECT_FALSE(loadConfig(repeater));
+	EXPECT_FALSE(loadConfig("[Gateway]\ncallsign=F5ZEE\n[General]\n" + repeater))
+		<< "An empty second section is still present.";
+	EXPECT_FALSE(loadConfig("[General]\ncallsign=F4FXL\n[Gateway]\ncallsign=F5ZEE\n" + repeater));
+	EXPECT_FALSE(loadConfig("[General]\ncallsign=F4FXL\nipMode=invalid\n" + repeater))
+		<< "Invalid settings must not fall back to another section.";
+}
 
 TEST_F(GatewayNetwork, DetectQuadNetPerHostname)
 {

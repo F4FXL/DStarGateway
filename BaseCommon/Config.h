@@ -1,5 +1,5 @@
 /*
- *   Copyright (c) 2021 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -96,6 +96,7 @@ public:
     ~CConfig();
 
     bool load();
+    bool hasSection(const std::string& section) const;
     bool getValue(const std::string &section, const std::string& key, bool &value, bool defaultValue) const;
     bool getValue(const std::string &section, const std::string& key, int &value, int min, int max, int defaultValue) const;
     bool getValue(const std::string &section, const std::string& key, double &value, double min, double max, double defaultValue) const;

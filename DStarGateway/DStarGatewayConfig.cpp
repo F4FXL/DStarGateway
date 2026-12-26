@@ -59,11 +59,20 @@ bool CDStarGatewayConfig::load()
 
 	ret = open(cfg);
 	if(ret) {
-		ret = (loadGateway("gateway", cfg) ^ loadGateway("general", cfg)) && ret;
-		ret = (loadNetwork("gateway", cfg) ^ loadNetwork("general", cfg)) && ret;
-		if(!ret) {
-			CLog::logError("Configuration error: Only one of [gateway] or [general] sections should be present");
+		const bool hasGateway = cfg.hasSection("Gateway");
+		const bool hasGeneral = cfg.hasSection("General");
+		if (hasGateway && hasGeneral) {
+			CLog::logError("Configuration error: use either [Gateway] or [General], not both");
+			return false;
 		}
+		if (!hasGateway && !hasGeneral) {
+			CLog::logError("Configuration error: missing [Gateway] or [General] section");
+			return false;
+		}
+
+		const std::string section = hasGateway ? "Gateway" : "General";
+		ret = loadGateway(section, cfg);
+		ret = loadNetwork(section, cfg) && ret;
 		ret = loadIrcDDB(cfg) && ret;
 		ret = loadRepeaters(cfg) && ret;
 		ret = loadPaths(cfg) && ret;
@@ -281,7 +290,7 @@ bool CDStarGatewayConfig::loadRepeaters(const CConfig & cfg)
 				validAddresses = false;
 				ret = false;
 			} else if (bindAddress.isValid() && CIPAddress(repeater->address).isIPv6() != bindAddress.isIPv6()) {
-				CLog::logError("Configuration error: %s.address (%s) and Gateway.%s (%s) must use the same IP family",
+				CLog::logError("Configuration error: %s.address (%s) and %s (%s) must use the same IP family",
 					section.c_str(), repeater->address.c_str(), hb ? "hbAddress" : "icomAddress", local.c_str());
 				validAddresses = false;
 				ret = false;
@@ -389,14 +398,14 @@ bool CDStarGatewayConfig::loadNetwork(const std::string& section, const CConfig 
 	if (address4.empty())
 		address4 = legacy.empty() ? "0.0.0.0" : legacy;
 	else if (!legacy.empty())
-		CLog::logWarning("Gateway.address4 overrides Gateway.address");
+		CLog::logWarning("%s.address4 overrides %s.address", section.c_str(), section.c_str());
 
 	if (!CIPAddress(address4).isIPv4()) {
-		CLog::logError("Gateway.address4 (legacy address) requires an IPv4 literal: %s", address4.c_str());
+		CLog::logError("%s.address4 (legacy address) requires an IPv4 literal: %s", section.c_str(), address4.c_str());
 		return false;
 	}
 	if (!CIPAddress(address6).isIPv6()) {
-		CLog::logError("Gateway.address6 requires an IPv6 literal: %s", address6.c_str());
+		CLog::logError("%s.address6 requires an IPv6 literal: %s", section.c_str(), address6.c_str());
 		return false;
 	}
 	// Empty strings disable the corresponding family in the two-address UDP API.

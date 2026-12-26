@@ -1,5 +1,5 @@
 /*
- *   Copyright (c) 2021 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -248,16 +248,24 @@ bool CConfig::getValue(const std::string &section, const std::string& key, std::
     return false;
 }
 
+static std::string sectionKey(std::string name)
+{
+    if (name.empty() || name.front() != '[')
+        name.insert(name.begin(), '[');
+    if (name.back() != ']')
+        name.push_back(']');
+    return name;
+}
+
+bool CConfig::hasSection(const std::string& section) const
+{
+    return m_sections.find(sectionKey(section)) != m_sections.end();
+}
+
 TConfigValue * CConfig::lookupValue(const std::string& sectionName, const std::string& key) const
 {
     TConfigValue * res = nullptr;
-    std::string sectionNameTemp = sectionName;
-
-    // Make sure we have brackets around section names
-    if(sectionNameTemp[0] != '[') sectionNameTemp = "[" + sectionNameTemp;
-    if(sectionNameTemp[sectionNameTemp.length() - 1] != ']') sectionNameTemp.push_back(']');
-
-    auto itSection = m_sections.find(sectionNameTemp);
+    auto itSection = m_sections.find(sectionKey(sectionName));
 
     if(itSection != m_sections.end()) {
         auto itValue = itSection->second->getValues().find(key);
