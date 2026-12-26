@@ -344,6 +344,7 @@ local tools cannot reach that socket.
 
 # 7. Version History
 ## 7.1. Version 1.1
+- [**Bugfix**] Fix Host file download silently failing and not cleaning temporary files ([#79](https://github.com/F4FXL/DStarGateway/issues/79))
 - [**Improvement**] Add support for PiStar JSON host file ([#77](https://github.com/F4FXL/DStarGateway/issues/77))
 - [**Improvement**] Improve ircDDB logging ([#76](https://github.com/F4FXL/DStarGateway/issues/76))
 - [**Improvement**] Add optional IPv4/IPv6 dual stack ([#35](https://github.com/F4FXL/DStarGateway/issues/35))
