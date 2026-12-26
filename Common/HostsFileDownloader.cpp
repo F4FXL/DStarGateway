@@ -44,6 +44,11 @@ bool CHostsFileDownloader::download(const std::string & hostsFileURL, const std:
     curl = curl_easy_init();
     if (curl) {
         int filedes = mkstemp(outFileNameBuf);
+		if (filedes < 0) {
+			CLog::logError("Failed to create temporary host file: %s", std::strerror(errno));
+			curl_easy_cleanup(curl);
+			return false;
+		}
 		if(filedes > 0 && (fp = fdopen(filedes,"wb")) != nullptr) {
 			curl_easy_setopt(curl, CURLOPT_URL, hostsFileURL.c_str());
 			curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, write_data);
