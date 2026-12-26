@@ -262,6 +262,11 @@ bool CConfig::hasSection(const std::string& section) const
     return m_sections.find(sectionKey(section)) != m_sections.end();
 }
 
+bool CConfig::hasKey(const std::string& section, const std::string& key) const
+{
+    return lookupValue(section, key) != nullptr;
+}
+
 TConfigValue * CConfig::lookupValue(const std::string& sectionName, const std::string& key) const
 {
     TConfigValue * res = nullptr;

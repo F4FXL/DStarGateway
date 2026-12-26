@@ -190,6 +190,40 @@ TEST_F(GatewayNetwork, ReadPiStarSectionAliases)
 	EXPECT_EQ("test", remote.password);
 }
 
+TEST_F(GatewayNetwork, ReadHostFileKeysInEitherSection)
+{
+	for (const std::string section : {"[HostsFiles]\n", "[Hosts Files]\n"}) {
+		for (const std::string key : {"ReloadTime", "ReloadTimer", "downloadTimer"}) {
+			SCOPED_TRACE(section + key);
+			ASSERT_TRUE(load(section + "hOsTsFiLeS=/tmp/pi-star\nCustomHostsfiles=/tmp/hostfiles.d/\n" + key + "=36\n"));
+			EXPECT_EQ("/tmp/pi-star/", hosts.downloadedHostFiles);
+			EXPECT_EQ("/tmp/hostfiles.d/", hosts.customHostsFiles);
+			EXPECT_EQ(36U, hosts.downloadTimeout);
+		}
+	}
+}
+
+TEST_F(GatewayNetwork, RejectConflictingHostFileKeys)
+{
+	for (const std::string section : {"[HostsFiles]\n", "[Hosts Files]\n"}) {
+		for (const auto* keys : {"downloadedHostsFiles=/tmp/a\nHostsFiles=/tmp/a\n",
+		                         "downloadTimer=24\nReloadTime=48\n",
+		                         "downloadTimer=\nReloadTimer=72\n",
+		                         "reloadtime=48\nRELOADTIMER=48\n"})
+			EXPECT_FALSE(load(section + keys)) << section << keys;
+	}
+}
+
+TEST_F(GatewayNetwork, ValidateHostFileAliasesLikeLegacyKeys)
+{
+	ASSERT_TRUE(load("[Hosts Files]\nHostsFiles=\nReloadTimer=\n"));
+	EXPECT_EQ("/usr/local/share/dstargateway.d/", hosts.downloadedHostFiles);
+	EXPECT_EQ(72U, hosts.downloadTimeout);
+	EXPECT_FALSE(load("[Hosts Files]\nReloadTime=23\n"));
+	EXPECT_FALSE(load("[HostsFiles]\nReloadTimer=invalid\n"));
+	EXPECT_FALSE(load("[Hosts Files]\nHostsFiles=" + std::string(2049U, 'a') + "\n"));
+}
+
 TEST_F(GatewayNetwork, KeepLegacySectionNames)
 {
 	ASSERT_TRUE(load("[AccessControl]\nblackList=black.txt\n[HostsFiles]\ndownloadTimer=48\n"

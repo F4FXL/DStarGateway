@@ -20,6 +20,7 @@
 
 #include <boost/algorithm/string/predicate.hpp>
 #include <map>
+#include <vector>
 #include <string>
 #include <sstream>
 #include <iostream>
@@ -48,6 +49,10 @@ const std::map<std::string, std::string> sectionAliases = {
 	{"Remote",        "Remote Commands"}
 };
 
+// The first name is the default when none of the keys is present.
+const std::vector<std::string> hostDirectoryKeys = {"downloadedHostsFiles", "HostsFiles"};
+const std::vector<std::string> downloadTimerKeys = {"downloadTimer", "ReloadTime", "ReloadTimer"};
+
 bool checkSections(const CConfig& cfg)
 {
 	bool valid = true;
@@ -64,6 +69,39 @@ std::string selectSection(const CConfig& cfg, const std::string& name)
 {
 	const auto it = sectionAliases.find(name);
 	return it != sectionAliases.end() && cfg.hasSection(it->second) ? it->second : name;
+}
+
+bool checkKeys(const CConfig& cfg, const std::string& section, const std::vector<std::string>& keys)
+{
+	std::string found;
+	for (const auto& key : keys) {
+		if (!cfg.hasKey(section, key))
+			continue;
+
+		if (!found.empty()) {
+			CLog::logError("Configuration error: [%s] contains both %s and %s", section.c_str(), found.c_str(), key.c_str());
+			return false;
+		}
+		found = key;
+	}
+	return true;
+}
+
+bool checkKeyAliases(const CConfig& cfg)
+{
+	const std::string section = selectSection(cfg, "HostsFiles");
+	bool valid = checkKeys(cfg, section, hostDirectoryKeys);
+	valid = checkKeys(cfg, section, downloadTimerKeys) && valid;
+	return valid;
+}
+
+std::string selectKey(const CConfig& cfg, const std::string& section, const std::vector<std::string>& keys)
+{
+	for (const auto& key : keys) {
+		if (cfg.hasKey(section, key))
+			return key;
+	}
+	return keys.front();
 }
 
 bool readIPAddress(const CConfig& cfg, const std::string& section, const std::string& key,
@@ -93,7 +131,7 @@ bool CDStarGatewayConfig::load()
 	CLog::logInfo("Loading Configuration from %s", m_fileName.c_str());
 	CConfig cfg(m_fileName);
 
-	ret = open(cfg) && checkSections(cfg);
+	ret = open(cfg) && checkSections(cfg) && checkKeyAliases(cfg);
 	if(ret) {
 		const std::string section = selectSection(cfg, "Gateway");
 		ret = loadGateway(section, cfg);
@@ -269,10 +307,12 @@ bool CDStarGatewayConfig::loadPaths(const CConfig & cfg)
 bool CDStarGatewayConfig::loadHostsFiles(const CConfig & cfg)
 {
 	const std::string section = selectSection(cfg, "HostsFiles");
-	bool ret = cfg.getValue(section, "downloadedHostsFiles", m_hostsFiles.downloadedHostFiles, 0, 2048, "/usr/local/share/dstargateway.d/");
+	const std::string directory = selectKey(cfg, section, hostDirectoryKeys);
+	const std::string timer = selectKey(cfg, section, downloadTimerKeys);
+	bool ret = cfg.getValue(section, directory, m_hostsFiles.downloadedHostFiles, 0, 2048, "/usr/local/share/dstargateway.d/");
 	ret = cfg.getValue(section, "customHostsfiles", m_hostsFiles.customHostsFiles, 0, 2048, "/usr/local/share/dstargateway.d/hostsfiles.d/") && ret;
 	ret = cfg.getValue(section, "jsonHostfileUrl", m_hostsFiles.jsonHostfileUrl, 0, 1024, "") && ret;
-	ret = cfg.getValue(section, "downloadTimer", m_hostsFiles.downloadTimeout, 24U, 0xffffffffU, 72U) && ret;
+	ret = cfg.getValue(section, timer, m_hostsFiles.downloadTimeout, 24U, 0xffffffffU, 72U) && ret;
 	if (!ret)
 		return false;
 

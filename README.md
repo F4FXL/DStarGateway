@@ -227,6 +227,11 @@ Pi-Star JSON file as well, add the following setting to `[HostsFiles]`.
 jsonHostfileUrl=https://www.pistar.uk/downloads/DStar_Hosts.json
 ```
 
+Use either `[HostsFiles]` or `[Hosts Files]`. Both sections accept
+`HostsFiles` as an alias for `downloadedHostsFiles` and either `ReloadTime`
+or `ReloadTimer` as an alias for `downloadTimer`. Use only one name per
+setting, even if a value is empty. The gateway rejects conflicting names.
+
 Both formats use `downloadTimer` in hours (minimum 24, default 72).
 After the initial load, periodic refreshes run in the background. Send
 `SIGUSR1` to request a refresh without changing the schedule. Requests

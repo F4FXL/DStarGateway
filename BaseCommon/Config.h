@@ -97,6 +97,7 @@ public:
 
     bool load();
     bool hasSection(const std::string& section) const;
+    bool hasKey(const std::string& section, const std::string& key) const;
     bool getValue(const std::string &section, const std::string& key, bool &value, bool defaultValue) const;
     bool getValue(const std::string &section, const std::string& key, int &value, int min, int max, int defaultValue) const;
     bool getValue(const std::string &section, const std::string& key, double &value, double min, double max, double defaultValue) const;
