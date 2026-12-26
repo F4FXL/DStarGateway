@@ -378,6 +378,7 @@ bool CDStarGatewayApp::createThread()
 	THostsFiles hostsFilesConfig;
 	m_config->getHostsFiles(hostsFilesConfig);
 	CHostsFilesManager::setHostFilesDirectories(hostsFilesConfig.downloadedHostFiles, hostsFilesConfig.customHostsFiles);
+	CHostsFilesManager::setJsonHostfileUrl(hostsFilesConfig.jsonHostfileUrl);
 	CHostsFilesManager::setDownloadTimeout(3600 * hostsFilesConfig.downloadTimeout);
 	CHostsFilesManager::setDextra(dextraConfig.enabled, dextraConfig.hostfileUrl);
 	CHostsFilesManager::setDCS   (dcsConfig.enabled,    dcsConfig.hostfileUrl);

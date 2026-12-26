@@ -68,16 +68,31 @@ std::string CIPAddress::toString() const
 
 std::vector<CIPAddress> CIPAddress::resolve(const std::string& host)
 {
+	return resolve(host, Family::Invalid);
+}
+
+std::vector<CIPAddress> CIPAddress::resolve(const std::string& host, Family family)
+{
 	if (host.empty())
 		return {};
 	CIPAddress literal(host);
-	if (literal.isValid())
+	if (literal.isValid()) {
+		if (family != Family::Invalid && literal.getFamily() != family)
+			return {};
 		return {literal};
+	}
 
 	boost::asio::io_context context;
 	ip::udp::resolver resolver(context);
 	boost::system::error_code ec;
-	auto results = resolver.resolve(host, "0", ip::resolver_base::numeric_service, ec);
+	const auto flags = ip::resolver_base::numeric_service;
+	ip::udp::resolver::results_type results;
+	if (family == Family::IPv4)
+		results = resolver.resolve(ip::udp::v4(), host, "0", flags, ec);
+	else if (family == Family::IPv6)
+		results = resolver.resolve(ip::udp::v6(), host, "0", flags, ec);
+	else
+		results = resolver.resolve(host, "0", flags, ec);
 	std::vector<CIPAddress> addresses;
 	if (!ec) {
 		for (const auto& entry : results) {

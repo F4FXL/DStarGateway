@@ -19,8 +19,8 @@
       - [3.5.0.2. Debug Build](#3502-debug-build)
   - [3.6. Installing](#36-installing)
   - [3.7. Configuring](#37-configuring)
-    - [Enable dual stack](#enable-dual-stack)
-    - [Verify the running gateway](#verify-the-running-gateway)
+    - [3.7.1. Enable dual stack](#371-enable-dual-stack)
+    - [3.7.2. Verify the running gateway](#372-verify-the-running-gateway)
   - [3.8. Updating host files](#38-updating-host-files)
 - [4. Dashboard](#4-dashboard)
 - [5. Contributing](#5-contributing)
@@ -97,7 +97,7 @@ git checkout develop
 ## 3.4. Prerequisites and dependencies
 Before first time building you need to install dependencies and prerequisites
 ```
-sudo apt install build-essential libcurl4-openssl-dev libboost-dev bind9-host
+sudo apt install build-essential libcurl4-openssl-dev libboost-dev bind9-host nlohmann-json3-dev 
 ```
 Use Boost 1.69 or newer for header-only Boost.Asio and Boost.System.
 
@@ -134,7 +134,7 @@ preserves an existing configuration file, so new options may be missing.
 Section names and keys are case insensitive. Use `true`, `false`, `1` or `0`
 for booleans and a decimal point for floating-point values.
 
-### Enable dual stack
+### 3.7.1. Enable dual stack
 
 Add or update these keys in the existing `[Gateway]` section. This example
 keeps your IPv4 binding and prefers IPv6 when both addresses are available.
@@ -183,7 +183,7 @@ does not discard a valid reply from another. G2 and reflector links choose
 an address when routing, using the families available on their own sockets.
 For example, G2 can use IPv6 while DExtra falls back to IPv4.
 
-### Verify the running gateway
+### 3.7.2. Verify the running gateway
 
 Restart the service when the gateway is idle. Check local listeners and
 outgoing ircDDB connections separately.
@@ -211,32 +211,68 @@ sudo tcpdump -ni any 'udp port 40000 or udp port 9011'
 
 ## 3.8. Updating host files
 
-Configure each reflector protocol's `hostfileUrl` and set `downloadTimer` in
-`[HostsFiles]` in hours (minimum 24, default 72). To refresh the standard
-Pi-Star files manually with the default paths, run these commands from the
-source directory when the gateway is idle.
+Keep each protocol's `hostfileUrl` for TXT files. To download the shared
+Pi-Star JSON file as well, add the following setting to `[HostsFiles]`.
+
+```ini
+[HostsFiles]
+jsonHostfileUrl=https://www.pistar.uk/downloads/DStar_Hosts.json
+```
+
+Both formats use `downloadTimer` in hours (minimum 24, default 72).
+An empty or missing URL disables the JSON download and ignores any previous
+JSON download. You can still put a local `DStar_Hosts.json` in the directory
+specified by `customHostsfiles`.
+
+**How addresses are combined**
+
+1. Within each directory, start with the TXT files. For the same callsign
+   and protocol, a usable JSON address replaces only its own IP family.
+   An IPv4-only JSON entry keeps the IPv6 address from TXT.
+2. Apply the same rule to the custom directory. A valid custom definition
+   replaces the entire unlocked downloaded entry. To keep both families,
+   supply both in the custom directory.
+3. A locked row stands alone and blocks later overrides. In TXT, any third
+   field locks the row, including an inline `#`. Put comments on separate
+   lines starting with `#`. In JSON, use `"locked": true`. The lock applies
+   even if the gateway cannot use that IP family.
+
+For example, these two custom files give DCS208 both addresses.
+
+`DCS_Hosts.txt`
+
+```text
+DCS208 192.0.2.208
+```
+
+`DStar_Hosts.json`
+
+```json
+{
+  "reflectors": [
+    {"name": "DCS208", "reflector_type": "DCS", "ipv6": "2001:db8::208"}
+  ]
+}
+```
+
+Without the custom JSON entry, DCS208 uses only `192.0.2.208`, even if
+the downloaded files list an IPv6 address. Replace these example addresses
+with the actual endpoints.
+
+Use `REF` for DPlus, `XRF` for DExtra and `DCS` for DCS and XLX. Entries
+of type `DCS` with an `XLX` prefix follow the XLX enable setting.
+Changing protocol replaces both addresses. Each JSON entry can provide
+`ipv4`, `ipv6` or both. Use literals without brackets or hostnames.
+The gateway looks up only A records for `ipv4` and AAAA records for `ipv6`.
+A TXT hostname can supply both families.
+
+To refresh the standard Pi-Star TXT files manually with the default paths,
+run these commands from the source directory when the gateway is idle.
 
 ```sh
 sudo make newhostfiles
 sudo systemctl restart dstargateway.service
 ```
-
-Place local overrides in the directory specified by `customHostsfiles`.
-A valid custom entry replaces the unlocked downloaded address list for that
-callsign. To keep both families, use a hostname with A and AAAA records or
-include both addresses in the same custom file. For example, replace these
-documentation addresses in `DCS_Hosts.txt` with the actual endpoints.
-
-```text
-DCS208 192.0.2.208
-DCS208 2001:db8::208
-```
-
-Put comments on separate lines starting with `#`. Any third field, including
-an inline `#`, locks the entry and can prevent later overrides. The lock
-also applies when the local protocol cannot use that address family.
-For example, a locked IPv6-only entry prevents a later IPv4 override
-even on an IPv4-only gateway.
 
 For a missing XRF entry, the ircDDB client can look up a name such as
 `XRF208.reflector.ircddb.net` for DExtra. REF, DCS and XLX use host files
@@ -308,6 +344,7 @@ local tools cannot reach that socket.
 
 # 7. Version History
 ## 7.1. Version 1.1
+- [**Improvement**] Add support for PiStar JSON host file ([#77](https://github.com/F4FXL/DStarGateway/issues/77))
 - [**Improvement**] Improve ircDDB logging ([#76](https://github.com/F4FXL/DStarGateway/issues/76))
 - [**Improvement**] Add optional IPv4/IPv6 dual stack ([#35](https://github.com/F4FXL/DStarGateway/issues/35))
 - [**Bugfix**] Keep cache updates active when ircDDB logging is disabled ([#75](https://github.com/F4FXL/DStarGateway/issues/75))

@@ -33,6 +33,7 @@ public:
 
 	// Synchronous DNS lookup. Keep all distinct candidates in resolver order.
 	static std::vector<CIPAddress> resolve(const std::string& host);
+	static std::vector<CIPAddress> resolve(const std::string& host, Family family);
 
 	Family getFamily() const { return m_family; }
 	bool isIPv4() const { return m_family == Family::IPv4; }

@@ -16,7 +16,8 @@
  *   Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
  */
 
-#include <unordered_map>
+#include <fstream>
+#include <nlohmann/json.hpp>
 
 #include "HostsFilesManager.h"
 #include "HostFile.h"
@@ -35,6 +36,7 @@ std::string CHostsFilesManager::m_dextraUrl("");
 std::string CHostsFilesManager::m_dcsUrl("");
 std::string CHostsFilesManager::m_dplusUrl("");
 std::string CHostsFilesManager::m_xlxUrl("");
+std::string CHostsFilesManager::m_jsonUrl;
 
 CCacheManager * CHostsFilesManager::m_cache = nullptr;
 CTimer CHostsFilesManager::m_downloadTimer(1000U, 60 * 60 * 24);
@@ -45,6 +47,11 @@ void CHostsFilesManager::setHostFilesDirectories(const std::string & hostFilesDi
 {
     m_hostFilesDirectory.assign(hostFilesDir);
     m_customFilesDirectory.assign(customHostFilesDir);
+}
+
+void CHostsFilesManager::setJsonHostfileUrl(const std::string& url)
+{
+    m_jsonUrl = url;
 }
 
 void CHostsFilesManager::setDownloadCallback(HostFileDownloadCallback callback)
@@ -113,16 +120,20 @@ bool CHostsFilesManager::UpdateHostsFromInternet()
     if(m_dplusEnabled  && !m_dplusUrl.empty())  ret = m_downloadCallback(m_dplusUrl, hostFilePath(m_hostFilesDirectory, DPLUS_HOSTS_FILE_NAME)) && ret;
     if(m_xlxEnabled    && !m_xlxUrl.empty())    ret = m_downloadCallback(m_xlxUrl, hostFilePath(m_hostFilesDirectory, XLX_HOSTS_FILE_NAME)) && ret;
 
-    if(!ret) CLog::logWarning("Some hosts files failed to downlaod");
+    const bool useJson = !m_jsonUrl.empty() && (m_xlxEnabled || m_dcsEnabled || m_dextraEnabled || m_dplusEnabled);
+    if (useJson)
+        ret = m_downloadCallback(m_jsonUrl, hostFilePath(m_hostFilesDirectory, JSON_HOSTS_FILE_NAME)) && ret;
 
-    CHostsFilesManager::loadReflectors(m_hostFilesDirectory);
+    if(!ret) CLog::logWarning("Some host files failed to download");
+
+    CHostsFilesManager::loadReflectors(m_hostFilesDirectory, useJson);
 
     return ret;
 }
 
 bool CHostsFilesManager::UpdateHostsFromLocal()
 {
-    CHostsFilesManager::loadReflectors(m_customFilesDirectory);
+    CHostsFilesManager::loadReflectors(m_customFilesDirectory, true);
     return true;
 }
 
@@ -140,85 +151,137 @@ std::future<bool> CHostsFilesManager::UpdateHostsAsync()
     return fut;
 }
 
-void CHostsFilesManager::loadReflectors(const std::string & directory)
+void CHostsFilesManager::loadReflectors(const std::string& directory, bool loadJson)
 {
-    if (m_xlxEnabled) {
-		std::string fileName = hostFilePath(directory, XLX_HOSTS_FILE_NAME);
-		loadReflectors(fileName, DP_DCS);
+	if (m_cache == nullptr)
+		return;
+
+	// Each directory starts fresh. A custom entry replaces the entire downloaded pair.
+	THosts hosts;
+	if (m_xlxEnabled)
+		loadTextHosts(hostFilePath(directory, XLX_HOSTS_FILE_NAME), DP_DCS, hosts);
+	if (m_dplusEnabled)
+		loadTextHosts(hostFilePath(directory, DPLUS_HOSTS_FILE_NAME), DP_DPLUS, hosts);
+	if (m_dextraEnabled)
+		loadTextHosts(hostFilePath(directory, DEXTRA_HOSTS_FILE_NAME), DP_DEXTRA, hosts);
+	if (m_dcsEnabled)
+		loadTextHosts(hostFilePath(directory, DCS_HOSTS_FILE_NAME), DP_DCS, hosts);
+	if (loadJson)
+		loadJsonHosts(hostFilePath(directory, JSON_HOSTS_FILE_NAME), hosts);
+
+	unsigned int count = 0U;
+	for (const auto& entry : hosts) {
+		const auto& host = entry.second;
+		const auto& addresses = host.addresses;
+		if (m_cache->updateHost(entry.first, {addresses.getAddress4(), addresses.getAddress6()}, host.protocol, host.locked)) {
+			if (host.locked)
+				CLog::logInfo("Locking %s to %s", entry.first.c_str(), addresses.toString().c_str());
+			++count;
+		}
 	}
-	
-	if (m_dplusEnabled) {
-		std::string fileName = hostFilePath(directory, DPLUS_HOSTS_FILE_NAME);
-		loadReflectors(fileName, DP_DPLUS);
+	CLog::logInfo("Loaded %u hosts from %s", count, directory.c_str());
+}
+
+void CHostsFilesManager::mergeHost(THosts& hosts, std::string name, const THost& host)
+{
+	if (host.addresses.empty())
+		return;
+
+	name.resize(LONG_CALLSIGN_LENGTH - 1U, ' ');
+	name += 'G';
+	auto [it, inserted] = hosts.try_emplace(name, host);
+	if (inserted || it->second.locked)
+		return;
+	auto& current = it->second;
+
+	// A lock covers its own row only. Never mix addresses from different protocols.
+	if (host.locked || current.protocol != host.protocol) {
+		current = host;
+		return;
 	}
 
-	if (m_dextraEnabled) {
-		std::string fileName = hostFilePath(directory, DEXTRA_HOSTS_FILE_NAME);
-		loadReflectors(fileName, DP_DEXTRA);
-	}
+	current.addresses.add(host.addresses.getAddress4());
+	current.addresses.add(host.addresses.getAddress6());
+}
 
-	if (m_dcsEnabled) {
-		std::string fileName = hostFilePath(directory, DCS_HOSTS_FILE_NAME);
-		loadReflectors(fileName, DP_DCS);
+void CHostsFilesManager::loadTextHosts(const std::string& path, DSTAR_PROTOCOL protocol, THosts& hosts)
+{
+	CHostFile file(path, false);
+	if (file.getCount() > 0U)
+		CLog::logInfo("Reading %u host entries from %s", file.getCount(), path.c_str());
+	for (unsigned int i = 0U; i < file.getCount(); ++i) {
+		const CIPAddresses addresses(CIPAddress::resolve(file.getAddress(i)));
+		mergeHost(hosts, file.getName(i), {addresses, protocol, file.getLock(i)});
 	}
 }
 
-void CHostsFilesManager::loadReflectors(const std::string & hostFileName, DSTAR_PROTOCOL proto)
+static std::string jsonString(const nlohmann::json& row, const char* key)
 {
-    if(m_cache == nullptr) {
-        CLog::logDebug("HostsFilesManager cache not initialized");
-        return;
-    }
+	const auto it = row.find(key);
+	if (it == row.end() || !it->is_string())
+		return {};
 
-	// Group only within one file so a custom entry replaces the downloaded list.
-	unsigned int count = 0U;
-	std::unordered_map<std::string, std::vector<CIPAddress>> hosts;
-	CHostFile hostFile(hostFileName, false);
-	for (unsigned int i = 0U; i < hostFile.getCount(); i++) {
-		std::string reflector = hostFile.getName(i);
-		reflector.resize(LONG_CALLSIGN_LENGTH - 1U, ' ');
-		reflector += 'G';
+	const auto& value = it->get_ref<const std::string&>();
+	if (value.find_first_of("\r\n\t") != std::string::npos || value.find('\0') != std::string::npos)
+		return {};
+	return value;
+}
 
-		const auto addresses = CIPAddress::resolve(hostFile.getAddress(i));
-		if (addresses.empty())
-			continue;
+void CHostsFilesManager::loadJsonHosts(const std::string& path, THosts& hosts)
+{
+	std::ifstream file(path);
+	if (!file)
+		return;
 
-		// A lock applies to this row alone. An unusable row must not block a valid one.
-		if (hostFile.getLock(i)) {
-			if (m_cache->updateHost(reflector, addresses, proto, true)) {
-				CLog::logInfo("Locking %s to %s", reflector.c_str(), hostFile.getAddress(i).c_str());
-				hosts.erase(reflector);
-				count++;
-			}
+	const auto document = nlohmann::json::parse(file, nullptr, false);
+	const auto rows = document.find("reflectors");
+	if (rows == document.end() || !rows->is_array()) {
+		CLog::logWarning("Invalid JSON host file %s, expected a reflectors array", path.c_str());
+		return;
+	}
+
+	CLog::logInfo("Reading %u host entries from %s", static_cast<unsigned int>(rows->size()), path.c_str());
+	unsigned int invalid = 0U;
+	for (const auto& row : *rows) {
+		const auto name = jsonString(row, "name");
+		const auto type = jsonString(row, "reflector_type");
+		const auto lock = row.find("locked");
+		if (name.empty() || name.size() > LONG_CALLSIGN_LENGTH - 1U || name.front() == ' ' ||
+		    (lock != row.end() && !lock->is_boolean())) {
+			++invalid;
 			continue;
 		}
 
-		// The last entry wins within each family, preserving DNS order.
-		auto& candidates = hosts[reflector];
-		candidates.insert(candidates.begin(), addresses.begin(), addresses.end());
-	}
+		DSTAR_PROTOCOL protocol;
+		if (type == "DCS") {
+			const bool isXLX = name.compare(0, 3, "XLX") == 0;
+			if ((isXLX && !m_xlxEnabled) || (!isXLX && !m_dcsEnabled))
+				continue;
+			protocol = DP_DCS;
+		} else if (type == "REF") {
+			if (!m_dplusEnabled)
+				continue;
+			protocol = DP_DPLUS;
+		} else if (type == "XRF") {
+			if (!m_dextraEnabled)
+				continue;
+			protocol = DP_DEXTRA;
+		} else {
+			++invalid;
+			continue;
+		}
 
-	for (const auto& entry : hosts) {
-		if (m_cache->updateHost(entry.first, entry.second, proto, false))
-			count++;
+		const auto ipv4 = CIPAddress::resolve(jsonString(row, "ipv4"), CIPAddress::Family::IPv4);
+		const auto ipv6 = CIPAddress::resolve(jsonString(row, "ipv6"), CIPAddress::Family::IPv6);
+		CIPAddresses addresses;
+		addresses.add(CNetUtils::selectAddress(ipv4, IPS_IPV4));
+		addresses.add(CNetUtils::selectAddress(ipv6, IPS_IPV6));
+		if (addresses.empty()) {
+			++invalid;
+			continue;
+		}
+		mergeHost(hosts, name, {addresses, protocol, lock != row.end() && lock->get<bool>()});
 	}
-
-	std::string protoString;
-	switch (proto)
-	{
-	case DP_DEXTRA:
-		protoString =  "DExtra";
-		break;
-	case DP_DCS:
-		protoString = "DCS";
-		break;
-	case DP_DPLUS:
-		protoString = "DPlus";
-		break;
-	default:
-		// ???
-		break;
-	}
-
-	CLog::logInfo("Loaded %u of %u %s hosts from %s", count, hostFile.getCount(), protoString.c_str() , hostFileName.c_str());
+	if (invalid > 0U)
+		CLog::logWarning("Ignored %u invalid or unresolved entries in %s", invalid, path.c_str());
 }
