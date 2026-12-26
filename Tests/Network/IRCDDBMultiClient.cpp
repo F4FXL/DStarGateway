@@ -17,12 +17,85 @@
  */
 
 #include "IRCDDBMultiClient.h"
+#include "IRCDDBClient.h"
+#include "Log.h"
+#include "../Log/FakeLogTarget.h"
 #include "RepeaterHandler.h"
 #include "G2Destination.h"
 #include <memory>
 #include <gtest/gtest.h>
 
 namespace {
+class IRCDDBLogging : public ::testing::Test {
+protected:
+	CFakeLogTarget* target = nullptr;
+
+	void SetUp() override
+	{
+		target = new CFakeLogTarget(LOG_INFO);
+		CLog::addTarget(target);
+	}
+
+	void TearDown() override { CLog::finalise(); }
+
+	unsigned int count(const std::string& text) const
+	{
+		unsigned int matches = 0U;
+		for (const auto& line : target->m_messages)
+			if (line.find(text) != std::string::npos)
+				++matches;
+		return matches;
+	}
+};
+
+TEST_F(IRCDDBLogging, LogEachReplyBeforeAggregation)
+{
+	auto client = [](const std::string& host) {
+		return new CIRCDDBClient(host, 9007U, "F4FXL", "secret", "");
+	};
+	CIRCDDBMultiClient networks({client("ircv4.example.org"), client("ircv6.example.org")});
+	for (bool enabled : {false, true, false}) {
+		SCOPED_TRACE(enabled);
+		target->m_messages.clear();
+		networks.setLogIRCDDBTraffic(enabled);
+		ASSERT_TRUE(networks.findRepeater("F5ZOW  B"));
+		ASSERT_EQ(IDRT_REPEATER, networks.getMessageType());
+		std::string repeater, gateway;
+		CIPAddresses addresses;
+		ASSERT_TRUE(networks.receiveRepeater(repeater, gateway, addresses));
+		EXPECT_EQ("F5ZOW  B", repeater);
+		EXPECT_TRUE(addresses.empty());
+		EXPECT_EQ(IDRT_NONE, networks.getMessageType()) << "Logging must preserve a single combined reply.";
+		for (const std::string host : {"ircv4.example.org", "ircv6.example.org"}) {
+			const auto prefix = "[" + host + "] ";
+			EXPECT_EQ(enabled ? 1U : 0U, count(prefix + "Lookup REPEATER: F5ZOW  B"));
+			EXPECT_EQ(enabled ? 1U : 0U, count(prefix + "REPEATER: F5ZOW  B NOT FOUND"));
+		}
+		EXPECT_EQ(0U, count("secret"));
+	}
+}
+
+TEST_F(IRCDDBLogging, TrafficIsOptInForUserAndGatewayLookups)
+{
+	CIRCDDBMultiClient networks({new CIRCDDBClient("irc.example.org", 9007U, "F4FXL", "secret", "")});
+	for (bool enabled : {false, true}) {
+		if (enabled)
+			networks.setLogIRCDDBTraffic(true);
+		std::string user, repeater, gateway;
+		CIPAddresses addresses;
+		ASSERT_TRUE(networks.findUser("F4FXL   "));
+		ASSERT_EQ(IDRT_USER, networks.getMessageType());
+		ASSERT_TRUE(networks.receiveUser(user, repeater, gateway, addresses));
+		EXPECT_EQ(user, "F4FXL   ");
+		ASSERT_TRUE(networks.findGateway("F5ZOW  G"));
+		ASSERT_EQ(IDRT_GATEWAY, networks.getMessageType());
+		ASSERT_TRUE(networks.receiveGateway(gateway, addresses));
+		EXPECT_EQ(gateway, "F5ZOW  G");
+		EXPECT_EQ(enabled ? 1U : 0U, count("[irc.example.org] USER: F4FXL    NOT FOUND"));
+		EXPECT_EQ(enabled ? 1U : 0U, count("[irc.example.org] GATEWAY: F5ZOW  G NOT FOUND"));
+	}
+}
+
 class RepeaterReply : public CIRCDDBMultiClient {
 public:
 	explicit RepeaterReply(const std::string& address) : CIRCDDBMultiClient({}), m_address(address) {}

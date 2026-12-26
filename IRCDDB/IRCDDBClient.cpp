@@ -61,10 +61,15 @@ CIRCDDBClient::~CIRCDDBClient()
 }
 
 
-	// A false return implies a network error, or unable to log in
+void CIRCDDBClient::setLogIRCDDBTraffic(bool enabled)
+{
+	m_d->m_app->setLogIRCDDBTraffic(enabled);
+}
+
+// A false return implies a network error, or unable to log in
 bool CIRCDDBClient::open()
 {
-	CLog::logInfo("IRCDDB start client and app\n");
+	CLog::logInfo("%s IRCDDB start client and app\n", m_d->m_app->logPrefix());
 	m_d->client->startWork();
 	m_d->m_app->startWork();
 	return true;
@@ -101,27 +106,27 @@ bool CIRCDDBClient::sendHeard( const std::string& myCall, const std::string& myC
 									const std::string& rpt2, unsigned char flag1, unsigned char flag2, unsigned char flag3 )
 {
 	if (myCall.size() != 8) {
-		CLog::logDebug("CIRCDDBClient::sendHeard:myCall='%s' len != 8\n", myCall.c_str());
+		CLog::logDebug("%s CIRCDDBClient::sendHeard:myCall='%s' len != 8\n", m_d->m_app->logPrefix(), myCall.c_str());
 		return false;
 	}
 
 	if (myCallExt.size() != 4) {
-		CLog::logDebug("CIRCDDBClient::sendHeard:myCallExt='%s' len != 4\n", myCallExt.c_str());
+		CLog::logDebug("%s CIRCDDBClient::sendHeard:myCallExt='%s' len != 4\n", m_d->m_app->logPrefix(), myCallExt.c_str());
 		return false;
 	}
 
 	if (yourCall.size() != 8) {
-		CLog::logDebug("CIRCDDBClient::sendHeard:yourCall='%s' len != 8\n", yourCall.c_str());
+		CLog::logDebug("%s CIRCDDBClient::sendHeard:yourCall='%s' len != 8\n", m_d->m_app->logPrefix(), yourCall.c_str());
 		return false;
 	}
 
 	if (rpt1.size() != 8) {
-		CLog::logDebug("CIRCDDBClient::sendHeard:rpt1='%s' len != 8\n", rpt1.c_str());
+		CLog::logDebug("%s CIRCDDBClient::sendHeard:rpt1='%s' len != 8\n", m_d->m_app->logPrefix(), rpt1.c_str());
 		return false;
 	}
 
 	if (rpt2.size() != 8) {
-		CLog::logDebug("CIRCDDBClient::sendHeard:rpt2='%s' len != 8\n", rpt2.c_str());
+		CLog::logDebug("%s CIRCDDBClient::sendHeard:rpt2='%s' len != 8\n", m_d->m_app->logPrefix(), rpt2.c_str());
 		return false;
 	}
 
@@ -130,10 +135,9 @@ bool CIRCDDBClient::sendHeard( const std::string& myCall, const std::string& myC
 
 void CIRCDDBClient::sendDStarGatewayInfo(const std::string subcommand, const std::vector<std::string> parms)
 {
-	CLog::logDebug("CIRCDDBClient::sendDStarGatewayInfo subcommand %s parms", subcommand.c_str());
-	for(unsigned int i=0; i < parms.size();i++)
-		CLog::logInfo(" %s", parms[i].c_str());
-	CLog::logInfo("\n");
+	CLog::logDebug("%s CIRCDDBClient::sendDStarGatewayInfo subcommand %s parms", m_d->m_app->logPrefix(), subcommand.c_str());
+	for (const auto& param : parms)
+		CLog::logInfo("%s %s", m_d->m_app->logPrefix(), param.c_str());
 
 	if(m_isQuadNet) {
 		m_d->m_app->sendDStarGatewayInfo(subcommand, parms);
@@ -145,27 +149,27 @@ bool CIRCDDBClient::sendHeardWithTXMsg(const std::string& myCall, const std::str
 	const std::string& rpt2, unsigned char flag1, unsigned char flag2, unsigned char flag3, const std::string& network_destination, const std::string& tx_message)
 {
 	if (myCall.size() != 8) {
-		CLog::logDebug("CIRCDDBClient::sendHeardWithTXMsg:myCall='%s' len != 8\n", myCall.c_str());
+		CLog::logDebug("%s CIRCDDBClient::sendHeardWithTXMsg:myCall='%s' len != 8\n", m_d->m_app->logPrefix(), myCall.c_str());
 		return false;
 	}
 
 	if (myCallExt.size() != 4) {
-		CLog::logDebug("CIRCDDBClient::sendHeardWithTXMsg:myCallExt='%s' len != 4\n", myCallExt.c_str());
+		CLog::logDebug("%s CIRCDDBClient::sendHeardWithTXMsg:myCallExt='%s' len != 4\n", m_d->m_app->logPrefix(), myCallExt.c_str());
 		return false;
 	}
 
 	if (yourCall.size() != 8) {
-		CLog::logDebug("CIRCDDBClient::sendHeardWithTXMsg:yourCall='%s' len != 8\n", yourCall.c_str());
+		CLog::logDebug("%s CIRCDDBClient::sendHeardWithTXMsg:yourCall='%s' len != 8\n", m_d->m_app->logPrefix(), yourCall.c_str());
 		return false;
 	}
 
 	if (rpt1.size() != 8) {
-		CLog::logDebug("CIRCDDBClient::sendHeardWithTXMsg:rpt1='%s' len != 8\n", rpt1.c_str());
+		CLog::logDebug("%s CIRCDDBClient::sendHeardWithTXMsg:rpt1='%s' len != 8\n", m_d->m_app->logPrefix(), rpt1.c_str());
 		return false;
 	}
 
 	if (rpt2.size() != 8) {
-		CLog::logDebug("CIRCDDBClient::sendHeardWithTXMsg:rpt2='%s' len != 8\n", rpt2.c_str());
+		CLog::logDebug("%s CIRCDDBClient::sendHeardWithTXMsg:rpt2='%s' len != 8\n", m_d->m_app->logPrefix(), rpt2.c_str());
 		return false;
 	}
 
@@ -174,7 +178,7 @@ bool CIRCDDBClient::sendHeardWithTXMsg(const std::string& myCall, const std::str
 		dest = std::string("        ");
 
 	if (8 != dest.size()) {
-		CLog::logDebug("CIRCDDBClient::sendHeardWithTXMsg:network_destination='%s' len != 8\n", dest.c_str());
+		CLog::logDebug("%s CIRCDDBClient::sendHeardWithTXMsg:network_destination='%s' len != 8\n", m_d->m_app->logPrefix(), dest.c_str());
 		return false;
 	}
 
@@ -197,42 +201,42 @@ bool CIRCDDBClient::sendHeardWithTXStats( const std::string& myCall, const std::
 	const std::string& rpt2, unsigned char flag1, unsigned char flag2, unsigned char flag3, int num_dv_frames, int num_dv_silent_frames, int num_bit_errors)
 {
 	if ((num_dv_frames <= 0) || (num_dv_frames > 65535)) {
-		CLog::logDebug("CIRCDDBClient::sendHeardWithTXStats:num_dv_frames=%d not in range 1-65535\n", num_dv_frames);
+		CLog::logDebug("%s CIRCDDBClient::sendHeardWithTXStats:num_dv_frames=%d not in range 1-65535\n", m_d->m_app->logPrefix(), num_dv_frames);
 		return false;
 	}
 	
 	if (num_dv_silent_frames > num_dv_frames) {
-		CLog::logDebug("CIRCDDBClient::sendHeardWithTXStats:num_dv_silent_frames=%d > num_dv_frames=%d\n", num_dv_silent_frames, num_dv_frames);
+		CLog::logDebug("%s CIRCDDBClient::sendHeardWithTXStats:num_dv_silent_frames=%d > num_dv_frames=%d\n", m_d->m_app->logPrefix(), num_dv_silent_frames, num_dv_frames);
 		return false;
 	}
 	
 	if (num_bit_errors > (4*num_dv_frames)) { // max 4 bit errors per frame
-		CLog::logDebug("CIRCDDBClient::sendHeardWithTXStats:num_bit_errors > (4*num_dv_frames), %d > 4*%d\n", num_bit_errors, num_dv_frames);
+		CLog::logDebug("%s CIRCDDBClient::sendHeardWithTXStats:num_bit_errors > (4*num_dv_frames), %d > 4*%d\n", m_d->m_app->logPrefix(), num_bit_errors, num_dv_frames);
 		return false;
 	}
 	
 	if (myCall.size() != 8) {
-		CLog::logDebug("CIRCDDBClient::sendHeardWithTXStats:myCall='%s' len != 8\n", myCall.c_str());
+		CLog::logDebug("%s CIRCDDBClient::sendHeardWithTXStats:myCall='%s' len != 8\n", m_d->m_app->logPrefix(), myCall.c_str());
 		return false;
 	}
 	
 	if (myCallExt.size() != 4) {
-		CLog::logDebug("CIRCDDBClient::sendHeardWithTXStats:myCallExt='%s' len != 4\n", myCallExt.c_str());
+		CLog::logDebug("%s CIRCDDBClient::sendHeardWithTXStats:myCallExt='%s' len != 4\n", m_d->m_app->logPrefix(), myCallExt.c_str());
 		return false;
 	}
 	
 	if (yourCall.size() != 8) {
-		CLog::logDebug("CIRCDDBClient::sendHeardWithTXStats:yourCall='%s' len != 8\n", yourCall.c_str());
+		CLog::logDebug("%s CIRCDDBClient::sendHeardWithTXStats:yourCall='%s' len != 8\n", m_d->m_app->logPrefix(), yourCall.c_str());
 		return false;
 	}
 	
 	if (rpt1.size() != 8) {
-		CLog::logDebug("CIRCDDBClient::sendHeardWithTXStats:rpt1='%s' len != 8\n", rpt1.c_str());
+		CLog::logDebug("%s CIRCDDBClient::sendHeardWithTXStats:rpt1='%s' len != 8\n", m_d->m_app->logPrefix(), rpt1.c_str());
 		return false;
 	}
 	
 	if (rpt2.size() != 8) {
-		CLog::logDebug("CIRCDDBClient::sendHeardWithTXStats:rpt2='%s' len != 8\n", rpt2.c_str());
+		CLog::logDebug("%s CIRCDDBClient::sendHeardWithTXStats:rpt2='%s' len != 8\n", m_d->m_app->logPrefix(), rpt2.c_str());
 		return false;
 	}
 
@@ -258,11 +262,13 @@ bool CIRCDDBClient::sendHeardWithTXStats( const std::string& myCall, const std::
 bool CIRCDDBClient::findGateway(const std::string& gatewayCallsign)
 {
 	if (8 != gatewayCallsign.size()) {
-		CLog::logDebug("CIRCDDBClient::findGateway:gatewayCallsign='%s' len != 8\n", gatewayCallsign.c_str());
+		CLog::logDebug("%s CIRCDDBClient::findGateway:gatewayCallsign='%s' len != 8\n", m_d->m_app->logPrefix(), gatewayCallsign.c_str());
 		return false;
 	}
 	std::string gw(gatewayCallsign);
 	CUtils::ToUpper(gw);
+	if (m_d->m_app->logIRCDDBTraffic())
+		CLog::logInfo("%s Lookup GATEWAY: %s", m_d->m_app->logPrefix(), gw.c_str());
 	return m_d->m_app->findGateway(gw);
 }
 
@@ -270,11 +276,13 @@ bool CIRCDDBClient::findGateway(const std::string& gatewayCallsign)
 bool CIRCDDBClient::findRepeater(const std::string& repeaterCallsign)
 {
 	if (8 != repeaterCallsign.size()) {
-		CLog::logDebug("CIRCDDBClient::findRepeater:repeaterCallsign='%s' len != 8\n", repeaterCallsign.c_str());
+		CLog::logDebug("%s CIRCDDBClient::findRepeater:repeaterCallsign='%s' len != 8\n", m_d->m_app->logPrefix(), repeaterCallsign.c_str());
 		return false;
 	}
 	std::string rptr(repeaterCallsign);
 	CUtils::ToUpper(rptr);
+	if (m_d->m_app->logIRCDDBTraffic())
+		CLog::logInfo("%s Lookup REPEATER: %s", m_d->m_app->logPrefix(), rptr.c_str());
 	return m_d->m_app->findRepeater(rptr);
 }
 
@@ -282,12 +290,13 @@ bool CIRCDDBClient::findRepeater(const std::string& repeaterCallsign)
 bool CIRCDDBClient::findUser(const std::string& userCallsign)
 {
 	if (8 != userCallsign.size()) {
-		CLog::logDebug("CIRCDDBClient::findUser:userCall='%s' len != 8\n", userCallsign.c_str());
+		CLog::logDebug("%s CIRCDDBClient::findUser:userCall='%s' len != 8\n", m_d->m_app->logPrefix(), userCallsign.c_str());
 		return false;
 	}
-	CLog::logTrace("IRC Find user %s", userCallsign.c_str());
 	std::string usr(userCallsign);
 	CUtils::ToUpper(usr);
+	if (m_d->m_app->logIRCDDBTraffic())
+		CLog::logInfo("%s Lookup USER: %s", m_d->m_app->logPrefix(), usr.c_str());
 	return m_d->m_app->findUser(usr);
 }
 
@@ -321,24 +330,24 @@ bool CIRCDDBClient::receiveRepeater(std::string& repeaterCallsign, std::string& 
 	IRCDDB_RESPONSE_TYPE rt = m_d->m_app->getReplyMessageType();
 
 	if (rt != IDRT_REPEATER) {
-		CLog::logDebug("CIRCDDBClient::receiveRepeater: unexpected response type=%d\n", rt);
+		CLog::logDebug("%s CIRCDDBClient::receiveRepeater: unexpected response type=%d\n", m_d->m_app->logPrefix(), rt);
 		return false;
 	}
 
 	IRCMessage *m = m_d->m_app->getReplyMessage();
 	if (m == NULL) {
-		CLog::logDebug("CIRCDDBClient::receiveRepeater: no message\n");
+		CLog::logDebug("%s CIRCDDBClient::receiveRepeater: no message\n", m_d->m_app->logPrefix());
 		return false;
 	}
 
 	if (m->getCommand().compare("IDRT_REPEATER")) {
-		CLog::logDebug("CIRCDDBClient::receiveRepeater: wrong message type, expected 'IDRT_REPEATER, got '%s'\n", m->getCommand().c_str());
+		CLog::logDebug("%s CIRCDDBClient::receiveRepeater: wrong message type, expected 'IDRT_REPEATER, got '%s'\n", m_d->m_app->logPrefix(), m->getCommand().c_str());
 		delete m;
 		return false;
 	}
 
 	if (3 != m->getParamCount() && 4 != m->getParamCount()) {
-		CLog::logDebug("CIRCDDBClient::receiveRepeater: unexpected number of message parameters, expected 3 or 4, got %d\n", m->getParamCount());
+		CLog::logDebug("%s CIRCDDBClient::receiveRepeater: unexpected number of message parameters, expected 3 or 4, got %d\n", m_d->m_app->logPrefix(), m->getParamCount());
 		delete m;
 		return false;
 	}
@@ -348,6 +357,12 @@ bool CIRCDDBClient::receiveRepeater(std::string& repeaterCallsign, std::string& 
 	addresses = CIPAddresses(m->getParam(2));
 	if (m->getParamCount() == 4)
 		addresses.add(CIPAddress(m->getParam(3)));
+	if (m_d->m_app->logIRCDDBTraffic()) {
+		if (addresses.empty())
+			CLog::logInfo("%s REPEATER: %s NOT FOUND", m_d->m_app->logPrefix(), repeaterCallsign.c_str());
+		else
+			CLog::logInfo("%s REPEATER: %s %s %s", m_d->m_app->logPrefix(), repeaterCallsign.c_str(), gatewayCallsign.c_str(), addresses.toString().c_str());
+	}
 	delete m;
 	return true;
 }
@@ -359,31 +374,37 @@ bool CIRCDDBClient::receiveGateway(std::string& gatewayCallsign, CIPAddresses& a
 	IRCDDB_RESPONSE_TYPE rt = m_d->m_app->getReplyMessageType();
 
 	if (rt != IDRT_GATEWAY) {
-		CLog::logDebug("CIRCDDBClient::receiveGateway: unexpected response type=%d\n", rt);
+		CLog::logDebug("%s CIRCDDBClient::receiveGateway: unexpected response type=%d\n", m_d->m_app->logPrefix(), rt);
 		return false;
 	}
 
 	IRCMessage *m = m_d->m_app->getReplyMessage();
 
 	if (m == NULL) {
-		CLog::logDebug("CIRCDDBClient::receiveGateway: no message\n");
+		CLog::logDebug("%s CIRCDDBClient::receiveGateway: no message\n", m_d->m_app->logPrefix());
 		return false;
 	}
 
 	if (m->getCommand().compare("IDRT_GATEWAY")) {
-		CLog::logDebug("CIRCDDBClient::receiveGateway: wrong message type, expected 'IDRT_GATEWAY' got '%s'\n", m->getCommand().c_str());
+		CLog::logDebug("%s CIRCDDBClient::receiveGateway: wrong message type, expected 'IDRT_GATEWAY' got '%s'\n", m_d->m_app->logPrefix(), m->getCommand().c_str());
 		delete m;
 	return false;
 	}
 
 	if (2 != m->getParamCount()) {
-		CLog::logDebug("CIRCDDBClient::receiveGateway: unexpected number of message parameters, expected 2, got %d\n", m->getParamCount());
+		CLog::logDebug("%s CIRCDDBClient::receiveGateway: unexpected number of message parameters, expected 2, got %d\n", m_d->m_app->logPrefix(), m->getParamCount());
 		delete m;
 	return false;
 	}
 
 	gatewayCallsign = m->getParam(0);
 	addresses = CIPAddresses(m->getParam(1));
+	if (m_d->m_app->logIRCDDBTraffic()) {
+		if (addresses.empty())
+			CLog::logInfo("%s GATEWAY: %s NOT FOUND", m_d->m_app->logPrefix(), gatewayCallsign.c_str());
+		else
+			CLog::logInfo("%s GATEWAY: %s %s", m_d->m_app->logPrefix(), gatewayCallsign.c_str(), addresses.toString().c_str());
+	}
 	delete m;
 	return true;
 }
@@ -401,25 +422,25 @@ bool CIRCDDBClient::receiveUser(std::string& userCallsign, std::string& repeater
 	IRCDDB_RESPONSE_TYPE rt = m_d->m_app->getReplyMessageType();
 
 	if (rt != IDRT_USER) {
-		CLog::logDebug("CIRCDDBClient::receiveUser: unexpected response type=%d\n", rt);
+		CLog::logDebug("%s CIRCDDBClient::receiveUser: unexpected response type=%d\n", m_d->m_app->logPrefix(), rt);
 		return false;
 	}
 
 	IRCMessage * m = m_d->m_app->getReplyMessage();
 
 	if (m == NULL) {
-		CLog::logDebug("CIRCDDBClient::receiveUser: no message\n");
+		CLog::logDebug("%s CIRCDDBClient::receiveUser: no message\n", m_d->m_app->logPrefix());
 		return false;
 	}
 
 	if (m->getCommand().compare("IDRT_USER")) {
-		CLog::logDebug("CIRCDDBClient::receiveUser: wrong message type, expected 'IDRT_USER', got '%s'\n", m->getCommand().c_str());
+		CLog::logDebug("%s CIRCDDBClient::receiveUser: wrong message type, expected 'IDRT_USER', got '%s'\n", m_d->m_app->logPrefix(), m->getCommand().c_str());
 		delete m;
 		return false;
 	}
 
 	if (5 != m->getParamCount()) {
-		CLog::logDebug("CIRCDDBClient::receiveUser: unexpected number of message parameters, expected 5, got %d\n", m->getParamCount());
+		CLog::logDebug("%s CIRCDDBClient::receiveUser: unexpected number of message parameters, expected 5, got %d\n", m_d->m_app->logPrefix(), m->getParamCount());
 		delete m;
 		return false;
 	}
@@ -429,8 +450,12 @@ bool CIRCDDBClient::receiveUser(std::string& userCallsign, std::string& repeater
 	gatewayCallsign = m->getParam(2);
 	addresses = CIPAddresses(m->getParam(3));
 	timeStamp = m->getParam(4);
-
-
+	if (m_d->m_app->logIRCDDBTraffic()) {
+		if (addresses.empty())
+			CLog::logInfo("%s USER: %s NOT FOUND", m_d->m_app->logPrefix(), userCallsign.c_str());
+		else
+			CLog::logInfo("%s USER: %s %s %s %s", m_d->m_app->logPrefix(), userCallsign.c_str(), repeaterCallsign.c_str(), gatewayCallsign.c_str(), addresses.toString().c_str());
+	}
 	delete m;
 	return true;
 }
@@ -440,30 +465,32 @@ bool CIRCDDBClient::receiveNATTraversalG2(std::string& address)
 	IRCDDB_RESPONSE_TYPE rt = m_d->m_app->getReplyMessageType();
 
 	if(rt != IDRT_NATTRAVERSAL_G2) {
-		CLog::logDebug("CIRCDDBClient::receiveNATTraversalG2: unexpected response type=%d\n", rt);
+		CLog::logDebug("%s CIRCDDBClient::receiveNATTraversalG2: unexpected response type=%d\n", m_d->m_app->logPrefix(), rt);
 		return false;
 	}
 
 	IRCMessage * m = m_d->m_app->getReplyMessage();
 
 	if (m == NULL) {
-		CLog::logDebug("CIRCDDBClient::receiveNATTraversalG2: no message\n");
+		CLog::logDebug("%s CIRCDDBClient::receiveNATTraversalG2: no message\n", m_d->m_app->logPrefix());
 		return false;
 	}
 
 	if (m->getCommand().compare("NATTRAVERSAL_G2")) {
-		CLog::logDebug("CIRCDDBClient::receiveNATTraversalG2: wrong message type, expected 'NATTRAVERSAL_G2', got '%s'\n", m->getCommand().c_str());
+		CLog::logDebug("%s CIRCDDBClient::receiveNATTraversalG2: wrong message type, expected 'NATTRAVERSAL_G2', got '%s'\n", m_d->m_app->logPrefix(), m->getCommand().c_str());
 		delete m;
 		return false;
 	}
 
 	if (1 != m->getParamCount()) {
-		CLog::logDebug("CIRCDDBClient::receiveNATTraversalG2: unexpected number of message parameters, expected 1, got %d\n", m->getParamCount());
+		CLog::logDebug("%s CIRCDDBClient::receiveNATTraversalG2: unexpected number of message parameters, expected 1, got %d\n", m_d->m_app->logPrefix(), m->getParamCount());
 		delete m;
 		return false;
 	}
 
 	address = m->m_params[0];
+	if (m_d->m_app->logIRCDDBTraffic())
+		CLog::logInfo("%s NATTRAVERSAL_G2: %s", m_d->m_app->logPrefix(), address.c_str());
 	delete m;
 
 	return true;
@@ -474,31 +501,33 @@ bool CIRCDDBClient::receiveNATTraversalDextra(std::string& address, std::string&
 	IRCDDB_RESPONSE_TYPE rt = m_d->m_app->getReplyMessageType();
 
 	if(rt != IDRT_NATTRAVERSAL_DEXTRA) {
-		CLog::logDebug("CIRCDDBClient::receiveNATTraversalDextra: unexpected response type=%d\n", rt);
+		CLog::logDebug("%s CIRCDDBClient::receiveNATTraversalDextra: unexpected response type=%d\n", m_d->m_app->logPrefix(), rt);
 		return false;
 	}
 
 	IRCMessage * m = m_d->m_app->getReplyMessage();
 
 	if (m == NULL) {
-		CLog::logDebug("CIRCDDBClient::receiveNATTraversalDextra: no message\n");
+		CLog::logDebug("%s CIRCDDBClient::receiveNATTraversalDextra: no message\n", m_d->m_app->logPrefix());
 		return false;
 	}
 
 	if (m->getCommand().compare("NATTRAVERSAL_DEXTRA")) {
-		CLog::logDebug("CIRCDDBClient::receiveNATTraversalDextra: wrong message type, expected 'NATTRAVERSAL_DEXTRA', got '%s'\n", m->getCommand().c_str());
+		CLog::logDebug("%s CIRCDDBClient::receiveNATTraversalDextra: wrong message type, expected 'NATTRAVERSAL_DEXTRA', got '%s'\n", m_d->m_app->logPrefix(), m->getCommand().c_str());
 		delete m;
 		return false;
 	}
 
 	if (2 != m->getParamCount()) {
-		CLog::logDebug("CIRCDDBClient::receiveNATTraversalDextra: unexpected number of message parameters, expected 2, got %d\n", m->getParamCount());
+		CLog::logDebug("%s CIRCDDBClient::receiveNATTraversalDextra: unexpected number of message parameters, expected 2, got %d\n", m_d->m_app->logPrefix(), m->getParamCount());
 		delete m;
 		return false;
 	}
 
 	address = m->m_params[0];
 	remotePort = m->m_params[1];
+	if (m_d->m_app->logIRCDDBTraffic())
+		CLog::logInfo("%s NATTRAVERSAL_DEXTRA: %s port %s", m_d->m_app->logPrefix(), address.c_str(), remotePort.c_str());
 	delete m;
 
 	return true;
@@ -509,31 +538,33 @@ bool CIRCDDBClient::receiveNATTraversalDPlus(std::string& address, std::string& 
 	IRCDDB_RESPONSE_TYPE rt = m_d->m_app->getReplyMessageType();
 
 	if(rt != IDRT_NATTRAVERSAL_DPLUS) {
-		CLog::logDebug("CIRCDDBClient::receiveNATTraversalDPlus: unexpected response type=%d\n", rt);
+		CLog::logDebug("%s CIRCDDBClient::receiveNATTraversalDPlus: unexpected response type=%d\n", m_d->m_app->logPrefix(), rt);
 		return false;
 	}
 
 	IRCMessage * m = m_d->m_app->getReplyMessage();
 
 	if (m == NULL) {
-		CLog::logDebug("CIRCDDBClient::receiveNATTraversalDPlus: no message\n");
+		CLog::logDebug("%s CIRCDDBClient::receiveNATTraversalDPlus: no message\n", m_d->m_app->logPrefix());
 		return false;
 	}
 
 	if (m->getCommand().compare("NATTRAVERSAL_DPLUS")) {
-		CLog::logDebug("CIRCDDBClient::receiveNATTraversalDPlus: wrong message type, expected 'NATTRAVERSAL_DPLUS', got '%s'\n", m->getCommand().c_str());
+		CLog::logDebug("%s CIRCDDBClient::receiveNATTraversalDPlus: wrong message type, expected 'NATTRAVERSAL_DPLUS', got '%s'\n", m_d->m_app->logPrefix(), m->getCommand().c_str());
 		delete m;
 		return false;
 	}
 
 	if (2 != m->getParamCount()) {
-		CLog::logDebug("CIRCDDBClient::receiveNATTraversalDPlus: unexpected number of message parameters, expected 2, got %d\n", m->getParamCount());
+		CLog::logDebug("%s CIRCDDBClient::receiveNATTraversalDPlus: unexpected number of message parameters, expected 2, got %d\n", m_d->m_app->logPrefix(), m->getParamCount());
 		delete m;
 		return false;
 	}
 
 	address = m->m_params[0];
 	remotePort = m->m_params[1];
+	if (m_d->m_app->logIRCDDBTraffic())
+		CLog::logInfo("%s NATTRAVERSAL_DPLUS: %s port %s", m_d->m_app->logPrefix(), address.c_str(), remotePort.c_str());
 	delete m;
 
 	return true;

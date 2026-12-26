@@ -41,6 +41,8 @@ public:
 	              bool preferIPv6, bool isQuadNet);
 	~CIRCDDBClient();
 
+	void setLogIRCDDBTraffic(bool enabled) override;
+
 	// A false return implies a network error, or unable to log in
 	bool open();
 

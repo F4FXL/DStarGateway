@@ -63,6 +63,12 @@ CIRCDDBMultiClient::~CIRCDDBMultiClient()
 	m_gatewayQueries.clear();
 }
 
+void CIRCDDBMultiClient::setLogIRCDDBTraffic(bool enabled)
+{
+	for (auto* client : m_clients)
+		client->setLogIRCDDBTraffic(enabled);
+}
+
 bool CIRCDDBMultiClient::open()
 {
 	bool result = true;

@@ -42,6 +42,8 @@ m_ipFlags(ipFlags),
 m_port(port),
 m_app(app)
 {
+	if (m_app != nullptr)
+		m_app->setLogHost(m_hostName);
 	std::string nick = callsign;
 	CUtils::ToLower(nick);
 	m_proto = new IRCProtocol(app, nick, password, update_channel, versionInfo);
@@ -79,20 +81,24 @@ bool IRCClient::waitTicks(unsigned int ticks)
 
 void IRCClient::Entry()
 {
+	const char* prefix = m_app != nullptr ? m_app->logPrefix() : "[ircDDB]";
 	while (!m_terminateThread) {
 		auto candidates = CIPAddress::resolve(m_hostName);
 		auto address = CNetUtils::selectAddress(candidates, m_ipFlags);
 		if (!address.isValid())
-			CLog::logWarning("IRCClient: no usable address for %s", m_hostName.c_str());
+			CLog::logWarning("%s IRCClient: no usable address for %s", prefix, m_hostName.c_str());
 
 		while (address.isValid() && !m_terminateThread) {
 			// Try one endpoint at a time so stopWork can interrupt a list of retries.
 			CTCPReaderWriterClient socket(address.toString(), m_port, m_address4, m_address6,
 			                              (m_ipFlags & IPS_PREFER_IPV6) != 0U);
 			if (socket.open(IPV6_SOURCE_PREFER_PUBLIC)) {
+				CLog::logInfo("%s TCP connected to %s", prefix, address.toString().c_str());
 				runSession(socket);
+				CLog::logInfo("%s TCP disconnected", prefix);
 				break;
 			}
+			CLog::logWarning("%s TCP connection to %s failed", prefix, address.toString().c_str());
 			candidates.erase(std::find(candidates.begin(), candidates.end(), address));
 			address = CNetUtils::selectAddress(candidates, m_ipFlags);
 			if (address.isValid() && !waitTicks(2U))
@@ -117,7 +123,7 @@ void IRCClient::runSession(CTCPReaderWriterClient& socket)
 			message->composeMessage(out);
 			// Preserve the original 200-byte buffer limit including the terminator.
 			if (out.empty() || out.size() >= 200U || out.back() != '\n' || !socket.writeLine(out)) {
-				CLog::logWarning("IRCClient: invalid line or TCP write failure");
+				CLog::logWarning("%s IRCClient: invalid line or TCP write failure", m_app != nullptr ? m_app->logPrefix() : "[ircDDB]");
 				connected = false;
 				break;
 			}

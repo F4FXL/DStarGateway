@@ -157,6 +157,8 @@ public:
 	CIRCDDBMultiClient(const CIRCDDB_Array& clients);
 	~CIRCDDBMultiClient();
 
+	void setLogIRCDDBTraffic(bool enabled) override;
+
 	// Inherited via CIRCDDB
 	virtual bool open();
 	virtual void rptrQTH(const std::string & callsign, double latitude, double longitude, const std::string & desc1, const std::string & desc2, const std::string & infoURL);
