@@ -97,6 +97,7 @@ typedef struct {
 typedef struct {
 	std::string downloadedHostFiles;
 	std::string customHostsFiles;
+	std::string jsonHostfileUrl;
 	unsigned int downloadTimeout;
 } THostsFiles;
 

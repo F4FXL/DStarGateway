@@ -119,6 +119,25 @@ TEST_F(GatewayNetwork, EmptyHostsSettingsUseExistingDefaults)
 	EXPECT_EQ(72U, hosts.downloadTimeout);
 }
 
+TEST_F(GatewayNetwork, JsonHostfileUrlIsOptional)
+{
+	ASSERT_TRUE(load("[HostsFiles]\ndownloadTimer=24\n"));
+	EXPECT_TRUE(hosts.jsonHostfileUrl.empty()) << "Existing configurations must not enable JSON downloads.";
+	ASSERT_TRUE(load("[HostsFiles]\njsonHostfileUrl=https://example.org/hosts.json\n"));
+	EXPECT_EQ("https://example.org/hosts.json", hosts.jsonHostfileUrl);
+	ASSERT_TRUE(load("[HostsFiles]\njsonHostfileUrl=\n"));
+	EXPECT_TRUE(hosts.jsonHostfileUrl.empty()) << "An empty URL disables JSON downloads.";
+}
+
+TEST_F(GatewayNetwork, RejectOversizedJsonHostfileUrl)
+{
+	std::string url = "https://example.org/";
+	url.resize(1024U, 'a');
+	ASSERT_TRUE(load("[HostsFiles]\njsonHostfileUrl=" + url + "\n"));
+	EXPECT_EQ(url, hosts.jsonHostfileUrl);
+	EXPECT_FALSE(load("[HostsFiles]\njsonHostfileUrl=" + url + "a\ndownloadTimer=24\n"));
+}
+
 TEST_F(GatewayNetwork, InvalidHostsPathsFailEvenWithValidTimer)
 {
 	const std::string longPath(2049U, 'x');
