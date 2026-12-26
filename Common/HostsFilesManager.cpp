@@ -120,20 +120,19 @@ bool CHostsFilesManager::UpdateHostsFromInternet()
     if(m_dplusEnabled  && !m_dplusUrl.empty())  ret = m_downloadCallback(m_dplusUrl, hostFilePath(m_hostFilesDirectory, DPLUS_HOSTS_FILE_NAME)) && ret;
     if(m_xlxEnabled    && !m_xlxUrl.empty())    ret = m_downloadCallback(m_xlxUrl, hostFilePath(m_hostFilesDirectory, XLX_HOSTS_FILE_NAME)) && ret;
 
-    const bool useJson = !m_jsonUrl.empty() && (m_xlxEnabled || m_dcsEnabled || m_dextraEnabled || m_dplusEnabled);
-    if (useJson)
+    if (!m_jsonUrl.empty() && (m_xlxEnabled || m_dcsEnabled || m_dextraEnabled || m_dplusEnabled))
         ret = m_downloadCallback(m_jsonUrl, hostFilePath(m_hostFilesDirectory, JSON_HOSTS_FILE_NAME)) && ret;
 
     if(!ret) CLog::logWarning("Some host files failed to download");
 
-    CHostsFilesManager::loadReflectors(m_hostFilesDirectory, useJson);
+    CHostsFilesManager::loadReflectors(m_hostFilesDirectory);
 
     return ret;
 }
 
 bool CHostsFilesManager::UpdateHostsFromLocal()
 {
-    CHostsFilesManager::loadReflectors(m_customFilesDirectory, true);
+    CHostsFilesManager::loadReflectors(m_customFilesDirectory);
     return true;
 }
 
@@ -151,7 +150,7 @@ std::future<bool> CHostsFilesManager::UpdateHostsAsync()
     return fut;
 }
 
-void CHostsFilesManager::loadReflectors(const std::string& directory, bool loadJson)
+void CHostsFilesManager::loadReflectors(const std::string& directory)
 {
 	if (m_cache == nullptr)
 		return;
@@ -166,8 +165,7 @@ void CHostsFilesManager::loadReflectors(const std::string& directory, bool loadJ
 		loadTextHosts(hostFilePath(directory, DEXTRA_HOSTS_FILE_NAME), DP_DEXTRA, hosts);
 	if (m_dcsEnabled)
 		loadTextHosts(hostFilePath(directory, DCS_HOSTS_FILE_NAME), DP_DCS, hosts);
-	if (loadJson)
-		loadJsonHosts(hostFilePath(directory, JSON_HOSTS_FILE_NAME), hosts);
+	loadJsonHosts(hostFilePath(directory, JSON_HOSTS_FILE_NAME), hosts);
 
 	unsigned int count = 0U;
 	for (const auto& entry : hosts) {
