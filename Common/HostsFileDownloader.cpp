@@ -74,7 +74,11 @@ bool CHostsFileDownloader::download(const std::string & hostsFileURL, const std:
 		CLog::logWarning("Failed to download Host file from %s, using previous file", hostsFileURL.c_str());
 	}
 
-	std::filesystem::remove(outFileName);
+	std::error_code ec;
+	std::filesystem::remove(outFileName, ec);
+	if (ec)
+    CLog::logWarning("Failed to remove temporary file %s: %s",
+                     outFileName.c_str(), ec.message().c_str());
 
 	return ok;
 }
