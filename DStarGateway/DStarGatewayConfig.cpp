@@ -45,8 +45,7 @@ const std::map<std::string, std::string> sectionAliases = {
 	{"HostsFiles",    "Hosts Files"},
 	{"AccessControl", "Access Control"},
 	{"DPlus",         "D-Plus"},
-	{"Remote",        "Remote Commands"},
-	{"AccessControl", "Access Control"}
+	{"Remote",        "Remote Commands"}
 };
 
 bool checkSections(const CConfig& cfg)
@@ -150,9 +149,10 @@ bool CDStarGatewayConfig::loadXLX(const CConfig & cfg)
 
 bool CDStarGatewayConfig::loadRemote(const CConfig & cfg)
 {
-	bool ret = cfg.getValue("remote", "enabled", m_remote.enabled, false);
-	ret = cfg.getValue("remote", "port", m_remote.port, 1U, 65535U, 4242U) && ret;
-	ret = cfg.getValue("remote", "password", m_remote.password, 0, 1024, "") && ret;
+	const std::string section = selectSection(cfg, "Remote");
+	bool ret = cfg.getValue(section, "enabled", m_remote.enabled, false);
+	ret = cfg.getValue(section, "port", m_remote.port, 1U, 65535U, 4242U) && ret;
+	ret = cfg.getValue(section, "password", m_remote.password, 0, 1024, "") && ret;
 
 	m_remote.enabled = m_remote.enabled && !m_remote.password.empty();
 
@@ -169,10 +169,11 @@ bool CDStarGatewayConfig::loadDextra(const CConfig & cfg)
 
 bool CDStarGatewayConfig::loadDPlus(const CConfig & cfg)
 {
-	bool ret = cfg.getValue("dplus", "enabled", m_dplus.enabled, true);
-	ret = cfg.getValue("dplus", "maxDongles", m_dplus.maxDongles, 1U, 5U, 5U) && ret;
-	ret = cfg.getValue("dplus", "login", m_dplus.login, 0, LONG_CALLSIGN_LENGTH, m_gateway.callsign) && ret;
-	ret = cfg.getValue("dplus", "hostfileUrl", m_dplus.hostfileUrl, 0, 1024, "") && ret;
+	const std::string section = selectSection(cfg, "DPlus");
+	bool ret = cfg.getValue(section, "enabled", m_dplus.enabled, true);
+	ret = cfg.getValue(section, "maxDongles", m_dplus.maxDongles, 1U, 5U, 5U) && ret;
+	ret = cfg.getValue(section, "login", m_dplus.login, 0, LONG_CALLSIGN_LENGTH, m_gateway.callsign) && ret;
+	ret = cfg.getValue(section, "hostfileUrl", m_dplus.hostfileUrl, 0, 1024, "") && ret;
 
 	m_dplus.enabled = m_dplus.enabled && !m_dplus.login.empty();
 	m_dplus.login = CUtils::ToUpper(m_dplus.login);
@@ -267,10 +268,11 @@ bool CDStarGatewayConfig::loadPaths(const CConfig & cfg)
 
 bool CDStarGatewayConfig::loadHostsFiles(const CConfig & cfg)
 {
-	bool ret = cfg.getValue("HostsFiles", "downloadedHostsFiles", m_hostsFiles.downloadedHostFiles, 0, 2048, "/usr/local/share/dstargateway.d/");
-	ret = cfg.getValue("HostsFiles", "customHostsfiles", m_hostsFiles.customHostsFiles, 0, 2048, "/usr/local/share/dstargateway.d/hostsfiles.d/") && ret;
-	ret = cfg.getValue("HostsFiles", "jsonHostfileUrl", m_hostsFiles.jsonHostfileUrl, 0, 1024, "") && ret;
-	ret = cfg.getValue("HostsFiles", "downloadTimer", m_hostsFiles.downloadTimeout, 24U, 0xffffffffU, 72U) && ret;
+	const std::string section = selectSection(cfg, "HostsFiles");
+	bool ret = cfg.getValue(section, "downloadedHostsFiles", m_hostsFiles.downloadedHostFiles, 0, 2048, "/usr/local/share/dstargateway.d/");
+	ret = cfg.getValue(section, "customHostsfiles", m_hostsFiles.customHostsFiles, 0, 2048, "/usr/local/share/dstargateway.d/hostsfiles.d/") && ret;
+	ret = cfg.getValue(section, "jsonHostfileUrl", m_hostsFiles.jsonHostfileUrl, 0, 1024, "") && ret;
+	ret = cfg.getValue(section, "downloadTimer", m_hostsFiles.downloadTimeout, 24U, 0xffffffffU, 72U) && ret;
 	if (!ret)
 		return false;
 
@@ -497,16 +499,18 @@ bool CDStarGatewayConfig::loadGPSD(const CConfig & cfg)
 
 bool CDStarGatewayConfig::loadAccessControl(const CConfig & cfg)
 {
-	bool ret = cfg.getValue("AccessControl", "whiteList", m_accessControl.whiteList, 0U, 2048U, "");
-	ret = cfg.getValue("AccessControl", "blackList", m_accessControl.blackList, 0U, 2048U, "") && ret;
-	ret = cfg.getValue("AccessControl", "restrictList", m_accessControl.restrictList, 0U, 2048U, "") && ret;
+	const std::string section = selectSection(cfg, "AccessControl");
+	bool ret = cfg.getValue(section, "whiteList", m_accessControl.whiteList, 0U, 2048U, "");
+	ret = cfg.getValue(section, "blackList", m_accessControl.blackList, 0U, 2048U, "") && ret;
+	ret = cfg.getValue(section, "restrictList", m_accessControl.restrictList, 0U, 2048U, "") && ret;
 	
 	return ret;
 }
 
 bool CDStarGatewayConfig::loadDRats(const CConfig & cfg)
 {
-	bool ret = cfg.getValue("DRats", "enabled", m_drats.enabled, false);
+	const std::string section = selectSection(cfg, "DRATS");
+	bool ret = cfg.getValue(section, "enabled", m_drats.enabled, false);
 
 	return ret;
 }

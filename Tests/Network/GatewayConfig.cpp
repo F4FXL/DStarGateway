@@ -33,6 +33,10 @@ protected:
 	TNetwork network{};
 	TAPRS aprs{};
 	THostsFiles hosts{};
+	TAccessControl access{};
+	TDplus dplus{};
+	TDRats drats{};
+	TRemote remote{};
 	std::vector<TircDDB> networks;
 #ifdef USE_GPSD
 	TGPSD gpsd{};
@@ -70,6 +74,10 @@ protected:
 		config.getNetwork(network);
 		config.getAPRS(aprs);
 		config.getHostsFiles(hosts);
+		config.getAccessControl(access);
+		config.getDPlus(dplus);
+		config.getDRats(drats);
+		config.getRemote(remote);
 		networks.resize(config.getIrcDDBCount());
 		for (unsigned int i = 0; i < networks.size(); ++i)
 			config.getIrcDDB(i, networks[i]);
@@ -155,6 +163,56 @@ TEST_F(GatewayNetwork, RejectConflictsBeforeLoadingAnyModules)
 	EXPECT_FALSE(config.load());
 	EXPECT_EQ(0U, config.getIrcDDBCount());
 	EXPECT_EQ(0U, config.getRepeaterCount());
+}
+
+TEST_F(GatewayNetwork, ReadPiStarSectionAliases)
+{
+	ASSERT_TRUE(load("[Access Control]\nWhiteList=white.txt\nBlackList=black.txt\nRestrictList=rf.txt\n"
+	                 "[Hosts Files]\ndownloadedHostsFiles=/tmp/hosts\ncustomHostsfiles=/tmp/local\n"
+	                 "downloadTimer=48\njsonHostfileUrl=https://example.org/hosts.json\n"
+	                 "[D-Plus]\nEnabled=0\nLogin=F4FXL\nMaxDongles=3\nhostfileUrl=https://example.org/ref.txt\n"
+	                 "[d-RaTs]\nEnabled=1\n"
+	                 "[Remote Commands]\nEnabled=1\nPort=4343\nPassword=test\n"));
+	EXPECT_EQ("white.txt", access.whiteList);
+	EXPECT_EQ("black.txt", access.blackList);
+	EXPECT_EQ("rf.txt", access.restrictList);
+	EXPECT_EQ("/tmp/hosts/", hosts.downloadedHostFiles);
+	EXPECT_EQ("/tmp/local/", hosts.customHostsFiles);
+	EXPECT_EQ(48U, hosts.downloadTimeout);
+	EXPECT_EQ("https://example.org/hosts.json", hosts.jsonHostfileUrl);
+	EXPECT_FALSE(dplus.enabled);
+	EXPECT_EQ("F4FXL", dplus.login);
+	EXPECT_EQ(3U, dplus.maxDongles);
+	EXPECT_EQ("https://example.org/ref.txt", dplus.hostfileUrl);
+	EXPECT_TRUE(drats.enabled);
+	EXPECT_TRUE(remote.enabled);
+	EXPECT_EQ(4343U, remote.port);
+	EXPECT_EQ("test", remote.password);
+}
+
+TEST_F(GatewayNetwork, KeepLegacySectionNames)
+{
+	ASSERT_TRUE(load("[AccessControl]\nblackList=black.txt\n[HostsFiles]\ndownloadTimer=48\n"
+	                 "[DPlus]\nenabled=false\n[DRats]\nenabled=true\n[Remote]\nport=4343\n"));
+	EXPECT_EQ("black.txt", access.blackList);
+	EXPECT_EQ(48U, hosts.downloadTimeout);
+	EXPECT_FALSE(dplus.enabled);
+	EXPECT_TRUE(drats.enabled);
+	EXPECT_EQ(4343U, remote.port);
+}
+
+TEST_F(GatewayNetwork, RemoteCommandsStillRequiresPassword)
+{
+	ASSERT_TRUE(load("[Remote Commands]\nEnabled=1\nPort=4343\n"));
+	EXPECT_EQ(4343U, remote.port);
+	EXPECT_FALSE(remote.enabled) << "An alias must not bypass the password requirement.";
+}
+
+TEST_F(GatewayNetwork, RejectConflictingSectionAliases)
+{
+	for (const auto* sections : {"[AccessControl]\n[Access Control]", "[HostsFiles]\n[Hosts Files]",
+	                             "[DPlus]\n[D-Plus]", "[DRats]\n[D-Rats]", "[Remote]\n[Remote Commands]"})
+		EXPECT_FALSE(load(sections)) << sections;
 }
 
 TEST_F(GatewayNetwork, DetectQuadNetPerHostname)
