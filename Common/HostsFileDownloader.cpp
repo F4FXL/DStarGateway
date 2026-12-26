@@ -48,6 +48,7 @@ bool CHostsFileDownloader::download(const std::string & hostsFileURL, const std:
 			curl_easy_setopt(curl, CURLOPT_URL, hostsFileURL.c_str());
 			curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, write_data);
 			curl_easy_setopt(curl, CURLOPT_WRITEDATA, fp);
+			curl_easy_setopt(curl, CURLOPT_FAILONERROR, 1L);
 			CURLcode res = curl_easy_perform(curl);
 			ok = res == 0;
 			/* always cleanup */
