@@ -59,8 +59,11 @@ bool CDStarGatewayConfig::load()
 
 	ret = open(cfg);
 	if(ret) {
-		ret = loadGateway(cfg) && ret;
-		ret = loadNetwork(cfg) && ret;
+		ret = (loadGateway("gateway", cfg) ^ loadGateway("general", cfg)) && ret;
+		ret = (loadNetwork("gateway", cfg) ^ loadNetwork("general", cfg)) && ret;
+		if(!ret) {
+			CLog::logError("Configuration error: Only one of [gateway] or [general] sections should be present");
+		}
 		ret = loadIrcDDB(cfg) && ret;
 		ret = loadRepeaters(cfg) && ret;
 		ret = loadPaths(cfg) && ret;
@@ -365,14 +368,14 @@ bool CDStarGatewayConfig::loadIrcDDB(const CConfig & cfg)
 	return ret;
 }
 
-bool CDStarGatewayConfig::loadNetwork(const CConfig & cfg)
+bool CDStarGatewayConfig::loadNetwork(const std::string& section, const CConfig & cfg)
 {
 	std::string mode, legacy, address4, address6;
-	bool ret = cfg.getValue("gateway", "ipMode", mode, "ipv4", {"ipv4", "ipv6", "dual"});
-	ret = cfg.getValue("gateway", "address", legacy, 0, 255, "") && ret;
-	ret = cfg.getValue("gateway", "address4", address4, 0, 255, "") && ret;
-	ret = cfg.getValue("gateway", "address6", address6, 0, 255, "::") && ret;
-	ret = cfg.getValue("gateway", "preferIPv6", m_network.preferIPv6, false) && ret;
+	bool ret = cfg.getValue(section, "ipMode", mode, "ipv4", {"ipv4", "ipv6", "dual"});
+	ret = cfg.getValue(section, "address", legacy, 0, 255, "") && ret;
+	ret = cfg.getValue(section, "address4", address4, 0, 255, "") && ret;
+	ret = cfg.getValue(section, "address6", address6, 0, 255, "::") && ret;
+	ret = cfg.getValue(section, "preferIPv6", m_network.preferIPv6, false) && ret;
 	if (!ret)
 		return false;
 
@@ -402,26 +405,26 @@ bool CDStarGatewayConfig::loadNetwork(const CConfig & cfg)
 	return true;
 }
 
-bool CDStarGatewayConfig::loadGateway(const CConfig & cfg)
+bool CDStarGatewayConfig::loadGateway(const std::string& section, const CConfig & cfg)
 {
-	bool ret = cfg.getValue("gateway", "callsign", m_gateway.callsign, 3, 8, "");
-	ret = readIPAddress(cfg, "gateway", "hbAddress", m_gateway.hbAddress, "127.0.0.1") && ret;
-	ret = cfg.getValue("gateway", "hbPort", m_gateway.hbPort, 1U, 65535U, 20010U) && ret;
-	ret = readIPAddress(cfg, "gateway", "icomAddress", m_gateway.icomAddress, "127.0.0.1") && ret;
-	ret = cfg.getValue("gateway", "icomPort", m_gateway.icomPort, 1U, 65535U, 20000U) && ret;
-	ret = cfg.getValue("gateway", "latitude", m_gateway.latitude, -90.0, 90.0, 0.0) && ret;
-	ret = cfg.getValue("gateway", "longitude", m_gateway.longitude, -180.0, 180.0, 0.0) && ret;
-	ret = cfg.getValue("gateway", "description1", m_gateway.description1, 0, 1024, "") && ret;
-	ret = cfg.getValue("gateway", "description2", m_gateway.description2, 0, 1024, "") && ret;
-	ret = cfg.getValue("gateway", "url", m_gateway.url, 0, 1024, "") && ret;
+	bool ret = cfg.getValue(section, "callsign", m_gateway.callsign, 3, 8, "");
+	ret = readIPAddress(cfg, section, "hbAddress", m_gateway.hbAddress, "127.0.0.1") && ret;
+	ret = cfg.getValue(section, "hbPort", m_gateway.hbPort, 1U, 65535U, 20010U) && ret;
+	ret = readIPAddress(cfg, section, "icomAddress", m_gateway.icomAddress, "127.0.0.1") && ret;
+	ret = cfg.getValue(section, "icomPort", m_gateway.icomPort, 1U, 65535U, 20000U) && ret;
+	ret = cfg.getValue(section, "latitude", m_gateway.latitude, -90.0, 90.0, 0.0) && ret;
+	ret = cfg.getValue(section, "longitude", m_gateway.longitude, -180.0, 180.0, 0.0) && ret;
+	ret = cfg.getValue(section, "description1", m_gateway.description1, 0, 1024, "") && ret;
+	ret = cfg.getValue(section, "description2", m_gateway.description2, 0, 1024, "") && ret;
+	ret = cfg.getValue(section, "url", m_gateway.url, 0, 1024, "") && ret;
 	
 	std::string type;
-	ret = cfg.getValue("gateway", "type", type, "repeater", {"repeater", "hotspot"}) && ret;
+	ret = cfg.getValue(section, "type", type, "repeater", {"repeater", "hotspot"}) && ret;
 	if(type == "repeater")		m_gateway.type = GT_REPEATER;
 	else if(type == "hotspot")	m_gateway.type = GT_HOTSPOT;
 
 	std::string lang;
-	ret = cfg.getValue("gateway", "language", lang, "english_uk",
+	ret = cfg.getValue(section, "language", lang, "english_uk",
 						{"english_uk", "deutsch", "dansk", "francais", "francais_2", "italiano", "polski",
 						"english_us", "espanol", "svenska", "nederlands_nl", "nederlands_be", "norsk", "portugues"}) && ret;;
 	if(lang == "english_uk")		m_gateway.language = TL_ENGLISH_UK;
