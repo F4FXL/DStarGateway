@@ -3,7 +3,7 @@ CIRCDDB - ircDDB client library in C++
 
 Copyright (C) 2010-2011   Michael Dirska, DL1BFF (dl1bff@mdx.de)
 Copyright (c) 2017 by Thomas A. Early N7TAE
-Copyright (c) 2021 by Thomas Geoffrey Merck F4FXL / KC3FRA
+Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -77,7 +77,7 @@ void IRCProtocol::setNetworkReady(bool b)
 {
 	if (b == true) {
 		if (0 != m_state)
-			CLog::logInfo("IRCProtocol::setNetworkReady: unexpected state\n");
+			CLog::logInfo("%s IRCProtocol::setNetworkReady: unexpected state\n", m_app != nullptr ? m_app->logPrefix() : "[ircDDB]");
 		m_state = 1;
 		chooseNewNick();
 	} else

@@ -38,6 +38,9 @@ class IRCDDBApp : public IRCApplication
 public:
 	explicit IRCDDBApp(const std::string& update_channel);
 
+	void setLogIRCDDBTraffic(bool enabled) { m_logIRCDDBTraffic = enabled; }
+	bool logIRCDDBTraffic() const { return m_logIRCDDBTraffic; }
+
 	virtual ~IRCDDBApp();
 
 	virtual void userJoin(const std::string& nick, const std::string& name, const std::string& host);
@@ -90,6 +93,7 @@ protected:
 	void Entry();
 
 private:
+	void findReflector(const std::string& rptrCall);
 	void doUpdate(std::string& msg);
 	void doNotFound(std::string& msg, std::string& retval);
 	std::string getIPAddressFromCall(std::string& zonerp_cs);
@@ -100,6 +104,7 @@ private:
 	bool getNickForRepeater(const std::string& repeater, std::string& user) const;
 
 	IRCDDBAppPrivate *m_d;
+	bool m_logIRCDDBTraffic{false};
 	time_t m_maxTime;
 	std::thread m_thread;
 

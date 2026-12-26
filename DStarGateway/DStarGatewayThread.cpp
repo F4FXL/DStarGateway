@@ -98,7 +98,6 @@ m_infoEnabled(true),
 m_echoEnabled(true),
 m_dtmfEnabled(true),
 m_logEnabled(false),
-m_logIRCDDB(false),
 m_ddModeEnabled(false),
 m_lastStatus(IS_DISABLED),
 m_statusTimer1(1000U, 1U),		// 1 second
@@ -658,10 +657,9 @@ void CDStarGatewayThread::setCCS(bool enabled, const std::string& host)
 }
 #endif
 
-void CDStarGatewayThread::setLog(bool enabled, bool logIRCDDBTraffic)
+void CDStarGatewayThread::setLog(bool enabled)
 {
 	m_logEnabled = enabled;
-	m_logIRCDDB = logIRCDDBTraffic;
 }
 
 void CDStarGatewayThread::setAPRSWriters(CAPRSHandler* outgoingWriter, CAPRSHandler* incomingWriter)
@@ -739,19 +737,19 @@ void CDStarGatewayThread::processIrcDDB()
 			case 0:
 			case 10:
 				if (m_lastStatus != IS_DISCONNECTED) {
-					CLog::logInfo("Disconnected from ircDDB");
+					CLog::logInfo("[ircDDB overall] Disconnected from ircDDB");
 					m_lastStatus = IS_DISCONNECTED;
 				}
 				break;
 			case 7:
 				if (m_lastStatus != IS_CONNECTED) {
-					CLog::logInfo("Connected to ircDDB");
+					CLog::logInfo("[ircDDB overall] Connected to ircDDB");
 					m_lastStatus = IS_CONNECTED;
 				}
 				break;
 			default:
 				if (m_lastStatus != IS_CONNECTING) {
-					CLog::logInfo("Connecting to ircDDB");
+					CLog::logInfo("[ircDDB overall] Connecting to ircDDB");
 					m_lastStatus = IS_CONNECTING;
 				}
 				break;
@@ -773,11 +771,7 @@ void CDStarGatewayThread::processIrcDDB()
 						break;
 
 					if (!addresses.empty()) {
-						if (m_logIRCDDB)
-							CLog::logInfo("USER: %s %s %s %s", user.c_str(), repeater.c_str(), gateway.c_str(), addresses.toString().c_str());
 						m_cache.updateUser(user, repeater, gateway, addresses, timestamp, DP_DEXTRA, false, false);
-					} else if (m_logIRCDDB) {
-						CLog::logInfo("USER: %s NOT FOUND", user.c_str());
 					}
 					CRepeaterHandler::resolveUser(user, !addresses.empty());
 				}
@@ -790,11 +784,7 @@ void CDStarGatewayThread::processIrcDDB()
 						break;
 
 					if (!addresses.empty()) {
-						if (m_logIRCDDB)
-							CLog::logInfo("REPEATER: %s %s %s", repeater.c_str(), gateway.c_str(), addresses.toString().c_str());
 						m_cache.updateRepeater(repeater, gateway, addresses, DP_DEXTRA, false, false);
-					} else if (m_logIRCDDB) {
-						CLog::logInfo("REPEATER: %s NOT FOUND", repeater.c_str());
 					}
 					CRepeaterHandler::resolveRepeater(repeater, !addresses.empty());
 				}
@@ -807,14 +797,9 @@ void CDStarGatewayThread::processIrcDDB()
 						break;
 
 					if (!addresses.empty()) {
-						if (m_logIRCDDB)
-							CLog::logInfo("GATEWAY: %s %s", gateway.c_str(), addresses.toString().c_str());
-
 						m_cache.updateGateway(gateway, addresses, DP_DEXTRA, false, false);
 						CDExtraHandler::gatewayUpdate(gateway);
 						CDPlusHandler::gatewayUpdate(gateway);
-					} else if (m_logIRCDDB) {
-						CLog::logInfo("GATEWAY: %s NOT FOUND", gateway.c_str());
 					}
 				}
 				break;

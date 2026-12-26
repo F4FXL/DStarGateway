@@ -17,12 +17,233 @@
  */
 
 #include "IRCDDBMultiClient.h"
+#include "IRCDDBClient.h"
+#include "Log.h"
+#include "../Log/FakeLogTarget.h"
 #include "RepeaterHandler.h"
 #include "G2Destination.h"
 #include <memory>
 #include <gtest/gtest.h>
 
 namespace {
+class IRCDDBLogging : public ::testing::Test {
+protected:
+	CFakeLogTarget* target = nullptr;
+
+	void SetUp() override
+	{
+		target = new CFakeLogTarget(LOG_INFO);
+		CLog::addTarget(target);
+	}
+
+	void TearDown() override { CLog::finalise(); }
+
+	unsigned int count(const std::string& text) const
+	{
+		unsigned int matches = 0U;
+		for (const auto& line : target->m_messages)
+			if (line.find(text) != std::string::npos)
+				++matches;
+		return matches;
+	}
+};
+
+TEST_F(IRCDDBLogging, LogEachReplyBeforeAggregation)
+{
+	auto client = [](const std::string& host) {
+		return new CIRCDDBClient(host, 9007U, "F4FXL", "secret", "");
+	};
+	CIRCDDBMultiClient networks({client("ircv4.example.org"), client("ircv6.example.org")});
+	for (bool enabled : {false, true, false}) {
+		SCOPED_TRACE(enabled);
+		target->m_messages.clear();
+		networks.setLogIRCDDBTraffic(enabled);
+		ASSERT_TRUE(networks.findRepeater("F5ZOW  B"));
+		ASSERT_EQ(IDRT_REPEATER, networks.getMessageType());
+		std::string repeater, gateway;
+		CIPAddresses addresses;
+		ASSERT_TRUE(networks.receiveRepeater(repeater, gateway, addresses));
+		EXPECT_EQ("F5ZOW  B", repeater);
+		EXPECT_TRUE(addresses.empty());
+		EXPECT_EQ(IDRT_NONE, networks.getMessageType()) << "Logging must preserve a single combined reply.";
+		for (const std::string host : {"ircv4.example.org", "ircv6.example.org"}) {
+			const auto prefix = "[" + host + "] ";
+			EXPECT_EQ(enabled ? 1U : 0U, count(prefix + "Lookup REPEATER: F5ZOW  B"));
+			EXPECT_EQ(enabled ? 1U : 0U, count(prefix + "REPEATER: F5ZOW  B NOT FOUND"));
+		}
+		EXPECT_EQ(0U, count("secret"));
+	}
+}
+
+TEST_F(IRCDDBLogging, TrafficIsOptInForUserAndGatewayLookups)
+{
+	CIRCDDBMultiClient networks({new CIRCDDBClient("irc.example.org", 9007U, "F4FXL", "secret", "")});
+	for (bool enabled : {false, true}) {
+		if (enabled)
+			networks.setLogIRCDDBTraffic(true);
+		std::string user, repeater, gateway;
+		CIPAddresses addresses;
+		ASSERT_TRUE(networks.findUser("F4FXL   "));
+		ASSERT_EQ(IDRT_USER, networks.getMessageType());
+		ASSERT_TRUE(networks.receiveUser(user, repeater, gateway, addresses));
+		EXPECT_EQ(user, "F4FXL   ");
+		ASSERT_TRUE(networks.findGateway("F5ZOW  G"));
+		ASSERT_EQ(IDRT_GATEWAY, networks.getMessageType());
+		ASSERT_TRUE(networks.receiveGateway(gateway, addresses));
+		EXPECT_EQ(gateway, "F5ZOW  G");
+		EXPECT_EQ(enabled ? 1U : 0U, count("[irc.example.org] USER: F4FXL    NOT FOUND"));
+		EXPECT_EQ(enabled ? 1U : 0U, count("[irc.example.org] GATEWAY: F5ZOW  G NOT FOUND"));
+	}
+}
+
+// Convert before dividing so a timeout expressed in whole seconds keeps its fractions.
+constexpr std::chrono::steady_clock::duration queryTimeout = IRCDDB_QUERY_TIMEOUT;
+constexpr auto tick = std::chrono::steady_clock::duration{1};
+
+class TimedMultiClient : public CIRCDDBMultiClient {
+public:
+	using CIRCDDBMultiClient::CIRCDDBMultiClient;
+	void setElapsed(Clock::duration elapsed) { m_now = Clock::time_point(elapsed); }
+
+private:
+	Clock::time_point m_now{};
+	Clock::time_point now() const override { return m_now; }
+};
+
+class UserReply : public CIRCDDBMultiClient {
+public:
+	UserReply() : CIRCDDBMultiClient({}) {}
+
+	void report(const std::string& repeater, const std::string& address, const std::string& timestamp)
+	{
+		m_repeater = repeater;
+		m_address = address;
+		m_timestamp = timestamp;
+		m_ready = true;
+	}
+
+	bool findUser(const std::string&) override { return true; }
+	IRCDDB_RESPONSE_TYPE getMessageType() override { return m_ready ? IDRT_USER : IDRT_NONE; }
+
+	bool receiveUser(std::string& user, std::string& repeater, std::string& gateway,
+	                 CIPAddresses& addresses, std::string& timestamp) override
+	{
+		m_ready = false;
+		user = "F4ABC   ";
+		repeater = m_repeater;
+		gateway = repeater.empty() ? "" : repeater.substr(0, 7) + "G";
+		addresses = CIPAddresses(m_address);
+		timestamp = m_timestamp;
+		return true;
+	}
+
+private:
+	bool m_ready = false;
+	std::string m_repeater, m_address, m_timestamp;
+};
+
+TEST(IRCDDBMultiClient, CountDistinctNetworksAndKeepNewestLocation)
+{
+	auto* first = new UserReply;
+	auto* second = new UserReply;
+	auto* third = new UserReply;
+	TimedMultiClient client({first, second, third});
+	ASSERT_TRUE(client.findUser("F4ABC   "));
+	first->report("F5ZOW  B", "2001:db8::1", "2026-12-26 14:00:00");
+	second->report("F5ZOW  B", "192.0.2.1", "2026-12-26 14:00:00");
+	EXPECT_EQ(IDRT_NONE, client.getMessageType());
+	second->report("F4ABC  B", "192.0.2.2", "2026-12-26 15:00:00");
+	EXPECT_EQ(IDRT_NONE, client.getMessageType()) << "A second report from the same client cannot complete the lookup.";
+	third->report("", "", "");
+	ASSERT_EQ(IDRT_USER, client.getMessageType()) << "A negative answer counts and completes the lookup immediately.";
+	std::string user, repeater, gateway, timestamp;
+	CIPAddresses addresses;
+	ASSERT_TRUE(client.receiveUser(user, repeater, gateway, addresses, timestamp));
+	EXPECT_EQ("F4ABC  G", gateway);
+	EXPECT_EQ("2026-12-26 15:00:00", timestamp);
+	EXPECT_EQ("192.0.2.2", addresses.toString()) << "The previous repeater's IPv6 must not follow the user.";
+	EXPECT_EQ(IDRT_NONE, client.getMessageType());
+}
+
+TEST(IRCDDBMultiClient, PublishPartialResultOnceAfterTimeout)
+{
+	auto* active = new UserReply;
+	auto* silent = new UserReply;
+	TimedMultiClient client({active, silent});
+	ASSERT_TRUE(client.findUser("F4ABC   "));
+	client.setElapsed(queryTimeout / 2);
+	active->report("F5ZOW  B", "192.0.2.1", "2026-12-26 14:00:00");
+	EXPECT_EQ(IDRT_NONE, client.getMessageType());
+	client.setElapsed(queryTimeout - tick);
+	EXPECT_EQ(IDRT_NONE, client.getMessageType());
+	client.setElapsed(queryTimeout);
+	ASSERT_EQ(IDRT_USER, client.getMessageType()) << "Measure the timeout from the request, not the first reply.";
+	std::string user, repeater, gateway;
+	CIPAddresses addresses;
+	ASSERT_TRUE(client.receiveUser(user, repeater, gateway, addresses));
+	EXPECT_EQ("192.0.2.1", addresses.toString());
+	EXPECT_EQ(IDRT_NONE, client.getMessageType());
+	silent->report("F5ZOW  B", "2001:db8::1", "2026-12-26 14:00:00");
+	ASSERT_EQ(IDRT_USER, client.getMessageType()) << "A late report remains an independent directory update.";
+	ASSERT_TRUE(client.receiveUser(user, repeater, gateway, addresses));
+	EXPECT_EQ("2001:db8::1", addresses.toString());
+}
+
+TEST(IRCDDBMultiClient, RestartLookupWithNoSavedReplies)
+{
+	auto* first = new UserReply;
+	auto* second = new UserReply;
+	TimedMultiClient client({first, second});
+	ASSERT_TRUE(client.findUser("F4ABC   "));
+	first->report("F5ZOW  B", "2001:db8::1", "2026-12-26 14:00:00");
+	EXPECT_EQ(IDRT_NONE, client.getMessageType());
+	constexpr auto restart = queryTimeout / 2;
+	client.setElapsed(restart);
+	ASSERT_TRUE(client.findUser("F4ABC   "));
+	second->report("", "", "");
+	client.setElapsed(queryTimeout);
+	EXPECT_EQ(IDRT_NONE, client.getMessageType()) << "Neither the first response nor its deadline may carry over.";
+	client.setElapsed(restart + queryTimeout);
+	ASSERT_EQ(IDRT_USER, client.getMessageType());
+	std::string user, repeater, gateway;
+	CIPAddresses addresses;
+	ASSERT_TRUE(client.receiveUser(user, repeater, gateway, addresses));
+	EXPECT_EQ("F4ABC   ", user);
+	EXPECT_TRUE(addresses.empty()) << "A previous lookup must not supply a stale address.";
+	EXPECT_EQ(IDRT_NONE, client.getMessageType());
+}
+
+TEST(IRCDDBMultiClient, SilentLookupsKeepTheirTypeAndCallsign)
+{
+	TimedMultiClient client({new UserReply});
+	constexpr auto offset = queryTimeout / 4;
+	ASSERT_TRUE(client.findUser("F4ABC   "));
+	client.setElapsed(offset);
+	ASSERT_TRUE(client.findRepeater("F4ABC   "));
+	client.setElapsed(2 * offset);
+	ASSERT_TRUE(client.findGateway("F4ABC  G"));
+	std::string user, repeater, gateway;
+	CIPAddresses addresses;
+	client.setElapsed(queryTimeout);
+	ASSERT_EQ(IDRT_USER, client.getMessageType());
+	ASSERT_TRUE(client.receiveUser(user, repeater, gateway, addresses));
+	EXPECT_EQ("F4ABC   ", user);
+	EXPECT_TRUE(addresses.empty());
+	EXPECT_EQ(IDRT_NONE, client.getMessageType());
+	client.setElapsed(queryTimeout + offset);
+	ASSERT_EQ(IDRT_REPEATER, client.getMessageType());
+	ASSERT_TRUE(client.receiveRepeater(repeater, gateway, addresses));
+	EXPECT_EQ("F4ABC   ", repeater);
+	EXPECT_TRUE(addresses.empty());
+	client.setElapsed(queryTimeout + 2 * offset);
+	ASSERT_EQ(IDRT_GATEWAY, client.getMessageType());
+	ASSERT_TRUE(client.receiveGateway(gateway, addresses));
+	EXPECT_EQ("F4ABC  G", gateway);
+	EXPECT_TRUE(addresses.empty());
+	client.setElapsed(2 * queryTimeout);
+	EXPECT_EQ(IDRT_NONE, client.getMessageType()) << "Expired queries should be removed.";
+}
+
 class RepeaterReply : public CIRCDDBMultiClient {
 public:
 	explicit RepeaterReply(const std::string& address) : CIRCDDBMultiClient({}), m_address(address) {}

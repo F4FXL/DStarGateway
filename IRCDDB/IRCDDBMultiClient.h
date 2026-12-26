@@ -27,11 +27,18 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #include "IRCDDB.h"
 #include <string>
 #include <vector>
+#include <chrono>
+#include <deque>
 #include <map>
+#include <optional>
+#include <set>
+#include <utility>
 #include <sstream> 
 #include <mutex>
 
-//Small data container to keep track of queries with sent to the inner clients
+constexpr auto IRCDDB_QUERY_TIMEOUT = std::chrono::seconds(3);
+
+// Directory result or NAT traversal notification.
 class CIRCDDBMultiClientQuery
 {
 public:
@@ -49,8 +56,7 @@ public:
 		m_natAddress(natAddress),
 		m_timestamp(timestamp),
 		m_remotePort(remotePort),
-		m_type(type),
-		m_responseCount(0)
+		m_type(type)
 	{
 
 	}
@@ -81,18 +87,6 @@ public:
 	std::string getRemotePort() const
 	{
 		return m_remotePort;
-	}
-
-	unsigned int getResponseCount()
-	{
-		return m_responseCount;
-	}
-
-	unsigned int incrementResponseCount()
-	{
-		++m_responseCount;
-		//wxLogMessage("Resp Count : %s %d"), toString(), m_responseCount);
-		return m_responseCount;
 	}
 
 	void Update(const std::string& user, const std::string& repeater, const std::string& gateway, const CIPAddresses& addresses, const std::string& timestamp, const std::string& remotePort)
@@ -145,17 +139,15 @@ private:
 	std::string m_timestamp;
 	std::string m_remotePort;
 	IRCDDB_RESPONSE_TYPE m_type;
-	unsigned int m_responseCount;
 };
-
-typedef std::map<std::string, CIRCDDBMultiClientQuery*> CIRCDDBMultiClientQuery_HashMap;
-typedef std::vector<CIRCDDBMultiClientQuery*> CIRCDDBMultiClientQuery_Array;
 
 class CIRCDDBMultiClient : public CIRCDDB
 {
 public:
 	CIRCDDBMultiClient(const CIRCDDB_Array& clients);
 	~CIRCDDBMultiClient();
+
+	void setLogIRCDDBTraffic(bool enabled) override;
 
 	// Inherited via CIRCDDB
 	virtual bool open();
@@ -185,19 +177,24 @@ public:
 
 	//
 
-private :
+protected:
+	using Clock = std::chrono::steady_clock;
+	virtual Clock::time_point now() const { return Clock::now(); }
+
+private:
+	using QueryKey = std::pair<IRCDDB_RESPONSE_TYPE, std::string>;
+	struct PendingQuery {
+		CIRCDDBMultiClientQuery result;
+		Clock::time_point deadline;
+		std::set<unsigned int> responders;
+	};
+
 	CIRCDDB_Array m_clients;
-	std::recursive_mutex m_queriesLock;
-	std::recursive_mutex m_responseQueueLock;
+	std::mutex m_queriesLock;
+	std::map<QueryKey, PendingQuery> m_pending;
+	std::deque<CIRCDDBMultiClientQuery> m_responseQueue;
 
-	CIRCDDBMultiClientQuery_HashMap m_userQueries;
-	CIRCDDBMultiClientQuery_HashMap m_repeaterQueries;
-	CIRCDDBMultiClientQuery_HashMap m_gatewayQueries;
-	CIRCDDBMultiClientQuery_Array m_responseQueue;
-
-	CIRCDDBMultiClientQuery * checkAndGetNextResponse(IRCDDB_RESPONSE_TYPE expectedType, std::string errorMessage);
-	void pushQuery(IRCDDB_RESPONSE_TYPE type, const std::string& key,  CIRCDDBMultiClientQuery * query);
-	CIRCDDBMultiClientQuery * popQuery(IRCDDB_RESPONSE_TYPE type, const std::string& key);
-	CIRCDDBMultiClientQuery_HashMap * getQueriesHashMap(IRCDDB_RESPONSE_TYPE type);
+	void startQuery(const std::string& key, CIRCDDBMultiClientQuery query);
+	void expireQueries();
+	std::optional<CIRCDDBMultiClientQuery> checkAndGetNextResponse(IRCDDB_RESPONSE_TYPE expectedType, const std::string& errorMessage);
 };
-

@@ -45,6 +45,8 @@ public:
 	CIRCDDB();
 	virtual ~CIRCDDB();
 
+	virtual void setLogIRCDDBTraffic(bool enabled) = 0;
+
 	// A false return implies a network error, or unable to log in
 	virtual bool open() = 0;
 

@@ -308,7 +308,8 @@ local tools cannot reach that socket.
 
 # 7. Version History
 ## 7.1. Version 1.1
-- [**Improvement**] Add optional IPv4/IPv6 dual stack and IPv6 G2 voice on UDP 9011 ([#35](https://github.com/F4FXL/DStarGateway/issues/35))
+- [**Improvement**] Improve ircDDB logging ([#76](https://github.com/F4FXL/DStarGateway/issues/76))
+- [**Improvement**] Add optional IPv4/IPv6 dual stack ([#35](https://github.com/F4FXL/DStarGateway/issues/35))
 - [**Bugfix**] Keep cache updates active when ircDDB logging is disabled ([#75](https://github.com/F4FXL/DStarGateway/issues/75))
 - [**Bugfix**] Fix a crash on malformed NAT traversal IRC messages, thanks @V-i-x-x ([#74](https://github.com/F4FXL/DStarGateway/pull/74))
 ## 7.2. Version 1.0

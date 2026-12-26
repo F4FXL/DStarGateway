@@ -331,13 +331,13 @@ bool CDStarGatewayApp::createThread()
 		TircDDB ircDDBConfig;
 		m_config->getIrcDDB(i, ircDDBConfig);
 		CLog::logInfo("ircDDB Network %d set to %s user: %s, Quadnet %d", i + 1,ircDDBConfig.hostname.c_str(), ircDDBConfig.username.c_str(), ircDDBConfig.isQuadNet);
-		CIRCDDB * ircDDB = new CIRCDDBClient(ircDDBConfig.hostname, 9007U, ircDDBConfig.username, ircDDBConfig.password, ircddbVersionInfo,
-			network.address4, network.address6, network.preferIPv6, ircDDBConfig.isQuadNet);
+		CIRCDDB * ircDDB = new CIRCDDBClient(ircDDBConfig.hostname, 9007U, ircDDBConfig.username, ircDDBConfig.password, ircddbVersionInfo, network.address4, network.address6, network.preferIPv6, ircDDBConfig.isQuadNet);
 		clients.push_back(ircDDB);
 	}
 	CLog::logTrace("Added Ircddb - CDStarGatewayApp::createThread - Ircddb  Count %i - Thread ID %s", clients.size(), THREAD_ID_STR(std::this_thread::get_id()));
 	if(clients.size() > 0U) {
 		CIRCDDBMultiClient* multiClient = new CIRCDDBMultiClient(clients);
+		multiClient->setLogIRCDDBTraffic(log.logIRCDDBTraffic);
 		bool res = multiClient->open();
 		if (!res) {
 			CLog::logError("Cannot initialise the ircDDB protocol handler\n");
@@ -397,7 +397,7 @@ bool CDStarGatewayApp::createThread()
 	m_thread->setInfoEnabled(true);
 	m_thread->setEchoEnabled(true);
 	m_thread->setDTMFEnabled(true);
-	m_thread->setLog(true, log.logIRCDDBTraffic);
+	m_thread->setLog(true);
 
 	return true;
 }
