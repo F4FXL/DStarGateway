@@ -97,7 +97,7 @@ git checkout develop
 ## 3.4. Prerequisites and dependencies
 Before first time building you need to install dependencies and prerequisites
 ```
-sudo apt install build-essential libcurl4-openssl-dev libboost-dev bind9-host
+sudo apt install build-essential libcurl4-openssl-dev libboost-dev bind9-host nlohmann-json3-dev 
 ```
 Use Boost 1.69 or newer for header-only Boost.Asio and Boost.System.
 
@@ -308,6 +308,7 @@ local tools cannot reach that socket.
 
 # 7. Version History
 ## 7.1. Version 1.1
+- [**Improvement**] Add support for PiStar JSON host file ([#77](https://github.com/F4FXL/DStarGateway/issues/77))
 - [**Improvement**] Improve ircDDB logging ([#76](https://github.com/F4FXL/DStarGateway/issues/76))
 - [**Improvement**] Add optional IPv4/IPv6 dual stack ([#35](https://github.com/F4FXL/DStarGateway/issues/35))
 - [**Bugfix**] Keep cache updates active when ircDDB logging is disabled ([#75](https://github.com/F4FXL/DStarGateway/issues/75))
