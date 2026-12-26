@@ -41,24 +41,39 @@ bool CHostsFileDownloader::download(const std::string & hostsFileURL, const std:
 
 	CLog::logInfo("Downloading host file from %s", hostsFileURL.c_str());
 
-    curl = curl_easy_init();
-    if (curl) {
-        int filedes = mkstemp(outFileNameBuf);
-		if(filedes > 0 && (fp = fdopen(filedes,"wb")) != nullptr) {
-			curl_easy_setopt(curl, CURLOPT_URL, hostsFileURL.c_str());
-			curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, write_data);
-			curl_easy_setopt(curl, CURLOPT_WRITEDATA, fp);
-			CURLcode res = curl_easy_perform(curl);
-			ok = res == 0;
-			/* always cleanup */
-			curl_easy_cleanup(curl);
-			fclose(fp);
-		}
+	curl = curl_easy_init();
+	if (curl == nullptr) {
+		CLog::logError("Failed to initialize CURL");
+		return false;
 	}
-    
+	
+	int filedes = mkstemp(outFileNameBuf);
+	if (filedes < 0) {
+		CLog::logError("Failed to create temporary host file: %s", std::strerror(errno));
+		curl_easy_cleanup(curl);
+		return false;
+	}
 
+	if ((fp = fdopen(filedes, "wb")) != nullptr) {
+		curl_easy_setopt(curl, CURLOPT_URL, hostsFileURL.c_str());
+		curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, write_data);
+		curl_easy_setopt(curl, CURLOPT_WRITEDATA, fp);
+		curl_easy_setopt(curl, CURLOPT_FAILONERROR, 1L);
+		CURLcode res = curl_easy_perform(curl);
+		ok = res == CURLE_OK;
+		if (fclose(fp) != 0) {
+			CLog::logError("Failed to close temporary host file: %s", std::strerror(errno));
+			ok = false;
+		}
+	} else {
+		CLog::logError("Failed to open temporary host file: %s", std::strerror(errno));
+		close(filedes);
+	}
+
+	curl_easy_cleanup(curl);
+
+	outFileName = std::string(outFileNameBuf);
 	if(ok) {
-		outFileName = std::string(outFileNameBuf);
 
 		try
 		{
@@ -73,6 +88,12 @@ bool CHostsFileDownloader::download(const std::string & hostsFileURL, const std:
 	} else {
 		CLog::logWarning("Failed to download Host file from %s, using previous file", hostsFileURL.c_str());
 	}
+
+	std::error_code ec;
+	std::filesystem::remove(outFileName, ec);
+	if (ec)
+    CLog::logWarning("Failed to remove temporary file %s: %s",
+                     outFileName.c_str(), ec.message().c_str());
 
 	return ok;
 }
