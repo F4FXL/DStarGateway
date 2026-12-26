@@ -55,11 +55,10 @@ bool CHostsFileDownloader::download(const std::string & hostsFileURL, const std:
 			curl_easy_cleanup(curl);
 			fclose(fp);
 		}
-	}
-    
+	}    
 
+	outFileName = std::string(outFileNameBuf);
 	if(ok) {
-		outFileName = std::string(outFileNameBuf);
 
 		try
 		{
@@ -74,6 +73,8 @@ bool CHostsFileDownloader::download(const std::string & hostsFileURL, const std:
 	} else {
 		CLog::logWarning("Failed to download Host file from %s, using previous file", hostsFileURL.c_str());
 	}
+
+	std::filesystem::remove(outFileName);
 
 	return ok;
 }
