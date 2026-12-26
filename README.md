@@ -134,9 +134,12 @@ preserves an existing configuration file, so new options may be missing.
 Section names and keys are case insensitive. Use `true`, `false`, `1` or `0`
 for booleans and a decimal point for floating-point values.
 
+Use either `[Gateway]` or the Pi-Star alias `[General]` for gateway and network
+settings. Both names accept the same keys. Specify exactly one of these sections.
+
 ### 3.7.1. Enable dual stack
 
-Add or update these keys in the existing `[Gateway]` section. This example
+Add or update these keys in the section you chose. This example
 keeps your IPv4 binding and prefers IPv6 when both addresses are available.
 
 ```ini
