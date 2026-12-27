@@ -17,6 +17,7 @@
   - [3.5. Building](#35-building)
       - [3.5.0.1. Build With GPSD Support](#3501-build-with-gpsd-support)
       - [3.5.0.2. Debug Build](#3502-debug-build)
+      - [3.5.0.3. Build With MQTT Support](#3503-build-with-mqtt-support)
   - [3.6. Installing](#36-installing)
   - [3.7. Configuring](#37-configuring)
     - [3.7.1. Enable dual stack](#371-enable-dual-stack)
@@ -119,6 +120,28 @@ make USE_GPSD=1
 make ENABLE_DEBUG=1
 ```
 Debug builds use libdl and addr2line for stack traces.
+#### 3.5.0.3. Build With MQTT Support
+
+MQTT is optional. The default build needs no Mosquitto development files.
+On Debian or Ubuntu, install the client library for an MQTT build.
+
+```bash
+sudo apt install libmosquitto-dev
+make clean
+make USE_MQTT=1
+```
+
+Run `make clean` when switching build options. Use the same options for the
+build, tests and installation. You can combine `USE_MQTT=1` with `USE_GPSD=1`
+and `ENABLE_DEBUG=1`. CircleCI builds and tests all eight combinations.
+
+This first stage reads and validates the MQTT settings only. It does not
+connect to a broker or publish messages. Add `enabled=true` to `[MQTT]`
+to activate validation, including for a Pi-Star file without this key.
+Otherwise the gateway ignores the broker settings and `[Log]` key `mqttLevel`.
+Console and file logging keep their own thresholds. See
+[example.cfg](DStarGateway/example.cfg) for defaults.
+
 ## 3.6. Installing
 The program is meant to run as a systemd service. All bits an pieces are provided.
 ```
