@@ -23,11 +23,11 @@ export LOG_DIR=/var/log/dstargateway/
 
 ifeq ($(ENABLE_DEBUG), 1)
 # choose this if you want debugging help
-export CPPFLAGS=-g -rdynamic -DBOOST_STACKTRACE_USE_ADDR2LINE -DDEBUG_DSTARGW -no-pie -fno-pie -ggdb -W -Wall -Wshadow -Werror -std=c++17
+export CPPFLAGS=-g -rdynamic -DBOOST_STACKTRACE_USE_ADDR2LINE -DDEBUG_DSTARGW -no-pie -fno-pie -ggdb -W -Wall -Wshadow -Wformat-security -Werror -std=c++17
 export LDFLAGS=-ldl -no-pie -fno-pie
 else
 # or, you can choose this for a much smaller executable without debugging help
-export CPPFLAGS=-W -O3 -Wall -Wshadow -Werror -std=c++17
+export CPPFLAGS=-W -O3 -Wall -Wshadow -Wformat-security -Werror -std=c++17
 endif
 
 export CC=g++
@@ -35,7 +35,7 @@ export LDFLAGS+= -lcurl -pthread
 
 ifeq ($(USE_MQTT), 1)
 export CPPFLAGS+= -DUSE_MQTT
-export MQTT_LIBS=-lmosquitto
+export LDFLAGS+= -lmosquitto
 endif
 
 ifeq ($(USE_GPSD), 1)

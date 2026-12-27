@@ -6,7 +6,7 @@ OBJS = $(SRCS:.cpp=.o) DStarGatewayConfig.o RepeaterProtocolHandlerFactory.o MQT
 DEPS = $(OBJS:.o=.d)
 
 dstargateway_tests: ../VersionInfo/GitVersion.h $(OBJS) ../APRS/APRS.a ../IRCDDB/IRCDDB.a ../DStarBase/DStarBase.a ../BaseCommon/BaseCommon.a  ../Common/Common.a
-	$(CC) $(CPPFLAGS) -o dstargateway_tests $(OBJS) ../Common/Common.a ../APRS/APRS.a ../DStarBase/DStarBase.a ../IRCDDB/IRCDDB.a ../BaseCommon/BaseCommon.a $(LDFLAGS) $(MQTT_LIBS) -lgtest -lgtest_main -lgmock
+	$(CC) $(CPPFLAGS) -o dstargateway_tests $(OBJS) ../Common/Common.a ../APRS/APRS.a ../DStarBase/DStarBase.a ../IRCDDB/IRCDDB.a ../BaseCommon/BaseCommon.a $(LDFLAGS) -lgtest -lgtest_main -lgmock
 
 DStarGatewayConfig.o RepeaterProtocolHandlerFactory.o MQTTConnection.o: %.o: ../DStarGateway/%.cpp
 	$(CC) $(CPPFLAGS) -DUNIT_TESTS -I../Common -I../BaseCommon -I../DStarBase -I../IRCDDB -I../VersionInfo -MMD -c $< -o $@
