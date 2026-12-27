@@ -176,6 +176,10 @@ void CDStarGatewayApp::run()
 {
 	m_thread->Run();
 	m_thread->Wait();
+#ifdef USE_MQTT
+	if (m_mqtt)
+		m_mqtt->stop();
+#endif
 	CLog::logInfo("exiting\n");
 	CLog::finalise();
 }
@@ -191,6 +195,13 @@ bool CDStarGatewayApp::createThread()
 	Tpaths paths;
 	m_config->getPaths(paths);
 	m_thread = new CDStarGatewayThread(log.logDir, paths.dataDir, "");
+
+#ifdef USE_MQTT
+	TMQTT mqtt{};
+	m_config->getMQTT(mqtt);
+	if (mqtt.enabled)
+		m_mqtt = std::make_unique<CMQTTConnection>(mqtt);
+#endif
 
 	// Setup the gateway
 	TGateway gatewayConfig;
@@ -399,6 +410,12 @@ bool CDStarGatewayApp::createThread()
 	m_thread->setEchoEnabled(true);
 	m_thread->setDTMFEnabled(true);
 	m_thread->setLog(true);
+
+#ifdef USE_MQTT
+	// Start only after all gateway components have been configured successfully.
+	if (m_mqtt)
+		m_mqtt->start();
+#endif
 
 	return true;
 }
