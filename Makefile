@@ -35,12 +35,12 @@ export LDFLAGS+= -lcurl -pthread
 
 ifeq ($(USE_MQTT), 1)
 export CPPFLAGS+= -DUSE_MQTT
-export LDFLAGS+= -lmosquitto
+export MQTT_LIBS=-lmosquitto
 endif
 
 ifeq ($(USE_GPSD), 1)
 export CPPFLAGS+= -DUSE_GPSD
-export LDFLAGS+= -lgps
+export GPSD_LIBS=-lgps
 endif
 
 .PHONY: all
