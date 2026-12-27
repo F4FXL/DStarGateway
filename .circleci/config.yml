@@ -35,10 +35,11 @@ jobs:
 workflows:
   dstar-gateway-workflow:
     jobs:
-      - build-dstargateway:
-          name: build-debug-<< matrix.debug >>-gpsd-<< matrix.gpsd >>-mqtt-<< matrix.mqtt >>
-          matrix:
-            parameters:
-              debug: [0, 1]
-              gpsd: [0, 1]
-              mqtt: [0, 1]
+      - build-dstargateway: {name: build-debug, debug: 1, gpsd: 0, mqtt: 0}
+      - build-dstargateway: {name: build-debug-mqtt, debug: 1, gpsd: 0, mqtt: 1}
+      - build-dstargateway: {name: build-debug-gps, debug: 1, gpsd: 1, mqtt: 0}
+      - build-dstargateway: {name: build-debug-gps-mqtt, debug: 1, gpsd: 1, mqtt: 1}
+      - build-dstargateway: {name: build-release, debug: 0, gpsd: 0, mqtt: 0}
+      - build-dstargateway: {name: build-release-mqtt, debug: 0, gpsd: 0, mqtt: 1}
+      - build-dstargateway: {name: build-release-gps, debug: 0, gpsd: 1, mqtt: 0}
+      - build-dstargateway: {name: build-release-gps-mqtt, debug: 0, gpsd: 1, mqtt: 1}
