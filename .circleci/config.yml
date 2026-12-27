@@ -27,7 +27,7 @@ jobs:
             sudo apt-get -y install "${packages[@]}"
       - run:
           name: Build
-          command: make all tests -j36
+          command: make all tests -j3
       - run:
           name: Run tests
           command: make run-tests
