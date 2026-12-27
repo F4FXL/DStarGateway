@@ -196,8 +196,8 @@ public:
 
 private:
 	bool open(CConfig & cfg);
-	bool loadNetwork(const CConfig & cfg);
-	bool loadGateway(const CConfig & cfg);
+	bool loadNetwork(const std::string& section, const CConfig & cfg);
+	bool loadGateway(const std::string& section, const CConfig & cfg);
 	bool loadIrcDDB(const CConfig & cfg);
 	bool loadRepeaters(const CConfig & cfg);
 	bool loadLog(const CConfig & cfg);

@@ -19,17 +19,92 @@
  */
 
 #include <boost/algorithm/string/predicate.hpp>
+#include <map>
+#include <vector>
 #include <string>
 #include <sstream>
 #include <iostream>
 
 #include "Utils.h"
 #include "DStarGatewayConfig.h"
+#include "LogConfig.h"
 #include "IPAddress.h"
 #include "DStarDefines.h"
 #include "Log.h"
 
 namespace {
+const std::map<std::string, std::string> sectionAliases = {
+	{"Gateway",       "General"},
+	{"Repeater_1",    "Repeater 1"},
+	{"Repeater_2",    "Repeater 2"},
+	{"Repeater_3",    "Repeater 3"},
+	{"Repeater_4",    "Repeater 4"},
+	{"IRCDDB_1",      "IRCDDB 1"},
+	{"IRCDDB_2",      "IRCDDB 2"},
+	{"IRCDDB_3",      "IRCDDB 3"},
+	{"IRCDDB_4",	  "IRCDDB 4"},
+	{"DRATS",         "D-RATS"},
+	{"HostsFiles",    "Hosts Files"},
+	{"AccessControl", "Access Control"},
+	{"DPlus",         "D-Plus"},
+	{"Remote",        "Remote Commands"}
+};
+
+// The first name is the default when none of the keys is present.
+const std::vector<std::string> hostDirectoryKeys = {"downloadedHostsFiles", "HostsFiles"};
+const std::vector<std::string> downloadTimerKeys = {"downloadTimer", "ReloadTime", "ReloadTimer"};
+
+bool checkSections(const CConfig& cfg)
+{
+	bool valid = true;
+	for (const auto& [name, alias] : sectionAliases) {
+		if (cfg.hasSection(name) && cfg.hasSection(alias)) {
+			CLog::logError("Configuration error: use either [%s] or [%s], not both", name.c_str(), alias.c_str());
+			valid = false;
+		}
+	}
+	return valid;
+}
+
+std::string selectSection(const CConfig& cfg, const std::string& name)
+{
+	const auto it = sectionAliases.find(name);
+	return it != sectionAliases.end() && cfg.hasSection(it->second) ? it->second : name;
+}
+
+bool checkKeys(const CConfig& cfg, const std::string& section, const std::vector<std::string>& keys)
+{
+	std::string found;
+	for (const auto& key : keys) {
+		if (!cfg.hasKey(section, key))
+			continue;
+
+		if (!found.empty()) {
+			CLog::logError("Configuration error: [%s] contains both %s and %s", section.c_str(), found.c_str(), key.c_str());
+			return false;
+		}
+		found = key;
+	}
+	return true;
+}
+
+bool checkKeyAliases(const CConfig& cfg)
+{
+	const std::string section = selectSection(cfg, "HostsFiles");
+	bool valid = checkKeys(cfg, section, hostDirectoryKeys);
+	valid = checkKeys(cfg, section, downloadTimerKeys) && valid;
+	return valid;
+}
+
+std::string selectKey(const CConfig& cfg, const std::string& section, const std::vector<std::string>& keys)
+{
+	for (const auto& key : keys) {
+		if (cfg.hasKey(section, key))
+			return key;
+	}
+	return keys.front();
+}
+
 bool readIPAddress(const CConfig& cfg, const std::string& section, const std::string& key,
                    std::string& value, const std::string& defaultValue)
 {
@@ -57,10 +132,11 @@ bool CDStarGatewayConfig::load()
 	CLog::logInfo("Loading Configuration from %s", m_fileName.c_str());
 	CConfig cfg(m_fileName);
 
-	ret = open(cfg);
+	ret = open(cfg) && checkSections(cfg) && checkKeyAliases(cfg);
 	if(ret) {
-		ret = loadGateway(cfg) && ret;
-		ret = loadNetwork(cfg) && ret;
+		const std::string section = selectSection(cfg, "Gateway");
+		ret = loadGateway(section, cfg);
+		ret = loadNetwork(section, cfg) && ret;
 		ret = loadIrcDDB(cfg) && ret;
 		ret = loadRepeaters(cfg) && ret;
 		ret = loadPaths(cfg) && ret;
@@ -112,9 +188,10 @@ bool CDStarGatewayConfig::loadXLX(const CConfig & cfg)
 
 bool CDStarGatewayConfig::loadRemote(const CConfig & cfg)
 {
-	bool ret = cfg.getValue("remote", "enabled", m_remote.enabled, false);
-	ret = cfg.getValue("remote", "port", m_remote.port, 1U, 65535U, 4242U) && ret;
-	ret = cfg.getValue("remote", "password", m_remote.password, 0, 1024, "") && ret;
+	const std::string section = selectSection(cfg, "Remote");
+	bool ret = cfg.getValue(section, "enabled", m_remote.enabled, false);
+	ret = cfg.getValue(section, "port", m_remote.port, 1U, 65535U, 4242U) && ret;
+	ret = cfg.getValue(section, "password", m_remote.password, 0, 1024, "") && ret;
 
 	m_remote.enabled = m_remote.enabled && !m_remote.password.empty();
 
@@ -131,10 +208,11 @@ bool CDStarGatewayConfig::loadDextra(const CConfig & cfg)
 
 bool CDStarGatewayConfig::loadDPlus(const CConfig & cfg)
 {
-	bool ret = cfg.getValue("dplus", "enabled", m_dplus.enabled, true);
-	ret = cfg.getValue("dplus", "maxDongles", m_dplus.maxDongles, 1U, 5U, 5U) && ret;
-	ret = cfg.getValue("dplus", "login", m_dplus.login, 0, LONG_CALLSIGN_LENGTH, m_gateway.callsign) && ret;
-	ret = cfg.getValue("dplus", "hostfileUrl", m_dplus.hostfileUrl, 0, 1024, "") && ret;
+	const std::string section = selectSection(cfg, "DPlus");
+	bool ret = cfg.getValue(section, "enabled", m_dplus.enabled, true);
+	ret = cfg.getValue(section, "maxDongles", m_dplus.maxDongles, 1U, 5U, 5U) && ret;
+	ret = cfg.getValue(section, "login", m_dplus.login, 0, LONG_CALLSIGN_LENGTH, m_gateway.callsign) && ret;
+	ret = cfg.getValue(section, "hostfileUrl", m_dplus.hostfileUrl, 0, 1024, "") && ret;
 
 	m_dplus.enabled = m_dplus.enabled && !m_dplus.login.empty();
 	m_dplus.login = CUtils::ToUpper(m_dplus.login);
@@ -181,28 +259,8 @@ bool CDStarGatewayConfig::loadLog(const CConfig & cfg)
 	ret = cfg.getValue("log", "fileRoot", m_log.fileRoot, 0, 64, "dstargateway") && ret;
 	ret = cfg.getValue("log", "fileRotate", m_log.fileRotate, true) && ret;
 
-	std::string levelStr;
-	ret = cfg.getValue("log", "fileLevel", levelStr, "info", {"trace", "debug", "info", "warning", "error", "fatal", "none"}) && ret;
-	if(ret) {
-		if(levelStr == "trace")			m_log.fileLevel = LOG_TRACE;
-		else if(levelStr == "debug")	m_log.fileLevel = LOG_DEBUG;
-		else if(levelStr == "info")		m_log.fileLevel = LOG_INFO;
-		else if(levelStr == "warning")	m_log.fileLevel = LOG_WARNING;
-		else if(levelStr == "error")	m_log.fileLevel = LOG_ERROR;
-		else if(levelStr == "fatal")	m_log.fileLevel = LOG_FATAL;
-		else if(levelStr == "none")		m_log.fileLevel = LOG_NONE;
-	}
-
-	ret = cfg.getValue("log", "displayLevel", levelStr, "info", {"trace", "debug", "info", "warning", "error", "fatal", "none"}) && ret;
-	if(ret) {
-		if(levelStr == "trace")			m_log.displayLevel = LOG_TRACE;
-		else if(levelStr == "debug")	m_log.displayLevel = LOG_DEBUG;
-		else if(levelStr == "info")		m_log.displayLevel = LOG_INFO;
-		else if(levelStr == "warning")	m_log.displayLevel = LOG_WARNING;
-		else if(levelStr == "error")	m_log.displayLevel = LOG_ERROR;
-		else if(levelStr == "fatal")	m_log.displayLevel = LOG_FATAL;
-		else if(levelStr == "none")		m_log.displayLevel = LOG_NONE;
-	}
+	ret = CLogConfig::getLevel(cfg, "log", "fileLevel", m_log.fileLevel) && ret;
+	ret = CLogConfig::getLevel(cfg, "log", "displayLevel", m_log.displayLevel) && ret;
 
 	ret = cfg.getValue("log", "logIRCDDBTraffic", m_log.logIRCDDBTraffic, false) && ret;
 
@@ -229,10 +287,13 @@ bool CDStarGatewayConfig::loadPaths(const CConfig & cfg)
 
 bool CDStarGatewayConfig::loadHostsFiles(const CConfig & cfg)
 {
-	bool ret = cfg.getValue("HostsFiles", "downloadedHostsFiles", m_hostsFiles.downloadedHostFiles, 0, 2048, "/usr/local/share/dstargateway.d/");
-	ret = cfg.getValue("HostsFiles", "customHostsfiles", m_hostsFiles.customHostsFiles, 0, 2048, "/usr/local/share/dstargateway.d/hostsfiles.d/") && ret;
-	ret = cfg.getValue("HostsFiles", "jsonHostfileUrl", m_hostsFiles.jsonHostfileUrl, 0, 1024, "") && ret;
-	ret = cfg.getValue("HostsFiles", "downloadTimer", m_hostsFiles.downloadTimeout, 24U, 0xffffffffU, 72U) && ret;
+	const std::string section = selectSection(cfg, "HostsFiles");
+	const std::string directory = selectKey(cfg, section, hostDirectoryKeys);
+	const std::string timer = selectKey(cfg, section, downloadTimerKeys);
+	bool ret = cfg.getValue(section, directory, m_hostsFiles.downloadedHostFiles, 0, 2048, "/usr/local/share/dstargateway.d/");
+	ret = cfg.getValue(section, "customHostsfiles", m_hostsFiles.customHostsFiles, 0, 2048, "/usr/local/share/dstargateway.d/hostsfiles.d/") && ret;
+	ret = cfg.getValue(section, "jsonHostfileUrl", m_hostsFiles.jsonHostfileUrl, 0, 1024, "") && ret;
+	ret = cfg.getValue(section, timer, m_hostsFiles.downloadTimeout, 24U, 0xffffffffU, 72U) && ret;
 	if (!ret)
 		return false;
 
@@ -249,7 +310,7 @@ bool CDStarGatewayConfig::loadRepeaters(const CConfig & cfg)
 	bool validAddresses = true;
 	m_repeaters.clear();
 	for(unsigned int i = 0; i < 4; i++) {
-		std::string section = CStringUtils::string_format("repeater_%d", i+ 1);
+		const std::string section = selectSection(cfg, "Repeater_" + std::to_string(i + 1U));
 		bool repeaterEnabled;
 
 		bool ret = cfg.getValue(section, "enabled", repeaterEnabled, false);
@@ -278,7 +339,7 @@ bool CDStarGatewayConfig::loadRepeaters(const CConfig & cfg)
 				validAddresses = false;
 				ret = false;
 			} else if (bindAddress.isValid() && CIPAddress(repeater->address).isIPv6() != bindAddress.isIPv6()) {
-				CLog::logError("Configuration error: %s.address (%s) and Gateway.%s (%s) must use the same IP family",
+				CLog::logError("Configuration error: %s.address (%s) and %s (%s) must use the same IP family",
 					section.c_str(), repeater->address.c_str(), hb ? "hbAddress" : "icomAddress", local.c_str());
 				validAddresses = false;
 				ret = false;
@@ -341,7 +402,7 @@ bool CDStarGatewayConfig::loadIrcDDB(const CConfig & cfg)
 {
 	bool ret = true;
 	for(unsigned int i = 0; i < 4; i++) {
-		std::string section = CStringUtils::string_format("ircddb_%d", i + 1);
+		const std::string section = selectSection(cfg, "IRCDDB_" + std::to_string(i + 1U));
 		bool ircEnabled;
 
 		ret = cfg.getValue(section, "enabled", ircEnabled, false) && ret;
@@ -365,14 +426,14 @@ bool CDStarGatewayConfig::loadIrcDDB(const CConfig & cfg)
 	return ret;
 }
 
-bool CDStarGatewayConfig::loadNetwork(const CConfig & cfg)
+bool CDStarGatewayConfig::loadNetwork(const std::string& section, const CConfig & cfg)
 {
 	std::string mode, legacy, address4, address6;
-	bool ret = cfg.getValue("gateway", "ipMode", mode, "ipv4", {"ipv4", "ipv6", "dual"});
-	ret = cfg.getValue("gateway", "address", legacy, 0, 255, "") && ret;
-	ret = cfg.getValue("gateway", "address4", address4, 0, 255, "") && ret;
-	ret = cfg.getValue("gateway", "address6", address6, 0, 255, "::") && ret;
-	ret = cfg.getValue("gateway", "preferIPv6", m_network.preferIPv6, false) && ret;
+	bool ret = cfg.getValue(section, "ipMode", mode, "ipv4", {"ipv4", "ipv6", "dual"});
+	ret = cfg.getValue(section, "address", legacy, 0, 255, "") && ret;
+	ret = cfg.getValue(section, "address4", address4, 0, 255, "") && ret;
+	ret = cfg.getValue(section, "address6", address6, 0, 255, "::") && ret;
+	ret = cfg.getValue(section, "preferIPv6", m_network.preferIPv6, false) && ret;
 	if (!ret)
 		return false;
 
@@ -386,14 +447,14 @@ bool CDStarGatewayConfig::loadNetwork(const CConfig & cfg)
 	if (address4.empty())
 		address4 = legacy.empty() ? "0.0.0.0" : legacy;
 	else if (!legacy.empty())
-		CLog::logWarning("Gateway.address4 overrides Gateway.address");
+		CLog::logWarning("%s.address4 overrides %s.address", section.c_str(), section.c_str());
 
 	if (!CIPAddress(address4).isIPv4()) {
-		CLog::logError("Gateway.address4 (legacy address) requires an IPv4 literal: %s", address4.c_str());
+		CLog::logError("%s.address4 (legacy address) requires an IPv4 literal: %s", section.c_str(), address4.c_str());
 		return false;
 	}
 	if (!CIPAddress(address6).isIPv6()) {
-		CLog::logError("Gateway.address6 requires an IPv6 literal: %s", address6.c_str());
+		CLog::logError("%s.address6 requires an IPv6 literal: %s", section.c_str(), address6.c_str());
 		return false;
 	}
 	// Empty strings disable the corresponding family in the two-address UDP API.
@@ -402,26 +463,26 @@ bool CDStarGatewayConfig::loadNetwork(const CConfig & cfg)
 	return true;
 }
 
-bool CDStarGatewayConfig::loadGateway(const CConfig & cfg)
+bool CDStarGatewayConfig::loadGateway(const std::string& section, const CConfig & cfg)
 {
-	bool ret = cfg.getValue("gateway", "callsign", m_gateway.callsign, 3, 8, "");
-	ret = readIPAddress(cfg, "gateway", "hbAddress", m_gateway.hbAddress, "127.0.0.1") && ret;
-	ret = cfg.getValue("gateway", "hbPort", m_gateway.hbPort, 1U, 65535U, 20010U) && ret;
-	ret = readIPAddress(cfg, "gateway", "icomAddress", m_gateway.icomAddress, "127.0.0.1") && ret;
-	ret = cfg.getValue("gateway", "icomPort", m_gateway.icomPort, 1U, 65535U, 20000U) && ret;
-	ret = cfg.getValue("gateway", "latitude", m_gateway.latitude, -90.0, 90.0, 0.0) && ret;
-	ret = cfg.getValue("gateway", "longitude", m_gateway.longitude, -180.0, 180.0, 0.0) && ret;
-	ret = cfg.getValue("gateway", "description1", m_gateway.description1, 0, 1024, "") && ret;
-	ret = cfg.getValue("gateway", "description2", m_gateway.description2, 0, 1024, "") && ret;
-	ret = cfg.getValue("gateway", "url", m_gateway.url, 0, 1024, "") && ret;
+	bool ret = cfg.getValue(section, "callsign", m_gateway.callsign, 3, 8, "");
+	ret = readIPAddress(cfg, section, "hbAddress", m_gateway.hbAddress, "127.0.0.1") && ret;
+	ret = cfg.getValue(section, "hbPort", m_gateway.hbPort, 1U, 65535U, 20010U) && ret;
+	ret = readIPAddress(cfg, section, "icomAddress", m_gateway.icomAddress, "127.0.0.1") && ret;
+	ret = cfg.getValue(section, "icomPort", m_gateway.icomPort, 1U, 65535U, 20000U) && ret;
+	ret = cfg.getValue(section, "latitude", m_gateway.latitude, -90.0, 90.0, 0.0) && ret;
+	ret = cfg.getValue(section, "longitude", m_gateway.longitude, -180.0, 180.0, 0.0) && ret;
+	ret = cfg.getValue(section, "description1", m_gateway.description1, 0, 1024, "") && ret;
+	ret = cfg.getValue(section, "description2", m_gateway.description2, 0, 1024, "") && ret;
+	ret = cfg.getValue(section, "url", m_gateway.url, 0, 1024, "") && ret;
 	
 	std::string type;
-	ret = cfg.getValue("gateway", "type", type, "repeater", {"repeater", "hotspot"}) && ret;
+	ret = cfg.getValue(section, "type", type, "repeater", {"repeater", "hotspot"}) && ret;
 	if(type == "repeater")		m_gateway.type = GT_REPEATER;
 	else if(type == "hotspot")	m_gateway.type = GT_HOTSPOT;
 
 	std::string lang;
-	ret = cfg.getValue("gateway", "language", lang, "english_uk",
+	ret = cfg.getValue(section, "language", lang, "english_uk",
 						{"english_uk", "deutsch", "dansk", "francais", "francais_2", "italiano", "polski",
 						"english_us", "espanol", "svenska", "nederlands_nl", "nederlands_be", "norsk", "portugues"}) && ret;;
 	if(lang == "english_uk")		m_gateway.language = TL_ENGLISH_UK;
@@ -459,16 +520,18 @@ bool CDStarGatewayConfig::loadGPSD(const CConfig & cfg)
 
 bool CDStarGatewayConfig::loadAccessControl(const CConfig & cfg)
 {
-	bool ret = cfg.getValue("AccessControl", "whiteList", m_accessControl.whiteList, 0U, 2048U, "");
-	ret = cfg.getValue("AccessControl", "blackList", m_accessControl.blackList, 0U, 2048U, "") && ret;
-	ret = cfg.getValue("AccessControl", "restrictList", m_accessControl.restrictList, 0U, 2048U, "") && ret;
+	const std::string section = selectSection(cfg, "AccessControl");
+	bool ret = cfg.getValue(section, "whiteList", m_accessControl.whiteList, 0U, 2048U, "");
+	ret = cfg.getValue(section, "blackList", m_accessControl.blackList, 0U, 2048U, "") && ret;
+	ret = cfg.getValue(section, "restrictList", m_accessControl.restrictList, 0U, 2048U, "") && ret;
 	
 	return ret;
 }
 
 bool CDStarGatewayConfig::loadDRats(const CConfig & cfg)
 {
-	bool ret = cfg.getValue("DRats", "enabled", m_drats.enabled, false);
+	const std::string section = selectSection(cfg, "DRATS");
+	bool ret = cfg.getValue(section, "enabled", m_drats.enabled, false);
 
 	return ret;
 }

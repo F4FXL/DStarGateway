@@ -134,9 +134,17 @@ preserves an existing configuration file, so new options may be missing.
 Section names and keys are case insensitive. Use `true`, `false`, `1` or `0`
 for booleans and a decimal point for floating-point values.
 
+Use either `[Gateway]` or the Pi-Star alias `[General]` for gateway and network
+settings. Both names accept the same keys. Specify exactly one of these sections.
+
+For each number from 1 to 4, use either `[Repeater_1]` or `[Repeater 1]`,
+and either `[ircddb_1]` or `[IRCDDB 1]`, replacing `1` with that number.
+You can mix styles across numbers. Giving both names for the same repeater
+or network is an error, even if a section is empty or disabled.
+
 ### 3.7.1. Enable dual stack
 
-Add or update these keys in the existing `[Gateway]` section. This example
+Add or update these keys in the section you chose. This example
 keeps your IPv4 binding and prefers IPv6 when both addresses are available.
 
 ```ini
@@ -218,6 +226,11 @@ Pi-Star JSON file as well, add the following setting to `[HostsFiles]`.
 [HostsFiles]
 jsonHostfileUrl=https://www.pistar.uk/downloads/DStar_Hosts.json
 ```
+
+Use either `[HostsFiles]` or `[Hosts Files]`. Both sections accept
+`HostsFiles` as an alias for `downloadedHostsFiles` and either `ReloadTime`
+or `ReloadTimer` as an alias for `downloadTimer`. Use only one name per
+setting, even if a value is empty. The gateway rejects conflicting names.
 
 Both formats use `downloadTimer` in hours (minimum 24, default 72).
 After the initial load, periodic refreshes run in the background. Send
@@ -350,6 +363,7 @@ local tools cannot reach that socket.
 
 # 7. Version History
 ## 7.1. Version 1.1
+- [**Improvement**] DstarGateway is now able to start by reading a PiStar configuration file. Yet, it keeps its own APRS configuration to preserve messaging. The ```Voice``` option is ignored for now. ([#80](https://github.com/F4FXL/DStarGateway/issues/80))
 - [**Bugfix**] Host files not periodically refreshed ([#82](https://github.com/F4FXL/DStarGateway/issues/82))
 - [**Bugfix**] Fix Host file download silently failing and not cleaning temporary files ([#79](https://github.com/F4FXL/DStarGateway/issues/79))
 - [**Improvement**] Add support for PiStar JSON host file ([#77](https://github.com/F4FXL/DStarGateway/issues/77))

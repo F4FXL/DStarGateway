@@ -33,6 +33,10 @@ protected:
 	TNetwork network{};
 	TAPRS aprs{};
 	THostsFiles hosts{};
+	TAccessControl access{};
+	TDplus dplus{};
+	TDRats drats{};
+	TRemote remote{};
 	std::vector<TircDDB> networks;
 #ifdef USE_GPSD
 	TGPSD gpsd{};
@@ -51,9 +55,13 @@ protected:
 	bool load(const std::string& settings,
 	          const std::string& modules = "[Repeater_1]\nenabled=true\ntype=hb\n")
 	{
+		return loadConfig("[Gateway]\ncallsign=F5ZEE\n" + settings + '\n' + modules);
+	}
+
+	bool loadConfig(const std::string& contents)
+	{
 		std::ofstream file(path);
-		file << "[Gateway]\ncallsign=F5ZEE\n" << settings
-		     << '\n' << modules;
+		file << contents;
 		file.close();
 		if (!file) {
 			ADD_FAILURE() << "Cannot write test configuration";
@@ -66,6 +74,10 @@ protected:
 		config.getNetwork(network);
 		config.getAPRS(aprs);
 		config.getHostsFiles(hosts);
+		config.getAccessControl(access);
+		config.getDPlus(dplus);
+		config.getDRats(drats);
+		config.getRemote(remote);
 		networks.resize(config.getIrcDDBCount());
 		for (unsigned int i = 0; i < networks.size(); ++i)
 			config.getIrcDDB(i, networks[i]);
@@ -78,6 +90,164 @@ protected:
 		return true;
 	}
 };
+
+TEST_F(GatewayNetwork, GeneralAndGatewayUseTheSameSettings)
+{
+	for (const std::string section : {"[Gateway]", "[General]", "[gEnErAl]"}) {
+		SCOPED_TRACE(section);
+		ASSERT_TRUE(loadConfig(section + "\ncallsign=F4FXL\nhbPort=20123\nipMode=dual\npreferIPv6=true\n"
+		                       "[Repeater_1]\nenabled=true\ntype=hb\n"));
+		EXPECT_EQ("F4FXL  G", gateway.callsign);
+		EXPECT_EQ(20123U, gateway.hbPort);
+		EXPECT_EQ(IPM_DUAL, network.ipMode);
+		EXPECT_TRUE(network.preferIPv6);
+	}
+}
+
+TEST_F(GatewayNetwork, RequireExactlyOneGatewaySection)
+{
+	const std::string repeater = "[Repeater_1]\nenabled=true\ntype=hb\n";
+	EXPECT_FALSE(loadConfig(repeater));
+	EXPECT_FALSE(loadConfig("[Gateway]\ncallsign=F5ZEE\n[General]\n" + repeater))
+		<< "An empty second section is still present.";
+	EXPECT_FALSE(loadConfig("[General]\ncallsign=F4FXL\n[Gateway]\ncallsign=F5ZEE\n" + repeater));
+	EXPECT_FALSE(loadConfig("[General]\ncallsign=F4FXL\nipMode=invalid\n" + repeater))
+		<< "Invalid settings must not fall back to another section.";
+}
+
+TEST_F(GatewayNetwork, PiStarNumberedSections)
+{
+	ASSERT_TRUE(loadConfig("[General]\nCallsign=F4FXL\n"
+	                       "[IRCDDB 1]\nEnabled=1\nHostname=irc.example.org\n"
+	                       "[Repeater 1]\nEnabled=1\nType=HB\nBand=B\nPort=20012\n"));
+	ASSERT_EQ(1U, networks.size()) << "The Pi-Star ircDDB section must not be silently ignored.";
+	EXPECT_EQ("irc.example.org", networks[0].hostname);
+	ASSERT_EQ(1U, repeaters.size());
+	EXPECT_EQ("B", repeaters[0].band);
+	EXPECT_EQ(20012U, repeaters[0].port);
+}
+
+TEST_F(GatewayNetwork, NumberedAliasesAreIndependentPerIndex)
+{
+	ASSERT_TRUE(load("[ircddb_1]\nenabled=true\nhostname=one.example.org\n"
+	                 "[IrCdDb 3]\nenabled=false\n"
+	                 "[IRCDDB 4]\nenabled=true\nhostname=four.example.org\n",
+	                 "[Repeater_1]\nenabled=true\ntype=hb\nband=B\n"
+	                 "[rEpEaTeR 4]\nenabled=true\ntype=hb\nband=C\n"));
+	ASSERT_EQ(2U, networks.size());
+	EXPECT_EQ("one.example.org", networks[0].hostname);
+	EXPECT_EQ("four.example.org", networks[1].hostname);
+	ASSERT_EQ(2U, repeaters.size());
+	EXPECT_EQ("B", repeaters[0].band);
+	EXPECT_EQ("C", repeaters[1].band);
+}
+
+TEST_F(GatewayNetwork, RejectBothAliasesForTheSameIndex)
+{
+	EXPECT_FALSE(load("[IRCDDB 2]\n[ircddb_2]\nenabled=false\n"))
+		<< "A disabled section must not hide a duplicate.";
+	EXPECT_FALSE(load("", "[Repeater_1]\nenabled=true\ntype=hb\n[Repeater 1]\n"))
+		<< "An empty alias still conflicts with the original section.";
+}
+
+TEST_F(GatewayNetwork, RejectConflictsBeforeLoadingAnyModules)
+{
+	std::ofstream file(path);
+	file << "[Gateway]\ncallsign=F5ZEE\n"
+	     << "[IRCDDB 1]\nenabled=true\n"
+	     << "[Repeater_1]\nenabled=true\ntype=hb\n"
+	     << "[Repeater_4]\n[Repeater 4]\n";
+	file.close();
+	ASSERT_TRUE(file);
+	CDStarGatewayConfig config(path);
+	EXPECT_FALSE(config.load());
+	EXPECT_EQ(0U, config.getIrcDDBCount());
+	EXPECT_EQ(0U, config.getRepeaterCount());
+}
+
+TEST_F(GatewayNetwork, ReadPiStarSectionAliases)
+{
+	ASSERT_TRUE(load("[Access Control]\nWhiteList=white.txt\nBlackList=black.txt\nRestrictList=rf.txt\n"
+	                 "[Hosts Files]\ndownloadedHostsFiles=/tmp/hosts\ncustomHostsfiles=/tmp/local\n"
+	                 "downloadTimer=48\njsonHostfileUrl=https://example.org/hosts.json\n"
+	                 "[D-Plus]\nEnabled=0\nLogin=F4FXL\nMaxDongles=3\nhostfileUrl=https://example.org/ref.txt\n"
+	                 "[d-RaTs]\nEnabled=1\n"
+	                 "[Remote Commands]\nEnabled=1\nPort=4343\nPassword=test\n"));
+	EXPECT_EQ("white.txt", access.whiteList);
+	EXPECT_EQ("black.txt", access.blackList);
+	EXPECT_EQ("rf.txt", access.restrictList);
+	EXPECT_EQ("/tmp/hosts/", hosts.downloadedHostFiles);
+	EXPECT_EQ("/tmp/local/", hosts.customHostsFiles);
+	EXPECT_EQ(48U, hosts.downloadTimeout);
+	EXPECT_EQ("https://example.org/hosts.json", hosts.jsonHostfileUrl);
+	EXPECT_FALSE(dplus.enabled);
+	EXPECT_EQ("F4FXL", dplus.login);
+	EXPECT_EQ(3U, dplus.maxDongles);
+	EXPECT_EQ("https://example.org/ref.txt", dplus.hostfileUrl);
+	EXPECT_TRUE(drats.enabled);
+	EXPECT_TRUE(remote.enabled);
+	EXPECT_EQ(4343U, remote.port);
+	EXPECT_EQ("test", remote.password);
+}
+
+TEST_F(GatewayNetwork, ReadHostFileKeysInEitherSection)
+{
+	for (const std::string section : {"[HostsFiles]\n", "[Hosts Files]\n"}) {
+		for (const std::string key : {"ReloadTime", "ReloadTimer", "downloadTimer"}) {
+			SCOPED_TRACE(section + key);
+			ASSERT_TRUE(load(section + "hOsTsFiLeS=/tmp/pi-star\nCustomHostsfiles=/tmp/hostfiles.d/\n" + key + "=36\n"));
+			EXPECT_EQ("/tmp/pi-star/", hosts.downloadedHostFiles);
+			EXPECT_EQ("/tmp/hostfiles.d/", hosts.customHostsFiles);
+			EXPECT_EQ(36U, hosts.downloadTimeout);
+		}
+	}
+}
+
+TEST_F(GatewayNetwork, RejectConflictingHostFileKeys)
+{
+	for (const std::string section : {"[HostsFiles]\n", "[Hosts Files]\n"}) {
+		for (const auto* keys : {"downloadedHostsFiles=/tmp/a\nHostsFiles=/tmp/a\n",
+		                         "downloadTimer=24\nReloadTime=48\n",
+		                         "downloadTimer=\nReloadTimer=72\n",
+		                         "reloadtime=48\nRELOADTIMER=48\n"})
+			EXPECT_FALSE(load(section + keys)) << section << keys;
+	}
+}
+
+TEST_F(GatewayNetwork, ValidateHostFileAliasesLikeLegacyKeys)
+{
+	ASSERT_TRUE(load("[Hosts Files]\nHostsFiles=\nReloadTimer=\n"));
+	EXPECT_EQ("/usr/local/share/dstargateway.d/", hosts.downloadedHostFiles);
+	EXPECT_EQ(72U, hosts.downloadTimeout);
+	EXPECT_FALSE(load("[Hosts Files]\nReloadTime=23\n"));
+	EXPECT_FALSE(load("[HostsFiles]\nReloadTimer=invalid\n"));
+	EXPECT_FALSE(load("[Hosts Files]\nHostsFiles=" + std::string(2049U, 'a') + "\n"));
+}
+
+TEST_F(GatewayNetwork, KeepLegacySectionNames)
+{
+	ASSERT_TRUE(load("[AccessControl]\nblackList=black.txt\n[HostsFiles]\ndownloadTimer=48\n"
+	                 "[DPlus]\nenabled=false\n[DRats]\nenabled=true\n[Remote]\nport=4343\n"));
+	EXPECT_EQ("black.txt", access.blackList);
+	EXPECT_EQ(48U, hosts.downloadTimeout);
+	EXPECT_FALSE(dplus.enabled);
+	EXPECT_TRUE(drats.enabled);
+	EXPECT_EQ(4343U, remote.port);
+}
+
+TEST_F(GatewayNetwork, RemoteCommandsStillRequiresPassword)
+{
+	ASSERT_TRUE(load("[Remote Commands]\nEnabled=1\nPort=4343\n"));
+	EXPECT_EQ(4343U, remote.port);
+	EXPECT_FALSE(remote.enabled) << "An alias must not bypass the password requirement.";
+}
+
+TEST_F(GatewayNetwork, RejectConflictingSectionAliases)
+{
+	for (const auto* sections : {"[AccessControl]\n[Access Control]", "[HostsFiles]\n[Hosts Files]",
+	                             "[DPlus]\n[D-Plus]", "[DRats]\n[D-Rats]", "[Remote]\n[Remote Commands]"})
+		EXPECT_FALSE(load(sections)) << sections;
+}
 
 TEST_F(GatewayNetwork, DetectQuadNetPerHostname)
 {
