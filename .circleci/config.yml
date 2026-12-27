@@ -18,6 +18,9 @@ jobs:
     steps:
       - checkout
       - run:
+          name: NPROC
+          command: nproc
+      - run:
           name: Install dependencies
           command: |
             packages=(libgtest-dev libgmock-dev libcurl4-openssl-dev libboost-dev nlohmann-json3-dev)
