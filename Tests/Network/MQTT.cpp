@@ -147,7 +147,7 @@ TEST_F(MQTTConnectionTest, LogWireFormat)
 	client.start();
 	ASSERT_NO_FATAL_FAILURE(connectClient(client));
 
-	for (const auto& item : {std::make_pair(LOG_TRACE, 'D'), std::make_pair(LOG_DEBUG, 'D'),
+	for (const auto& item : {std::make_pair(LOG_TRACE, 'T'), std::make_pair(LOG_DEBUG, 'D'),
 	                         std::make_pair(LOG_INFO, 'I'), std::make_pair(LOG_WARNING, 'W'),
 	                         std::make_pair(LOG_ERROR, 'E'), std::make_pair(LOG_FATAL, 'F')}) {
 		target.printLog({timestamp, item.first, "DCS208 B 50%"});

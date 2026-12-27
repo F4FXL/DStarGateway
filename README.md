@@ -146,7 +146,8 @@ at QoS 2 without retain. Each payload contains one UTC log entry, for example
 `I: 2026-12-27 17:02:15.007 DCS link to DCS208 B established`.
 In `[Log]`, `mqttLevel` defaults to `info`. Set it to `none` or `0` to disable
 only the log target. Console and file logging keep their own thresholds.
-Trace and debug use the letter D. Both numeric thresholds 2 and 3 select info (I).
+Trace uses `T` and debug uses `D`. Set `mqttLevel=trace` to receive both.
+Both numeric thresholds 2 and 3 select info (I).
 
 Messages logged before connection or during an outage are discarded. The
 gateway accepts up to 256 queued and unacknowledged publications per session.

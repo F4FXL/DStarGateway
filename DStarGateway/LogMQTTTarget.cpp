@@ -34,7 +34,7 @@ void CLogMQTTTarget::printLogInt(const TLogEntry& entry)
 {
     char level;
     switch (entry.severity) {
-    case LOG_TRACE:
+    case LOG_TRACE:   level = 'T'; break;
     case LOG_DEBUG:   level = 'D'; break;
     case LOG_INFO:    level = 'I'; break;
     case LOG_WARNING: level = 'W'; break;
