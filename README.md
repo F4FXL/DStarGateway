@@ -142,6 +142,12 @@ and either `[ircddb_1]` or `[IRCDDB 1]`, replacing `1` with that number.
 You can mix styles across numbers. Giving both names for the same repeater
 or network is an error, even if a section is empty or disabled.
 
+Use `type=dummy` to run a module without a physical repeater. Dummy modules
+share a handler that logs outgoing data without opening a repeater UDP socket.
+An empty `address` defaults to `127.0.0.1`. An explicit IPv4 or IPv6 address
+is independent of the Homebrew and Icom bindings. The port still applies
+to D-RATS when enabled.
+
 ### 3.7.1. Enable dual stack
 
 Add or update these keys in the section you chose. This example
@@ -167,7 +173,7 @@ available address before sending. Silence from a peer does not trigger a retry
 over the other family.
 
 Homebrew and Icom use their own local bindings (`hbAddress` and `icomAddress`).
-Keep each repeater address in the same family as its controller binding.
+Keep each Homebrew or Icom repeater address in the same family as its controller binding.
 Local IPv4 repeaters can continue to use IPv4 while the gateway runs in dual mode.
 
 Each enabled ircDDB section opens a separate TCP connection. To use both
