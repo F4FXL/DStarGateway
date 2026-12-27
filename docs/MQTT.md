@@ -174,3 +174,15 @@ make test-mqtt-schema
 This target only needs Python 3 and jsonschema 4 or later. It runs without a
 C++ build or broker. The gateway itself has no Python dependency. The full
 `make USE_MQTT=1 run-tests` target includes these checks.
+
+To validate the actual JSON payloads from `CMQTTEvents`, run
+
+```sh
+make USE_MQTT=1 test-mqtt-events
+```
+
+This target builds the C++ tests and runs the dashboard cases against a
+simulated broker on loopback. Python reads the raw publications from a
+temporary Google Test XML report and validates them against `schema.json`.
+No external broker is needed. The full MQTT test suite also runs this check.
+Run `make clean` before switching build options.

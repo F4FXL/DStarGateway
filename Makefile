@@ -148,7 +148,7 @@ removehostfiles :
 	@rm -f $(DATA_DIR)/DCS_Hosts.txt
 	@rm -f $(DATA_DIR)/DPlus_Hosts.txt
 
-.PHONY: tests run-tests test-mqtt-schema
+.PHONY: tests run-tests test-mqtt-schema test-mqtt-events
 tests : VersionInfo/GitVersion.h $(OBJS) APRS/APRS.a Common/Common.a DStarBase/DStarBase.a IRCDDB/IRCDDB.a BaseCommon/BaseCommon.a FORCE
 	@$(MAKE) -C Tests dstargateway_tests
 
@@ -156,7 +156,14 @@ test-mqtt-schema:
 	python3 Tests/MQTT/test_schema.py
 
 ifeq ($(USE_MQTT), 1)
-run-tests: test-mqtt-schema
+run-tests: test-mqtt-schema test-mqtt-events
+
+test-mqtt-events: tests
+	python3 -B Tests/MQTT/test_events.py
+else
+test-mqtt-events:
+	@echo "Use make USE_MQTT=1 test-mqtt-events after cleaning any non-MQTT build." >&2
+	@exit 1
 endif
 
 run-tests: tests

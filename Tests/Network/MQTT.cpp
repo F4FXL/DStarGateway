@@ -34,6 +34,7 @@ protected:
 	TMQTT config{};
 	int listener = -1;
 	int peer = -1;
+	unsigned int publication = 0U;
 
 	void SetUp() override
 	{
@@ -112,6 +113,10 @@ protected:
 		EXPECT_EQ(topic.size(), static_cast<unsigned char>(body[1])) << "Unexpected topic length.";
 		EXPECT_EQ(topic, body.substr(2, topic.size())) << "Use the configured name as the topic prefix.";
 		payload = body.substr(4 + topic.size());
+
+		// Preserve the wire payload before expectLink removes the timestamp.
+		if (suffix == "json" || suffix.compare(0, 5, "json/") == 0)
+			RecordProperty("mqtt_payload_" + std::to_string(++publication), payload);
 	}
 
 	void expectLog(const std::string& expected)
