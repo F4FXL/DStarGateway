@@ -81,8 +81,8 @@ IRepeaterProtocolHandler * CRepeaterProtocolHandlerFactory::getRepeaterProtocolH
 				dummyRepeaterHandler = NULL;
 			}
             m_dummyRepeaterHandler = dummyRepeaterHandler;
-            handler = m_dummyRepeaterHandler;
         }
+        handler = m_dummyRepeaterHandler;
         break;
     default:
         break;

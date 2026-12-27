@@ -323,14 +323,21 @@ bool CDStarGatewayConfig::loadRepeaters(const CConfig & cfg)
 		ret = cfg.getValue(section, "port", repeater->port, 1U, 65535U, 20011U) && ret;
 
 		std::string hwType;
-		ret = cfg.getValue(section, "type", hwType, "", {"hb", "icom"}) && ret;
+		ret = cfg.getValue(section, "type", hwType, "", {"hb", "icom", "dummy"}) && ret;
 		if(ret) {
 			if(hwType == "hb") 			repeater->hwType = HW_HOMEBREW;
 			else if(hwType == "icom")	repeater->hwType = HW_ICOM;
+			else if(hwType == "dummy")	repeater->hwType = HW_DUMMY;
 		}
 
-		// All modules of a given controller type share one local UDP socket.
-		if (ret) {
+		// Dummy modules need a valid endpoint for registration but have no UDP controller.
+		if (ret && repeater->hwType == HW_DUMMY) {
+			if (!readIPAddress(cfg, section, "address", repeater->address, "127.0.0.1")) {
+				CLog::logError("Configuration error: %s.address (%s) must be a valid IPv4 or IPv6 literal for dummy modules", section.c_str(), repeater->address.c_str());
+				validAddresses = false;
+				ret = false;
+			}
+		} else if (ret) {
 			const bool hb = repeater->hwType == HW_HOMEBREW;
 			const std::string& local = hb ? m_gateway.hbAddress : m_gateway.icomAddress;
 			const CIPAddress bindAddress(local);
@@ -339,8 +346,7 @@ bool CDStarGatewayConfig::loadRepeaters(const CConfig & cfg)
 				validAddresses = false;
 				ret = false;
 			} else if (bindAddress.isValid() && CIPAddress(repeater->address).isIPv6() != bindAddress.isIPv6()) {
-				CLog::logError("Configuration error: %s.address (%s) and %s (%s) must use the same IP family",
-					section.c_str(), repeater->address.c_str(), hb ? "hbAddress" : "icomAddress", local.c_str());
+				CLog::logError("Configuration error: %s.address (%s) and %s (%s) must use the same IP family", section.c_str(), repeater->address.c_str(), hb ? "hbAddress" : "icomAddress", local.c_str());
 				validAddresses = false;
 				ret = false;
 			}
