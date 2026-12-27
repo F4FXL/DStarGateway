@@ -139,7 +139,7 @@ Set `enabled=true` in `[MQTT]` to connect to the broker, including when
 importing a Pi-Star configuration. The gateway starts without waiting for
 the broker. It waits up to 10 seconds for a connection acknowledgement
 after starting the network loop and retries failed connections after 5 seconds.
-MQTT uses plain TCP. Use a trusted network and restrict access to the log topic.
+MQTT uses plain TCP. Use a trusted network and restrict access to the MQTT topics.
 
 The gateway publishes log lines to `<name>/log` (default `dstar-gateway/log`)
 at QoS 2 without retain. Each payload contains one UTC log entry, for example
@@ -153,6 +153,27 @@ Messages logged before connection or during an outage are discarded. The
 gateway accepts up to 256 queued and unacknowledged publications per session.
 It drops new messages when full and discards the backlog on disconnect. See
 [example.cfg](DStarGateway/example.cfg) for defaults.
+
+The gateway also publishes JSON events at QoS 2, even with `mqttLevel=none`.
+To watch both the shared topic and module topics with the default name, run
+
+```bash
+mosquitto_sub -h 127.0.0.1 -q 2 -t 'dstar-gateway/json/#' -v
+```
+
+| Topic | Payload | Retained |
+| --- | --- | --- |
+| `<name>/json` | `status` at first connection and orderly shutdown | No |
+| `<name>/json` | Latest `link` event across all DV modules (G4KLX format) | Yes |
+| `<name>/json/F4FXL/B` | Latest `link` state for module B of F4FXL | Yes |
+
+The JSON keeps the padded repeater callsign and UTC timestamp. Following G4KLX,
+a successful link has `"action":"linking"` and `"reason":"established"`.
+An idle module starts as `unlinked` on its own topic only. After reconnecting,
+the gateway republishes the latest states with their original timestamps.
+Retained messages can outlive the gateway or a removed module. They do not
+indicate whether the gateway is online. At shutdown the gateway waits up
+to 500 ms for acknowledgements if it queued the stopping message.
 
 ## 3.6. Installing
 The program is meant to run as a systemd service. All bits an pieces are provided.

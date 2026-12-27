@@ -19,6 +19,8 @@
 #ifdef USE_MQTT
 #include "../../DStarGateway/MQTTConnection.h"
 #include "../../DStarGateway/LogMQTTTarget.h"
+#include "../../DStarGateway/MQTTEvents.h"
+#include <nlohmann/json.hpp>
 #include <gtest/gtest.h>
 #include <arpa/inet.h>
 #include <poll.h>
@@ -85,25 +87,48 @@ protected:
 		ASSERT_TRUE(client.isConnected()) << "Successful CONNACK should establish the MQTT session.";
 	}
 
-	void expectLog(const std::string& expected)
+	void readPublication(const std::string& suffix, bool retain, std::string& payload)
 	{
-		// All test payloads use the single-byte MQTT remaining length encoding.
 		const timeval timeout{3, 0};
 		ASSERT_EQ(0, setsockopt(peer, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)))
 			<< "A missing PUBLISH must not block the test indefinitely.";
 		unsigned char header[2];
 		ASSERT_EQ(2, recv(peer, header, sizeof(header), MSG_WAITALL)) << "Expected an MQTT header.";
-		ASSERT_EQ(0x34, header[0]) << "Log messages must use QoS 2 without retain or duplicate flags.";
-		const std::string topic = config.name + "/log";
-		ASSERT_EQ(4U + topic.size() + expected.size(), header[1])
-			<< "The packet should contain the topic, packet identifier and unpadded log line.";
-		std::string body(header[1], '\0');
-		ASSERT_EQ(header[1], recv(peer, body.data(), body.size(), MSG_WAITALL))
+		ASSERT_EQ(retain ? 0x35 : 0x34, header[0]) << "Check QoS 2, retain and duplicate flags.";
+		const std::string topic = config.name + "/" + suffix;
+		// JSON packets can exceed the single-byte remaining length used by short logs.
+		unsigned int length = header[1] & 0x7FU;
+		if (header[1] & 0x80U) {
+			unsigned char next;
+			ASSERT_EQ(1, recv(peer, &next, 1, MSG_WAITALL)) << "Missing MQTT length continuation.";
+			ASSERT_LT(next, 128U) << "Test packets should use at most two length bytes.";
+			length += next * 128U;
+		}
+		ASSERT_GE(length, 4U + topic.size()) << "Missing topic or QoS packet identifier.";
+		std::string body(length, '\0');
+		ASSERT_EQ(static_cast<ssize_t>(length), recv(peer, body.data(), body.size(), MSG_WAITALL))
 			<< "Expected the complete MQTT publish packet.";
 		EXPECT_EQ(0, body[0]) << "The test topic length fits in one byte.";
 		EXPECT_EQ(topic.size(), static_cast<unsigned char>(body[1])) << "Unexpected topic length.";
 		EXPECT_EQ(topic, body.substr(2, topic.size())) << "Use the configured name as the topic prefix.";
-		EXPECT_EQ(expected, body.substr(4 + topic.size())) << "Keep the G4KLX timestamp and level format.";
+		payload = body.substr(4 + topic.size());
+	}
+
+	void expectLog(const std::string& expected)
+	{
+		std::string payload;
+		ASSERT_NO_FATAL_FAILURE(readPublication("log", false, payload));
+		EXPECT_EQ(expected, payload) << "Keep the G4KLX timestamp and level format.";
+	}
+
+	void expectLink(const std::string& suffix, const nlohmann::json& expected)
+	{
+		std::string payload;
+		ASSERT_NO_FATAL_FAILURE(readPublication(suffix, true, payload));
+		auto data = nlohmann::json::parse(payload);
+		ASSERT_TRUE(data.at("link").at("timestamp").is_string()) << "Each link event needs a timestamp.";
+		data.at("link").erase("timestamp");
+		EXPECT_EQ(expected, data.at("link")) << "Check the dashboard fields on " << suffix;
 	}
 };
 
@@ -166,5 +191,66 @@ TEST_F(MQTTConnectionTest, UnacknowledgedPublicationsAreBounded)
 	EXPECT_FALSE(client.publish("log", "overflow")) << "A stalled broker must not grow the queue indefinitely.";
 	client.stop();
 	EXPECT_FALSE(client.publish("log", "offline")) << "Stopped sessions must reject new messages.";
+}
+
+TEST_F(MQTTConnectionTest, DashboardRestoresBothModulesAfterLateConnection)
+{
+	CMQTTConnection client(config);
+	CMQTTEvents events(client);
+	events.onLinkEvent("F4FXL  B", LinkEvent::Startup, LS_LINKING_DCS, "DCS208 B");
+	events.onLinkEvent("F4FXL  B", LinkEvent::Established, LS_LINKED_DCS, "DCS208 B");
+	events.onLinkEvent("F4FXL  C", LinkEvent::Refused, LS_NONE, "");
+	client.start();
+	ASSERT_NO_FATAL_FAILURE(connectClient(client));
+	events.process();
+
+	std::string payload;
+	ASSERT_NO_FATAL_FAILURE(readPublication("json", false, payload));
+	const auto status = nlohmann::json::parse(payload).at("status");
+	EXPECT_EQ("DStarGateway is starting", status.at("message")) << "Announce startup once the broker accepts the session.";
+	const auto timestamp = status.at("timestamp").get<std::string>();
+	ASSERT_EQ(24U, timestamp.size()) << "Use UTC with three fractional digits.";
+	EXPECT_EQ('Z', timestamp.back()) << "The timestamp must identify UTC.";
+
+	const nlohmann::json linked{{"action", "linking"}, {"reason", "established"},
+		{"repeater", "F4FXL  B"}, {"protocol", "dcs"}, {"reflector", "DCS208 B"}};
+	const nlohmann::json failed{{"action", "failed"}, {"reason", "refused"}, {"repeater", "F4FXL  C"}};
+	ASSERT_NO_FATAL_FAILURE(expectLink("json", failed));
+	ASSERT_NO_FATAL_FAILURE(expectLink("json/F4FXL/B", linked));
+	ASSERT_NO_FATAL_FAILURE(expectLink("json/F4FXL/C", failed));
+
+	events.process();
+	events.stop();
+	ASSERT_NO_FATAL_FAILURE(readPublication("json", false, payload));
+	EXPECT_EQ("DStarGateway is stopping", nlohmann::json::parse(payload).at("status").at("message"))
+		<< "A normal tick must not repeat the snapshot before shutdown.";
+}
+
+TEST_F(MQTTConnectionTest, DashboardPublishesLiveChangesOnBothTopics)
+{
+	CMQTTConnection client(config);
+	CMQTTEvents events(client);
+	client.start();
+	ASSERT_NO_FATAL_FAILURE(connectClient(client));
+	events.process();
+	std::string payload;
+	ASSERT_NO_FATAL_FAILURE(readPublication("json", false, payload));
+
+	events.onLinkEvent("F4FXL  B", LinkEvent::User, LS_LINKING_DEXTRA, "XRF208 B");
+	nlohmann::json link{{"action", "linking"}, {"reason", "user"}, {"repeater", "F4FXL  B"},
+		{"protocol", "dextra"}, {"reflector", "XRF208 B"}};
+	ASSERT_NO_FATAL_FAILURE(expectLink("json", link));
+	ASSERT_NO_FATAL_FAILURE(expectLink("json/F4FXL/B", link));
+
+	events.onLinkEvent("F4FXL  B", LinkEvent::Relinking, LS_LINKING_DEXTRA, "XRF208 B");
+	link["action"] = "relinking";
+	link.erase("reason");
+	ASSERT_NO_FATAL_FAILURE(expectLink("json", link));
+	ASSERT_NO_FATAL_FAILURE(expectLink("json/F4FXL/B", link));
+
+	events.onLinkEvent("F4FXL  B", LinkEvent::UserUnlink, LS_NONE, "");
+	const nlohmann::json unlinked{{"action", "unlinked"}, {"reason", "user"}, {"repeater", "F4FXL  B"}};
+	ASSERT_NO_FATAL_FAILURE(expectLink("json", unlinked));
+	ASSERT_NO_FATAL_FAILURE(expectLink("json/F4FXL/B", unlinked));
 }
 #endif

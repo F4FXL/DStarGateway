@@ -79,6 +79,22 @@ bool CMQTTConnection::isConnected() const
 	return m_connected;
 }
 
+// Zero means offline. A new session requires a fresh dashboard snapshot.
+unsigned int CMQTTConnection::session() const
+{
+	std::lock_guard lock(m_mutex);
+	return m_connected && !m_stopping && !m_failed ? m_session : 0U;
+}
+
+void CMQTTConnection::flush()
+{
+	// Only used during shutdown. A silent broker must not hold up the gateway.
+	std::unique_lock lock(m_mutex);
+	m_drained.wait_for(lock, std::chrono::milliseconds(500), [this] {
+		return !m_connected || (m_pending.empty() && m_inFlight == 0U);
+	});
+}
+
 bool CMQTTConnection::publish(const std::string& topic, std::string payload, bool retain)
 {
 	// log targets run under the CLog mutex. Never call Mosquitto or log here.
@@ -106,8 +122,10 @@ void CMQTTConnection::sendPending(mosquitto* client, std::unique_lock<std::mutex
 		const int rc = mosquitto_publish(client, nullptr, item.topic.c_str(),
 			static_cast<int>(item.payload.size()), item.payload.data(), 2, item.retain);
 		lock.lock();
-		if (rc != MOSQ_ERR_SUCCESS)
+		if (rc != MOSQ_ERR_SUCCESS) {
 			--m_inFlight;
+			m_drained.notify_all();
+		}
 	}
 }
 
@@ -116,6 +134,8 @@ void CMQTTConnection::onPublish(mosquitto*, void* context, int)
 	auto& self = *static_cast<CMQTTConnection*>(context);
 	std::lock_guard lock(self.m_mutex);
 	--self.m_inFlight;
+	if (self.m_inFlight == 0U && self.m_pending.empty())
+		self.m_drained.notify_all();
 }
 
 void CMQTTConnection::run()
@@ -179,6 +199,8 @@ void CMQTTConnection::onConnect(mosquitto*, void* context, int result)
 	{
 		std::lock_guard lock(self.m_mutex);
 		self.m_connected = result == 0;
+		if (self.m_connected)
+			++self.m_session;
 		self.m_failed = result != 0;
 	}
 	self.m_changed.notify_one();
@@ -197,6 +219,7 @@ void CMQTTConnection::onDisconnect(mosquitto*, void* context, int result)
 		self.m_failed = true;
 	}
 	self.m_changed.notify_one();
+	self.m_drained.notify_all();
 	if (result != 0)
 		CLog::logWarning("MQTT: disconnected from %s:%u: %s", self.m_config.address.c_str(), self.m_config.port, mosquitto_strerror(result));
 }

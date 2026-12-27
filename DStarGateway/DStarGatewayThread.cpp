@@ -57,6 +57,10 @@
 #include "StringUtils.h"
 #include "HostsFilesManager.h"
 #include "HostsFileDownloader.h"
+#ifdef USE_MQTT
+#include "MQTTEvents.h"
+#include <memory>
+#endif
 
 const std::string LOOPBACK_ADDRESS("127.0.0.1");
 
@@ -329,6 +333,14 @@ void* CDStarGatewayThread::Entry()
 		}
 	}
 
+#ifdef USE_MQTT
+	std::unique_ptr<CMQTTEvents> events;
+	if (m_mqtt != nullptr) {
+		events = std::make_unique<CMQTTEvents>(*m_mqtt);
+		CRepeaterHandler::setLinkEvents(events.get());
+		events->process();
+	}
+#endif
 	CRepeaterHandler::startup();
 
 #ifdef USE_CALLSIGN_SERVER
@@ -379,6 +391,10 @@ void* CDStarGatewayThread::Entry()
 
 			CHostsFilesManager::clock(ms);
 			CRepeaterHandler::clock(ms);
+#ifdef USE_MQTT
+			if (events)
+				events->process();
+#endif
 			CG2Handler::clock(ms);
 			CDExtraHandler::clock(ms);
 			CDPlusHandler::clock(ms);
@@ -438,6 +454,12 @@ void* CDStarGatewayThread::Entry()
 
 	CLog::logInfo("Stopping the DStar Gateway thread");
 	CHostsFilesManager::waitForUpdate();
+
+#ifdef USE_MQTT
+	CRepeaterHandler::setLinkEvents(nullptr);
+	if (events)
+		events->stop();
+#endif
 
 	// Unlink from all reflectors
 	CDExtraHandler::unlink();

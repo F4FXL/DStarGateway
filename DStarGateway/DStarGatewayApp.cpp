@@ -417,6 +417,7 @@ bool CDStarGatewayApp::createThread()
 #ifdef USE_MQTT
 	// Start only after all gateway components have been configured successfully.
 	if (m_mqtt) {
+		m_thread->setMQTT(m_mqtt.get());
 		if (log.mqttLevel != LOG_NONE)
 			CLog::addTarget(new CLogMQTTTarget(log.mqttLevel, *m_mqtt));
 		m_mqtt->start();

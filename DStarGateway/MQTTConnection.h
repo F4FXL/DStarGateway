@@ -34,6 +34,8 @@ public:
 	void start();
 	void stop();
 	bool isConnected() const;
+	unsigned int session() const;
+	void flush();
 	// Queue a publication under the configured prefix. Success means queued, not delivered.
 	bool publish(const std::string& topic, std::string payload, bool retain = false);
 
@@ -54,6 +56,8 @@ private:
 	std::thread m_thread;
 	mutable std::mutex m_mutex;
 	std::condition_variable m_changed;
+	std::condition_variable m_drained;
+	unsigned int m_session = 0U;
 	std::deque<Publication> m_pending;
 	unsigned int m_inFlight = 0U;
 	bool m_stopping = false;

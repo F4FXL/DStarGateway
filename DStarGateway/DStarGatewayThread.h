@@ -37,12 +37,18 @@
 #include "Timer.h"
 #include "Defs.h"
 #include "Thread.h"
+#ifdef USE_MQTT
+#include "MQTTConnection.h"
+#endif
 
 class CDStarGatewayThread : public CThread{
 public:
 	CDStarGatewayThread(const std::string& logDir, const std::string& dataDir, const std::string& name);
 	virtual ~CDStarGatewayThread();
 
+#ifdef USE_MQTT
+	void setMQTT(CMQTTConnection* mqtt) { m_mqtt = mqtt; }
+#endif
 	virtual void setGateway(GATEWAY_TYPE type, const std::string& callsign, const std::string& address, const std::string& address6 = "", bool preferIPv6 = false);
 	virtual void addRepeater(const std::string& callsign, const std::string& band, const std::string& address, unsigned int port, HW_TYPE hwType, const std::string& reflector, bool atStartup, RECONNECT reconnect, bool dratsEnabled, double frequency, double offset, double range, double latitude, double longitude, double agl, const std::string& description1, const std::string& description2, const std::string& url, IRepeaterProtocolHandler* handler, unsigned char band1 = 0x00U, unsigned char band2 = 0x00U, unsigned char band3 = 0x00U);
 
@@ -85,6 +91,9 @@ protected:
 	void* Entry();
 	
 private:
+#ifdef USE_MQTT
+	CMQTTConnection* m_mqtt = nullptr;
+#endif
 	std::string                  m_logDir;
 	std::string					 m_dataDir;
 	std::string                  m_name;
