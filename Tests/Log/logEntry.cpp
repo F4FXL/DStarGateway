@@ -57,6 +57,18 @@ TEST_F(LogEntryTest, TargetsReceiveTheSameUnprefixedEntry)
         << "All targets must receive the same timestamp for a given message.";
 }
 
+TEST_F(LogEntryTest, NoArgumentsPreservesTextAndEscapedPercentSigns)
+{
+    auto* target = new CFakeLogTarget(LOG_INFO);
+    CLog::addTarget(target);
+    const std::string message = "Progress 50%, target 100%%, literal %s";
+    CLog::logInfo(message);
+
+    ASSERT_EQ(1U, target->m_entries.size()) << "A message without arguments should be logged once.";
+    EXPECT_EQ("Progress 50%, target 100%, literal %s", target->m_entries[0].message)
+        << "Only escaped percent signs should be expanded when no arguments are supplied.";
+}
+
 TEST_F(LogEntryTest, RepeatSummaryIsAnEntry)
 {
     auto* target = new CFakeLogTarget(LOG_INFO);

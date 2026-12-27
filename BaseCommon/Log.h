@@ -93,6 +93,11 @@ public:
             return;
 
         assert(severity != LOG_NONE);
-        writeLog(severity, CStringUtils::string_format(f, args...));
+        if constexpr (sizeof...(Args) == 0) {
+            // Preserve escaped percent signs without passing arbitrary text to snprintf.
+            writeLog(severity, boost::replace_all_copy(f, "%%", "%"));
+        } else {
+            writeLog(severity, CStringUtils::string_format(f, args...));
+        }
     }
 };
