@@ -135,10 +135,12 @@ Run `make clean` when switching build options. Use the same options for the
 build, tests and installation. You can combine `USE_MQTT=1` with `USE_GPSD=1`
 and `ENABLE_DEBUG=1`. CircleCI builds and tests all eight combinations.
 
-This first stage reads and validates the MQTT settings only. It does not
-connect to a broker or publish messages. Add `enabled=true` to `[MQTT]`
-to activate validation, including for a Pi-Star file without this key.
-Otherwise the gateway ignores the broker settings and `[Log]` key `mqttLevel`.
+Set `enabled=true` in `[MQTT]` to connect to the broker, including when
+importing a Pi-Star configuration. The gateway starts without waiting for
+the broker. It waits up to 10 seconds for a connection acknowledgement
+after starting the network loop and retries failed connections after 5 seconds.
+This step establishes a plain TCP session only. Use a trusted network
+for credentials. No messages are published or subscribed to yet.
 Console and file logging keep their own thresholds. See
 [example.cfg](DStarGateway/example.cfg) for defaults.
 
