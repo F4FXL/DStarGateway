@@ -23,7 +23,9 @@
 #include <mosquitto.h>
 #include <chrono>
 #include <memory>
+#include <utility>
 
+static constexpr unsigned int MQTT_MAX_OUTSTANDING = 256U;
 static constexpr auto MQTT_CONNECT_TIMEOUT = std::chrono::seconds(10);
 static constexpr auto MQTT_RETRY_DELAY = std::chrono::seconds(5);
 
@@ -77,6 +79,45 @@ bool CMQTTConnection::isConnected() const
 	return m_connected;
 }
 
+bool CMQTTConnection::publish(const std::string& topic, std::string payload, bool retain)
+{
+	// log targets run under the CLog mutex. Never call Mosquitto or log here.
+	std::lock_guard lock(m_mutex);
+	if (!m_connected || m_stopping || m_failed || m_pending.size() + m_inFlight >= MQTT_MAX_OUTSTANDING)
+		return false;
+
+	m_pending.push_back({m_config.name + "/" + topic, std::move(payload), retain});
+	m_changed.notify_one();
+	return true;
+}
+
+void CMQTTConnection::sendPending(mosquitto* client, std::unique_lock<std::mutex>& lock)
+{
+	while (!m_stopping && !m_failed) {
+		m_changed.wait(lock, [this] { return m_stopping || m_failed || !m_pending.empty(); });
+		if (m_stopping || m_failed)
+			break;
+
+		auto item = std::move(m_pending.front());
+		m_pending.pop_front();
+		// Count QoS 2 messages until PUBCOMP, including those queued by libmosquitto.
+		++m_inFlight;
+		lock.unlock();
+		const int rc = mosquitto_publish(client, nullptr, item.topic.c_str(),
+			static_cast<int>(item.payload.size()), item.payload.data(), 2, item.retain);
+		lock.lock();
+		if (rc != MOSQ_ERR_SUCCESS)
+			--m_inFlight;
+	}
+}
+
+void CMQTTConnection::onPublish(mosquitto*, void* context, int)
+{
+	auto& self = *static_cast<CMQTTConnection*>(context);
+	std::lock_guard lock(self.m_mutex);
+	--self.m_inFlight;
+}
+
 void CMQTTConnection::run()
 {
 	std::unique_lock lock(m_mutex);
@@ -93,6 +134,7 @@ void CMQTTConnection::run()
 			return;
 		}
 
+		mosquitto_publish_callback_set(client.get(), onPublish);
 		mosquitto_connect_callback_set(client.get(), onConnect);
 		mosquitto_disconnect_callback_set(client.get(), onDisconnect);
 		int rc = MOSQ_ERR_SUCCESS;
@@ -109,7 +151,7 @@ void CMQTTConnection::run()
 				return m_stopping || m_connected || m_failed;
 			});
 			if (!timedOut)
-				m_changed.wait(lock, [this] { return m_stopping || m_failed; });
+				sendPending(client.get(), lock);
 			lock.unlock();
 
 			if (timedOut)
@@ -123,7 +165,10 @@ void CMQTTConnection::run()
 		}
 		client.reset();
 		lock.lock();
+		// The network loop has stopped. Never replay a previous session's backlog.
 		m_connected = false;
+		m_pending.clear();
+		m_inFlight = 0U;
 		m_changed.wait_for(lock, MQTT_RETRY_DELAY, [this] { return m_stopping; });
 	}
 }

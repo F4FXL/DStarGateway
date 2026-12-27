@@ -139,9 +139,18 @@ Set `enabled=true` in `[MQTT]` to connect to the broker, including when
 importing a Pi-Star configuration. The gateway starts without waiting for
 the broker. It waits up to 10 seconds for a connection acknowledgement
 after starting the network loop and retries failed connections after 5 seconds.
-This step establishes a plain TCP session only. Use a trusted network
-for credentials. No messages are published or subscribed to yet.
-Console and file logging keep their own thresholds. See
+MQTT uses plain TCP. Use a trusted network and restrict access to the log topic.
+
+The gateway publishes log lines to `<name>/log` (default `dstar-gateway/log`)
+at QoS 2 without retain. Each payload contains one UTC log entry, for example
+`I: 2026-12-27 17:02:15.007 DCS link to DCS208 B established`.
+In `[Log]`, `mqttLevel` defaults to `info`. Set it to `none` or `0` to disable
+only the log target. Console and file logging keep their own thresholds.
+Trace and debug use the letter D. Both numeric thresholds 2 and 3 select info (I).
+
+Messages logged before connection or during an outage are discarded. The
+gateway accepts up to 256 queued and unacknowledged publications per session.
+It drops new messages when full and discards the backlog on disconnect. See
 [example.cfg](DStarGateway/example.cfg) for defaults.
 
 ## 3.6. Installing

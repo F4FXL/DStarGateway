@@ -18,6 +18,7 @@
 
 #ifdef USE_MQTT
 #include "../../DStarGateway/MQTTConnection.h"
+#include "../../DStarGateway/LogMQTTTarget.h"
 #include <gtest/gtest.h>
 #include <arpa/inet.h>
 #include <poll.h>
@@ -25,7 +26,7 @@
 #include <chrono>
 #include <thread>
 
-// The loopback peer only implements CONNECT/CONNACK. No broker is required in CI.
+// Use a loopback peer to inspect MQTT packets. No broker is required in CI.
 class MQTTConnectionTest : public ::testing::Test {
 protected:
 	TMQTT config{};
@@ -49,6 +50,7 @@ protected:
 		config.address = "127.0.0.1";
 		config.port = ntohs(address.sin_port);
 		config.keepalive = 60U;
+		config.name = "test-gateway";
 	}
 
 	void TearDown() override
@@ -70,6 +72,38 @@ protected:
 		unsigned char data[256];
 		ASSERT_GT(recv(peer, data, sizeof(data), 0), 0) << "Expected an MQTT packet.";
 		ASSERT_EQ(0x10, data[0]) << "The first MQTT packet should be CONNECT.";
+	}
+
+	void connectClient(CMQTTConnection& client)
+	{
+		ASSERT_NO_FATAL_FAILURE(acceptClient());
+		const unsigned char accepted[] = {0x20, 0x02, 0x00, 0x00};
+		ASSERT_EQ(4, send(peer, accepted, sizeof(accepted), MSG_NOSIGNAL))
+			<< "The broker should acknowledge the clean session.";
+		for (int i = 0; i < 300 && !client.isConnected(); ++i)
+			std::this_thread::sleep_for(std::chrono::milliseconds(10));
+		ASSERT_TRUE(client.isConnected()) << "Successful CONNACK should establish the MQTT session.";
+	}
+
+	void expectLog(const std::string& expected)
+	{
+		// All test payloads use the single-byte MQTT remaining length encoding.
+		const timeval timeout{3, 0};
+		ASSERT_EQ(0, setsockopt(peer, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)))
+			<< "A missing PUBLISH must not block the test indefinitely.";
+		unsigned char header[2];
+		ASSERT_EQ(2, recv(peer, header, sizeof(header), MSG_WAITALL)) << "Expected an MQTT header.";
+		ASSERT_EQ(0x34, header[0]) << "Log messages must use QoS 2 without retain or duplicate flags.";
+		const std::string topic = config.name + "/log";
+		ASSERT_EQ(4U + topic.size() + expected.size(), header[1])
+			<< "The packet should contain the topic, packet identifier and unpadded log line.";
+		std::string body(header[1], '\0');
+		ASSERT_EQ(header[1], recv(peer, body.data(), body.size(), MSG_WAITALL))
+			<< "Expected the complete MQTT publish packet.";
+		EXPECT_EQ(0, body[0]) << "The test topic length fits in one byte.";
+		EXPECT_EQ(topic.size(), static_cast<unsigned char>(body[1])) << "Unexpected topic length.";
+		EXPECT_EQ(topic, body.substr(2, topic.size())) << "Use the configured name as the topic prefix.";
+		EXPECT_EQ(expected, body.substr(4 + topic.size())) << "Keep the G4KLX timestamp and level format.";
 	}
 };
 
@@ -96,17 +130,41 @@ TEST_F(MQTTConnectionTest, ConnectionState)
 {
 	CMQTTConnection client(config);
 	client.start();
-	ASSERT_NO_FATAL_FAILURE(acceptClient());
-	const unsigned char accepted[] = {0x20, 0x02, 0x00, 0x00};
-	ASSERT_EQ(4, send(peer, accepted, sizeof(accepted), MSG_NOSIGNAL))
-		<< "The broker should acknowledge the clean session.";
-	for (int i = 0; i < 300 && !client.isConnected(); ++i)
-		std::this_thread::sleep_for(std::chrono::milliseconds(10));
-	ASSERT_TRUE(client.isConnected()) << "Successful CONNACK should establish the MQTT session.";
+	ASSERT_NO_FATAL_FAILURE(connectClient(client));
 	close(peer);
 	peer = -1;
 	for (int i = 0; i < 300 && client.isConnected(); ++i)
 		std::this_thread::sleep_for(std::chrono::milliseconds(10));
 	EXPECT_FALSE(client.isConnected()) << "Losing the broker should invalidate the session.";
+}
+
+TEST_F(MQTTConnectionTest, LogWireFormat)
+{
+	CMQTTConnection client(config);
+	CLogMQTTTarget target(LOG_TRACE, client);
+	const auto timestamp = std::chrono::system_clock::from_time_t(0) + std::chrono::milliseconds(7);
+	target.printLog({timestamp, LOG_ERROR, "Offline"});
+	client.start();
+	ASSERT_NO_FATAL_FAILURE(connectClient(client));
+
+	for (const auto& item : {std::make_pair(LOG_TRACE, 'D'), std::make_pair(LOG_DEBUG, 'D'),
+	                         std::make_pair(LOG_INFO, 'I'), std::make_pair(LOG_WARNING, 'W'),
+	                         std::make_pair(LOG_ERROR, 'E'), std::make_pair(LOG_FATAL, 'F')}) {
+		target.printLog({timestamp, item.first, "DCS208 B 50%"});
+		ASSERT_NO_FATAL_FAILURE(expectLog(std::string(1, item.second) + ": 1970-01-01 00:00:00.007 DCS208 B 50%"));
+	}
+}
+
+TEST_F(MQTTConnectionTest, UnacknowledgedPublicationsAreBounded)
+{
+	CMQTTConnection client(config);
+	client.start();
+	ASSERT_NO_FATAL_FAILURE(connectClient(client));
+	// This peer never acknowledges PUBLISH, so even messages sent to the socket count.
+	for (unsigned int i = 0; i < 256U; ++i)
+		ASSERT_TRUE(client.publish("log", "test")) << "The session should accept up to 256 messages.";
+	EXPECT_FALSE(client.publish("log", "overflow")) << "A stalled broker must not grow the queue indefinitely.";
+	client.stop();
+	EXPECT_FALSE(client.publish("log", "offline")) << "Stopped sessions must reject new messages.";
 }
 #endif

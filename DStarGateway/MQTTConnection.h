@@ -20,6 +20,7 @@
 #ifdef USE_MQTT
 #include "DStarGatewayConfig.h"
 #include <condition_variable>
+#include <deque>
 #include <mutex>
 #include <thread>
 
@@ -33,9 +34,19 @@ public:
 	void start();
 	void stop();
 	bool isConnected() const;
+	// Queue a publication under the configured prefix. Success means queued, not delivered.
+	bool publish(const std::string& topic, std::string payload, bool retain = false);
 
 private:
+	struct Publication {
+		std::string topic;
+		std::string payload;
+		bool retain;
+	};
+
 	void run();
+	void sendPending(mosquitto* client, std::unique_lock<std::mutex>& lock);
+	static void onPublish(mosquitto*, void* context, int mid);
 	static void onConnect(mosquitto*, void* context, int result);
 	static void onDisconnect(mosquitto*, void* context, int result);
 
@@ -43,6 +54,8 @@ private:
 	std::thread m_thread;
 	mutable std::mutex m_mutex;
 	std::condition_variable m_changed;
+	std::deque<Publication> m_pending;
+	unsigned int m_inFlight = 0U;
 	bool m_stopping = false;
 	bool m_connected = false;
 	bool m_failed = false;

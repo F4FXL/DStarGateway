@@ -34,6 +34,9 @@
 #include "DStarGatewayDefs.h"
 #include "DStarGatewayConfig.h"
 #include "DStarGatewayApp.h"
+#ifdef USE_MQTT
+#include "LogMQTTTarget.h"
+#endif
 #include "Version.h"
 #include "IRCDDBMultiClient.h"
 #include "IRCDDBClient.h"
@@ -413,8 +416,11 @@ bool CDStarGatewayApp::createThread()
 
 #ifdef USE_MQTT
 	// Start only after all gateway components have been configured successfully.
-	if (m_mqtt)
+	if (m_mqtt) {
+		if (log.mqttLevel != LOG_NONE)
+			CLog::addTarget(new CLogMQTTTarget(log.mqttLevel, *m_mqtt));
 		m_mqtt->start();
+	}
 #endif
 
 	return true;
