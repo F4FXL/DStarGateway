@@ -5,6 +5,7 @@
     - [1.2.2. Reflector links](#122-reflector-links)
   - [1.3. Logs](#13-logs)
   - [1.4. Connection and recovery](#14-connection-and-recovery)
+  - [1.5. Testing](#15-testing)
 
 # 1. DStarGateway MQTT
 
@@ -159,3 +160,17 @@ stopping message.
 
 **Retained state is not a heartbeat.** A broker can retain the last link
 state after shutdown or after a module has been removed.
+
+## 1.5. Testing
+
+From the repository root, validate the schema, the JSON examples in this
+guide and the allowed combinations of actions, reasons and protocols.
+
+```sh
+sudo apt install python3-jsonschema
+make test-mqtt-schema
+```
+
+This target only needs Python 3 and jsonschema 4 or later. It runs without a
+C++ build or broker. The gateway itself has no Python dependency. The full
+`make USE_MQTT=1 run-tests` target includes these checks.

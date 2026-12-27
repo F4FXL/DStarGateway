@@ -103,9 +103,16 @@ sudo apt install build-essential libcurl4-openssl-dev libboost-dev bind9-host nl
 Use Boost 1.69 or newer for header-only Boost.Asio and Boost.System.
 
 If you are going to build with gpsd support, also install libgps-dev
-```
+```bash
 sudo apt install libgps-dev
 ```
+
+For MQTT builds, install `libmosquitto-dev`. Only the MQTT tests require
+`python3-jsonschema` (jsonschema 4 or later for JSON Schema Draft 2020-12).
+```bash
+sudo apt install libmosquitto-dev
+```
+
 ## 3.5. Building
 Regular building
 ```
@@ -343,6 +350,16 @@ The tests use Google Test and Google Mock. To run them locally on Debian or Ubun
 sudo apt install libgtest-dev libgmock-dev
 make run-tests
 ```
+
+To check the [MQTT schema and examples](docs/MQTT.md#15-testing) without
+building the gateway, run
+
+```sh
+sudo apt install python3-jsonschema
+make test-mqtt-schema
+```
+
+With MQTT enabled, `make USE_MQTT=1 run-tests` includes the schema tests.
 
 # 6. Used ports
 

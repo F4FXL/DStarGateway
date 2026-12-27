@@ -1,5 +1,5 @@
 #
-#   Copyright (C) 2021 by Geoffrey Merck F4FXL / KC3FRA
+#   Copyright (C) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
 #
 #   This program is free software; you can redistribute it and/or modify
 #   it under the terms of the GNU General Public License as published by
@@ -148,11 +148,17 @@ removehostfiles :
 	@rm -f $(DATA_DIR)/DCS_Hosts.txt
 	@rm -f $(DATA_DIR)/DPlus_Hosts.txt
 
-.PHONY tests:
+.PHONY: tests run-tests test-mqtt-schema
 tests : VersionInfo/GitVersion.h $(OBJS) APRS/APRS.a Common/Common.a DStarBase/DStarBase.a IRCDDB/IRCDDB.a BaseCommon/BaseCommon.a FORCE
 	@$(MAKE) -C Tests dstargateway_tests
 
-.PHONY run-tests:
+test-mqtt-schema:
+	python3 Tests/MQTT/test_schema.py
+
+ifeq ($(USE_MQTT), 1)
+run-tests: test-mqtt-schema
+endif
+
 run-tests: tests
 	@$(MAKE) -C Tests run-tests
 
