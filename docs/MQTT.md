@@ -175,6 +175,17 @@ This target only needs Python 3 and jsonschema 4 or later. It runs without a
 C++ build or broker. The gateway itself has no Python dependency. The full
 `make USE_MQTT=1 run-tests` target includes these checks.
 
+If your distribution ships jsonschema 3.x, use a virtual environment with
+Python 3.8 or later. Activate it in the shell where you run the tests.
+
+```sh
+sudo apt install python3-venv
+python3 -m venv "$HOME/mqtt-tests"
+source "$HOME/mqtt-tests/bin/activate"
+python -m pip install 'jsonschema==4.23.0'
+make test-mqtt-schema
+```
+
 To validate the actual JSON payloads from `CMQTTEvents`, run
 
 ```sh

@@ -22,15 +22,22 @@ jobs:
           command: |
             packages=(libgtest-dev libgmock-dev libcurl4-openssl-dev libboost-dev nlohmann-json3-dev)
             if [ "$USE_GPSD" = 1 ]; then packages+=(libgps-dev); fi
-            if [ "$USE_MQTT" = 1 ]; then packages+=(libmosquitto-dev python3-jsonschema); fi
+            if [ "$USE_MQTT" = 1 ]; then packages+=(libmosquitto-dev python3-venv); fi
             sudo apt-get update
             sudo apt-get -y install "${packages[@]}"
+            if [ "$USE_MQTT" = 1 ]; then
+              # Ubuntu Focal ships jsonschema 3.2 without Draft 2020-12.
+              python3 -m venv "$HOME/mqtt-tests"
+              "$HOME/mqtt-tests/bin/python" -m pip install 'jsonschema==4.23.0'
+            fi
       - run:
           name: Build
           command: make all tests -j3
       - run:
           name: Run tests
-          command: make run-tests
+          command: |
+            if [ "$USE_MQTT" = 1 ]; then source "$HOME/mqtt-tests/bin/activate"; fi
+            make run-tests
 
 workflows:
   dstar-gateway-workflow:

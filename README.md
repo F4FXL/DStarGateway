@@ -359,6 +359,8 @@ sudo apt install python3-jsonschema
 make test-mqtt-schema
 ```
 
+If the distribution provides jsonschema 3.x, follow the
+[virtual environment instructions](docs/MQTT.md#15-testing).
 With MQTT enabled, `make USE_MQTT=1 run-tests` includes the schema tests.
 
 # 6. Used ports
