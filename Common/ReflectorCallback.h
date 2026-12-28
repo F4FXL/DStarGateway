@@ -1,7 +1,7 @@
 /*
  *   Copyright (C) 2011,2012,2013 by Jonathan Naylor G4KLX
  *   Copyright (c) 2017 by Thomas A. Early N7TAE
- *   Copyright (c) 2021 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -24,12 +24,16 @@
 #include "HeaderData.h"
 #include "AMBEData.h"
 #include "Defs.h"
+#include "IPAddress.h"
 
 class IReflectorCallback {
 public:
 	virtual bool process(CHeaderData& header, DIRECTION direction, AUDIO_SOURCE source) = 0;
 
 	virtual bool process(CAMBEData& data, DIRECTION direction, AUDIO_SOURCE source) = 0;
+
+	// An invalid address skips this attempt without cancelling the retry timer.
+	virtual CIPAddress getReconnectAddress(DSTAR_PROTOCOL protocol, const CIPAddress& current) const = 0;
 
 	virtual bool linkFailed(DSTAR_PROTOCOL protocol, const std::string& callsign, bool isRecoverable) = 0;
 

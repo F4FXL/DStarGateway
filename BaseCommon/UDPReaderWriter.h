@@ -22,6 +22,7 @@
 
 #include <string>
 #include <memory>
+#include <vector>
 #include "IPEndpoint.h"
 #include "IPSelection.h"
 
@@ -42,6 +43,10 @@ public:
 	bool isIPv4Open() const;
 	bool isIPv6Open() const;
 	unsigned char getIPFamilies() const;
+	// Probe local routing without connecting the listening socket or sending data.
+	bool hasRoute(const CIPAddress& destination) const;
+	// Restrict the caller's selection to open sockets and check IPv6 routing.
+	CIPAddress selectAddress(const std::vector<CIPAddress>& addresses, unsigned char flags) const;
 	void close();
 	// Primary port (IPv4 when both are configured), or its request before binding.
 	unsigned int getPort() const;

@@ -20,7 +20,7 @@
       - [3.5.0.3. Build With MQTT Support](#3503-build-with-mqtt-support)
   - [3.6. Installing](#36-installing)
   - [3.7. Configuring](#37-configuring)
-    - [3.7.1. Enable dual stack](#371-enable-dual-stack)
+    - [3.7.1. Dual stack](#371-dual-stack)
     - [3.7.2. Verify the running gateway](#372-verify-the-running-gateway)
   - [3.8. Updating host files](#38-updating-host-files)
 - [4. Dashboard](#4-dashboard)
@@ -69,7 +69,7 @@ All the features found in ircddbGateway are supposed to be working. Except the o
 - CallSign Server : this is a legacy from the dead project xreflector.net, I will most probably drop it for good.
 
 ### 2.4.2. Additional Features compared to ircddbGateway:
-- IPv4 and IPv6 on the same gateway. Existing installations keep IPv4 by default.
+- Dual stack by default on repeaters and hotspots, with IPv6 preferred.
 - ircDDB-assisted NAT traversal for G2, DExtra and DPlus. See [Used ports](#6-used-ports) for limitations.
 - Forward RSMS1A app messages from/to  APRS-IS Network, yes you can send/receive messages to and from aprs. Yes, you can send messages to APRS stations and Vice Versa. Additionnally, part of the message is sent as Text Dat in the slow data. This allows you to read the message directly on your radio screen.
 - Repeater Link status is sent to APRS-IS as a status frame
@@ -175,29 +175,29 @@ An empty `address` defaults to `127.0.0.1`. An explicit IPv4 or IPv6 address
 is independent of the Homebrew and Icom bindings. The port still applies
 to D-RATS when enabled.
 
-### 3.7.1. Enable dual stack
+### 3.7.1. Dual stack
 
-Add or update these keys in the section you chose. This example
-keeps your IPv4 binding and prefers IPv6 when both addresses are available.
+Dstargateway uses both IP families and prefers IPv6 by default.
+Each setting in `[Gateway]` / `[General]` overrides its own default.
 
-```ini
-[Gateway]
-ipMode=dual
-address6=::
-preferIPv6=true
-```
+**Upgrading an existing gateway.** If `ipMode` is missing, the gateway now
+also listens on IPv6 where available. An existing `address` or `address4`
+binding applies only to IPv4. Check your IPv6 bindings and firewall rules
+before restarting. Set `ipMode=ipv4` to keep IPv4 only. If your file already
+specifies `ipMode=ipv4`, change it to `dual` to enable IPv6.
 
 | Setting | Default | Effect |
 | --- | --- | --- |
-| `ipMode` | `ipv4` | Use `dual` to enable both families. The gateway rejects IPv6-only startup. |
+| `ipMode` | `dual` | Enable IPv4 and IPv6. The gateway rejects IPv6-only startup. |
 | `address4` | Legacy `address`, then `0.0.0.0` | A non-empty IPv4 address overrides the legacy binding. |
 | `address6` | `::` | Listen on all local IPv6 addresses or specify one local IPv6 address without brackets or a prefix length. |
-| `preferIPv6` | `false` | Prefer IPv6 for dual-stack destinations. This setting alone cannot enable IPv6. |
+| `preferIPv6` | `true` | Set to `false` to prefer IPv4 in dual mode. The preference cannot enable a disabled family. |
 
-A dual-stack gateway can still route to an IPv4-only peer. The cache keeps
-one address per family for each gateway. For UDP, the gateway selects an
-available address before sending. Silence from a peer does not trigger a retry
-over the other family.
+The cache keeps one address per family for each remote gateway. For new G2 streams
+and DCS/DExtra/DPLus reflector links, the gateway checks the local IPv6 route and can fall
+back to IPv4 when the peer has an IPv4 address. A local route does not
+guarantee that the peer will reply. Linking checks the IPV6 route on each retry.
+An active IPv4 link stays on IPv4 when IPv6 returns.
 
 Homebrew and Icom use their own local bindings (`hbAddress` and `icomAddress`).
 Keep each Homebrew or Icom repeater address in the same family as its controller binding.

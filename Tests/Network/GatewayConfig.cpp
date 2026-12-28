@@ -423,14 +423,36 @@ TEST_F(GatewayNetwork, CheckEveryEnabledModuleSharingASocket)
 	EXPECT_EQ(repeaters.size(), 1U) << "Only the enabled Homebrew module should be loaded.";
 }
 
-TEST_F(GatewayNetwork, DefaultsToIPv4)
+TEST_F(GatewayNetwork, DefaultsToDualStackWithIPv6Preference)
 {
-	ASSERT_TRUE(load("")) << "An empty network configuration should load with defaults.";
-	EXPECT_EQ(network.ipMode, IPM_IPV4) << "The default gateway mode should be IPv4 only.";
-	EXPECT_EQ(network.address4, "0.0.0.0") << "The default IPv4 socket should listen on all interfaces.";
-	EXPECT_TRUE(network.address6.empty()) << "IPv6 binding should be disabled by default.";
-	EXPECT_FALSE(network.preferIPv6) << "IPv6 preference should be off by default.";
-	EXPECT_EQ(gateway.hbAddress, "127.0.0.1") << "The default Homebrew controller should use IPv4 loopback.";
+	for (const std::string section : {"[Gateway]", "[General]"}) {
+		for (const std::string type : {"repeater", "hotspot"}) {
+			SCOPED_TRACE(section + " " + type);
+			ASSERT_TRUE(loadConfig(section + "\ncallsign=F5ZEE\ntype=" + type + "\n[Repeater_1]\nenabled=true\ntype=hb\n"))
+				<< "Both gateway types should load without network settings.";
+			EXPECT_EQ(network.ipMode, IPM_DUAL) << "Both families should be enabled by default.";
+			EXPECT_EQ(network.address4, "0.0.0.0") << "IPv4 should listen on all interfaces.";
+			EXPECT_EQ(network.address6, "::") << "IPv6 should listen on all interfaces.";
+			EXPECT_TRUE(network.preferIPv6) << "Prefer IPv6 when both families are available.";
+			EXPECT_EQ(gateway.hbAddress, "127.0.0.1") << "Homebrew should keep its IPv4 loopback binding.";
+		}
+	}
+}
+
+TEST_F(GatewayNetwork, NetworkDefaultsAreIndependent)
+{
+	ASSERT_TRUE(load("ipMode=ipv4")) << "An explicit IPv4-only mode should load.";
+	EXPECT_EQ(network.ipMode, IPM_IPV4) << "The mode must override the dual-stack default.";
+	EXPECT_TRUE(network.address6.empty()) << "The default preference must not enable IPv6.";
+	EXPECT_TRUE(network.preferIPv6) << "The preference has its own default regardless of mode.";
+
+	ASSERT_TRUE(load("preferIPv6=false")) << "An IPv4 preference should load without an explicit mode.";
+	EXPECT_EQ(network.ipMode, IPM_DUAL) << "Preferring IPv4 must keep dual stack enabled.";
+	EXPECT_FALSE(network.preferIPv6) << "An explicit IPv4 preference must take precedence.";
+
+	ASSERT_TRUE(load("ipMode=ipv4\npreferIPv6=false")) << "Existing explicit settings should still load.";
+	EXPECT_EQ(network.ipMode, IPM_IPV4) << "Keep the previous example's IPv4-only mode.";
+	EXPECT_FALSE(network.preferIPv6) << "Keep the previous example's IPv4 preference.";
 }
 
 TEST_F(GatewayNetwork, EmptyAddress4PreservesLegacyBind)

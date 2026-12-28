@@ -78,6 +78,20 @@ TEST(Network, IPv4Loopback)
 	EXPECT_EQ(byte, 17) << "The payload should survive the round trip.";
 }
 
+TEST(Network, UDPRouteSelectionRequiresOpenFamily)
+{
+	CUDPReaderWriter socket("127.0.0.1", 0U);
+	const std::vector<CIPAddress> candidates{v6, v4};
+	EXPECT_FALSE(socket.hasRoute(v4)) << "A configured but closed socket must not advertise a route.";
+	ASSERT_TRUE(socket.open()) << "The IPv4 socket should bind to loopback.";
+	EXPECT_TRUE(socket.hasRoute(v4)) << "The IPv4 socket should reach loopback.";
+	EXPECT_FALSE(socket.hasRoute(v6)) << "An IPv4 socket cannot reach IPv6 loopback.";
+	EXPECT_EQ(socket.selectAddress(candidates, IPS_DUAL_PREFER_IPV6), v4) << "IPv6 preference cannot enable a closed socket.";
+	EXPECT_FALSE(socket.selectAddress(candidates, IPS_IPV6).isValid()) << "An IPv6-only request must not fall back to IPv4.";
+	socket.close();
+	EXPECT_FALSE(socket.selectAddress(candidates, IPS_DUAL).isValid()) << "Closing the socket must disable both families.";
+}
+
 TEST(Network, DualStack)
 {
 	// Check OS support independently so a regression in open() fails this test.
@@ -100,6 +114,11 @@ TEST(Network, DualStack)
 	CUDPReaderWriter server("127.0.0.1", "::1", 0);
 	ASSERT_TRUE(server.open()) << "The server should open both families on one port.";
 	EXPECT_EQ(server.getIPFamilies(), IPS_DUAL) << "Both open sockets should be reported without preference.";
+	EXPECT_TRUE(client.hasRoute(v6)) << "An IPv6-only socket stores its source in the primary slot.";
+	EXPECT_TRUE(server.hasRoute(v6)) << "A dual-stack socket stores its IPv6 source in the secondary slot.";
+	EXPECT_EQ(client.selectAddress({v4, v6}, IPS_DUAL), v6) << "The IPv6-only client must ignore IPv4.";
+	EXPECT_EQ(server.selectAddress({v4, v6}, IPS_DUAL_PREFER_IPV6), v6) << "Prefer IPv6 when its route exists.";
+	EXPECT_EQ(server.selectAddress({CIPAddress("fe80::1"), v4}, IPS_DUAL_PREFER_IPV6), v4) << "An unscoped link-local peer must not hide IPv4.";
 	auto port = server.getPort();
 	ASSERT_NE(port, 0U) << "The OS should assign a nonzero port.";
 	unsigned char byte = 8;

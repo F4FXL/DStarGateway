@@ -98,6 +98,11 @@ public:
 		return !ec && size == length;
 	}
 
+	const CIPAddress& localAddress(CIPAddress::Family family) const
+	{
+		return local.getFamily() == family ? local : secondary;
+	}
+
 	boost::asio::io_context context;
 	udp::socket v4{context};
 	udp::socket v6{context};
@@ -157,6 +162,20 @@ unsigned char CUDPReaderWriter::getIPFamilies() const
 	if (isIPv6Open())
 		flags |= IPS_IPV6;
 	return flags;
+}
+
+bool CUDPReaderWriter::hasRoute(const CIPAddress& destination) const
+{
+	if ((destination.isIPv4() && !isIPv4Open()) || (destination.isIPv6() && !isIPv6Open()))
+		return false;
+
+	return CNetUtils::hasRoute(destination, m_impl->localAddress(destination.getFamily()));
+}
+
+CIPAddress CUDPReaderWriter::selectAddress(const std::vector<CIPAddress>& addresses, unsigned char flags) const
+{
+	flags &= getIPFamilies() | IPS_PREFER_IPV6;
+	return CNetUtils::selectUDPAddress(addresses, flags, m_impl->localAddress(CIPAddress::Family::IPv6));
 }
 
 bool CUDPReaderWriter::isIPv4Open() const { return m_impl->v4.is_open(); }

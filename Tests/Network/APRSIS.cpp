@@ -17,6 +17,8 @@
  */
 
 #include "APRSISHandlerThread.h"
+#include "IPAddress.h"
+#include <algorithm>
 #include <gtest/gtest.h>
 #include <arpa/inet.h>
 #include <poll.h>
@@ -30,6 +32,7 @@ using namespace std::chrono_literals;
 class APRSIS : public ::testing::Test, public IReadAPRSFrameCallback {
 protected:
 	int listener = -1;
+	int fallbackListener = -1;
 	int peer = -1;
 	unsigned short port = 0;
 	std::atomic<bool> received{false};
@@ -40,9 +43,11 @@ protected:
 			::close(peer);
 		if (listener >= 0)
 			::close(listener);
+		if (fallbackListener >= 0)
+			::close(fallbackListener);
 	}
 
-	bool listenOn(int family)
+	bool listenOn(int family, unsigned short requestedPort = 0U)
 	{
 		listener = ::socket(family, SOCK_STREAM, 0);
 		if (listener < 0)
@@ -50,6 +55,7 @@ protected:
 		if (family == AF_INET6) {
 			sockaddr_in6 address{};
 			address.sin6_family = AF_INET6;
+			address.sin6_port = htons(requestedPort);
 			address.sin6_addr = in6addr_loopback;
 			socklen_t size = sizeof(address);
 			auto* raw = reinterpret_cast<sockaddr*>(&address);
@@ -59,6 +65,7 @@ protected:
 		} else {
 			sockaddr_in address{};
 			address.sin_family = AF_INET;
+			address.sin_port = htons(requestedPort);
 			address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
 			socklen_t size = sizeof(address);
 			auto* raw = reinterpret_cast<sockaddr*>(&address);
@@ -104,7 +111,15 @@ protected:
 		           frame.getBody().find(">Ready") == 0;
 	}
 
-	void exchange(const std::string& host, const std::string& local4, const std::string& local6)
+	bool dualStackLocalhost() const
+	{
+		const auto addresses = CIPAddress::resolve("localhost");
+		return std::find(addresses.begin(), addresses.end(), CIPAddress("127.0.0.1")) != addresses.end() &&
+		       std::find(addresses.begin(), addresses.end(), CIPAddress("::1")) != addresses.end();
+	}
+
+	void exchange(const std::string& host, const std::string& local4, const std::string& local6,
+	              int reconnectFamily = AF_UNSPEC)
 	{
 		CAPRSISHandlerThread client("F5ZEE  G", "12345", local4, local6, true, host, port, "b/F4FXL-9");
 		client.addReadAPRSCallback(this);
@@ -129,6 +144,16 @@ protected:
 		ASSERT_TRUE(sendText("# tick\r\n")) << "The worker should resume after the next server comment.";
 		EXPECT_EQ(readLine(), "F5ZEE-G>APRS,TCPIP*:>Online\r\n") << "Exactly one CRLF should terminate the transmitted frame.";
 
+		if (reconnectFamily == AF_INET) {
+			// Remove IPv6 and offer only IPv4 on the same port.
+			::close(listener);
+			ASSERT_TRUE(listenOn(AF_INET, port)) << "IPv4 should take over the APRS-IS port.";
+		} else if (reconnectFamily == AF_INET6) {
+			// Keep IPv4 available to prove that IPv6 is preferred again.
+			fallbackListener = listener;
+			if (!listenOn(AF_INET6, port))
+				GTEST_SKIP() << "IPv6 loopback is unavailable on the APRS-IS port.";
+		}
 		::close(peer);
 		peer = -1;
 		for (int i = 0; i < 200 && client.isConnected(); ++i)
@@ -158,6 +183,30 @@ TEST_F(APRSIS, IPv6ExchangeAndReconnect)
 	if (!listenOn(AF_INET6))
 		GTEST_SKIP() << "IPv6 loopback is unavailable.";
 	exchange("::1", "", "::1");
+}
+
+TEST_F(APRSIS, UnavailableIPv6SourceKeepsIPv4Working)
+{
+	if (!dualStackLocalhost())
+		GTEST_SKIP() << "localhost must resolve to both loopback addresses.";
+	ASSERT_TRUE(listenOn(AF_INET)) << "The APRS-IS server should listen on IPv4.";
+	// An unscoped link-local source cannot be bound, even if the kernel supports IPv6.
+	exchange("localhost", "127.0.0.1", "fe80::1");
+}
+
+TEST_F(APRSIS, ReconnectFromIPv6ToIPv4)
+{
+	if (!dualStackLocalhost() || !listenOn(AF_INET6))
+		GTEST_SKIP() << "Dual-stack localhost and IPv6 loopback are required.";
+	exchange("localhost", "127.0.0.1", "::1", AF_INET);
+}
+
+TEST_F(APRSIS, RetryPreferredIPv6AfterIPv4Fallback)
+{
+	if (!dualStackLocalhost())
+		GTEST_SKIP() << "localhost must resolve to both loopback addresses.";
+	ASSERT_TRUE(listenOn(AF_INET)) << "Only IPv4 should be available on the first attempt.";
+	exchange("localhost", "127.0.0.1", "::1", AF_INET6);
 }
 
 TEST_F(APRSIS, DualStackFallsBackToIPv4)

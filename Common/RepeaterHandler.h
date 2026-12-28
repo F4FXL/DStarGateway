@@ -133,6 +133,7 @@ public:
 
 	virtual void linkUp(DSTAR_PROTOCOL protocol, const std::string& callsign);
 	virtual void linkRefused(DSTAR_PROTOCOL protocol, const std::string& callsign);
+	virtual CIPAddress getReconnectAddress(DSTAR_PROTOCOL protocol, const CIPAddress& current) const override;
 	virtual bool linkFailed(DSTAR_PROTOCOL protocol, const std::string& callsign, bool isRecoverable);
 
 	virtual void ccsLinkMade(const std::string& callsign, DIRECTION direction);

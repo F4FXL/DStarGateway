@@ -277,7 +277,11 @@ CIPAddress CRepeaterHandler::selectAddress(const CGatewayData& gateway, DSTAR_PR
 {
 	const auto it = m_ipSelection.find(protocol);
 	const unsigned char flags = it == m_ipSelection.end() ? (unsigned char)IPS_IPV4 : it->second;
-	return CNetUtils::selectAddress(gateway.getAddress4(), gateway.getAddress6(), flags);
+	if (m_localAddress6.empty() || !(flags & IPS_IPV6))
+		return CNetUtils::selectAddress(gateway.getAddress4(), gateway.getAddress6(), flags);
+
+	// Re-evaluate the route for each new link or G2 stream, never for individual AMBE frames.
+	return CNetUtils::selectUDPAddress({gateway.getAddress4(), gateway.getAddress6()}, flags, CIPAddress(m_localAddress6));
 }
 
 void CRepeaterHandler::setCache(CCacheManager* cache)
@@ -1667,6 +1671,16 @@ void CRepeaterHandler::linkUp(DSTAR_PROTOCOL protocol, const std::string& callsi
 		writeLinkedTo(callsign, LinkEvent::Established);
 		triggerInfo();
 	}
+}
+
+CIPAddress CRepeaterHandler::getReconnectAddress(DSTAR_PROTOCOL protocol, const CIPAddress& current) const
+{
+	// Keep the original peer if the directory no longer describes this link.
+	std::unique_ptr<CGatewayData> gateway(m_cache->findGateway(m_linkGateway));
+	if (!gateway || gateway->getProtocol() != protocol)
+		return current;
+
+	return selectAddress(*gateway, protocol);
 }
 
 bool CRepeaterHandler::linkFailed(DSTAR_PROTOCOL protocol, const std::string& callsign, bool isRecoverable)

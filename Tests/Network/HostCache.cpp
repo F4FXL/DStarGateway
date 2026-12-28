@@ -98,6 +98,33 @@ TEST(HostCache, SocketFallbackIsProtocolSpecific)
 	EXPECT_EQ(CRepeaterHandler::selectAddress(*gateway, DP_G2), ipv4);
 }
 
+TEST(HostCache, NewUDPRoutesRespectLocalIPv6Binding)
+{
+	CCacheManager cache;
+	const CIPAddress v4("127.0.0.1"), v6("::1");
+	ASSERT_TRUE(cache.updateHost("XLX208 G", {v4, v6}, DP_DCS, false));
+	std::unique_ptr<CGatewayData> gateway(cache.findGateway("XLX208 G"));
+	ASSERT_NE(gateway, nullptr);
+
+	// An unscoped link-local source cannot be bound. Simulate a change of network
+	// without relying on an external host, an interface name or a default route.
+	for (const auto protocol : {DP_G2, DP_DEXTRA, DP_DPLUS, DP_DCS}) {
+		SCOPED_TRACE(protocol);
+		CRepeaterHandler::setIPSelection(protocol, IPS_DUAL_PREFER_IPV6);
+		CRepeaterHandler::setLocalAddress("0.0.0.0", "fe80::1");
+		EXPECT_EQ(v4, CRepeaterHandler::selectAddress(*gateway, protocol))
+			<< "A failed IPv6 bind should leave IPv4 usable.";
+		CRepeaterHandler::setLocalAddress("0.0.0.0", "::");
+		if (CNetUtils::hasRoute(v6, CIPAddress("::"))) {
+			EXPECT_EQ(v6, CRepeaterHandler::selectAddress(*gateway, protocol))
+				<< "The next lookup must retry IPv6 without refreshing the cache.";
+		}
+		CRepeaterHandler::setIPSelection(protocol, IPS_IPV4);
+	}
+	CRepeaterHandler::setLocalAddress("", "");
+	EXPECT_EQ(v6, gateway->getAddress6()) << "Falling back must not remove the cached IPv6 address.";
+}
+
 TEST(HostCache, ScopeAndLocksSurviveUpdates)
 {
 	CCacheManager cache;

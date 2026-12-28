@@ -131,6 +131,7 @@ private:
 	bool                      m_logEnabled;
 	bool                      m_ddModeEnabled;
 	IRCDDB_STATUS             m_lastStatus;
+	std::size_t               m_lastConnected;
 	CTimer                    m_statusTimer1;
 	CTimer                    m_statusTimer2;
 	bool                      m_remoteEnabled;

@@ -83,7 +83,8 @@ class IRCDDBAppPrivate
 {
 public:
 	IRCDDBAppPrivate()
-	: m_tablePattern("^[0-9]$")
+	: m_state(0)
+	, m_tablePattern("^[0-9]$")
 	, m_datePattern("^20[0-9][0-9]-((1[0-2])|(0[1-9]))-((3[01])|([12][0-9])|(0[1-9]))$")
 	, m_timePattern("^((2[0-3])|([01][0-9])):[0-5][0-9]:[0-5][0-9]$")
 	, m_dbPattern("^[0-9A-Z_]{8}$")
@@ -91,7 +92,8 @@ public:
 	{
 	}
 
-	int m_state;
+	// Read by the gateway while the IRC and application threads update it.
+	std::atomic<int> m_state;
 	int m_timer;
 	int m_infoTimer;
 	int m_wdTimer;
@@ -140,7 +142,6 @@ IRCDDBApp::IRCDDBApp(const std::string& u_chan)
 
 	userListReset();
 
-	m_d->m_state = 0;
 	m_d->m_timer = 0;
 	m_d->m_myNick = std::string("none");
 

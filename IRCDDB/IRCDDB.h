@@ -25,6 +25,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #pragma once
 
 #include "IPAddresses.h"
+#include <cstddef>
 #include <string>
 #include <vector>
 
@@ -75,6 +76,18 @@ public:
 	// version of the RF decoding software. For example, the ircDDB java software sets this
 	// to "rpm_ircddbmhd-x.z-z".  The string wdInfo must contain at least one non-space character.
 	virtual void kickWatchdog(const std::string& callsign, const std::string& wdInfo) = 0;
+
+	struct ConnectionStatus {
+		int state;
+		std::size_t connected;
+		std::size_t total;
+	};
+
+	virtual ConnectionStatus getConnectionStatus()
+	{
+		const int state = getConnectionState();
+		return {state, state == 7 ? 1U : 0U, 1U};
+	}
 
 	// get internal network status
 	virtual int getConnectionState() = 0;

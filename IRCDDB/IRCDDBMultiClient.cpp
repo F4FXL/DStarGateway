@@ -86,13 +86,31 @@ void CIRCDDBMultiClient::kickWatchdog(const std::string & callsign, const std::s
 
 int CIRCDDBMultiClient::getConnectionState()
 {
-	for (unsigned int i = 0; i < m_clients.size(); i++) {
-		int state = m_clients[i]->getConnectionState();
-		if (state != 7)
-			return state;
+	return getConnectionStatus().state;
+}
+
+CIRCDDB::ConnectionStatus CIRCDDBMultiClient::getConnectionStatus()
+{
+	std::size_t connected = 0U;
+	int progress = 0;
+	bool error = false;
+	for (auto* client : m_clients) {
+		const int state = client->getConnectionState();
+		if (state == 7)
+			++connected;
+		else if (state == 10)
+			error = true;
+		else if (state > progress)
+			progress = state;
 	}
 
-	return 7;
+	// Derive the overall state and the log count from the same readings.
+	if (connected != 0U)
+		return {7, connected, m_clients.size()};
+	if (progress != 0)
+		return {progress, 0U, m_clients.size()};
+
+	return {error ? 10 : 0, 0U, m_clients.size()};
 }
 
 bool CIRCDDBMultiClient::sendHeard(const std::string & myCall, const std::string & myCallExt, const std::string & yourCall, const std::string & rpt1, const std::string & rpt2, unsigned char flag1, unsigned char flag2, unsigned char flag3)

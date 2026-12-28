@@ -485,11 +485,11 @@ bool CDStarGatewayConfig::loadIrcDDB(const CConfig & cfg)
 bool CDStarGatewayConfig::loadNetwork(const std::string& section, const CConfig & cfg)
 {
 	std::string mode, legacy, address4, address6;
-	bool ret = cfg.getValue(section, "ipMode", mode, "ipv4", {"ipv4", "ipv6", "dual"});
+	bool ret = cfg.getValue(section, "ipMode", mode, "dual", {"ipv4", "ipv6", "dual"});
 	ret = cfg.getValue(section, "address", legacy, 0, 255, "") && ret;
 	ret = cfg.getValue(section, "address4", address4, 0, 255, "") && ret;
 	ret = cfg.getValue(section, "address6", address6, 0, 255, "::") && ret;
-	ret = cfg.getValue(section, "preferIPv6", m_network.preferIPv6, false) && ret;
+	ret = cfg.getValue(section, "preferIPv6", m_network.preferIPv6, true) && ret;
 	if (!ret)
 		return false;
 
