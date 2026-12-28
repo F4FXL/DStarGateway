@@ -396,7 +396,7 @@ void CRepeaterHandler::resolveRepeater(const std::string& repeater, bool found)
 	}
 }
 
-void CRepeaterHandler::setDTG(const TDTG& network, GATEWAY_TYPE type, const std::string& version, IP_SELECTION selection)
+void CRepeaterHandler::setDTG(const TDTG& network, GATEWAY_TYPE type, const std::string& version)
 {
 	TDTGInfo info;
 	switch (type) {
@@ -418,7 +418,7 @@ void CRepeaterHandler::setDTG(const TDTG& network, GATEWAY_TYPE type, const std:
 	info.description1 = m_description1;
 	info.description2 = m_description2;
 	info.url = m_url;
-	m_dtg = std::make_unique<CDTGHandler>(m_rptCallsign, network, info, m_localAddress4, m_localAddress6, selection);
+	m_dtg = std::make_unique<CDTGHandler>(m_rptCallsign, network, info);
 	m_dtg->setDestination(*this);
 }
 

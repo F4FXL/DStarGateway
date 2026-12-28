@@ -17,6 +17,8 @@
  */
 
 #include "DTGHandler.h"
+#include "DTGProtocolHandlerPool.h"
+#include "UDPReaderWriter.h"
 #include <gtest/gtest.h>
 #include <chrono>
 #include <string>
@@ -32,12 +34,19 @@ protected:
 	CIPEndpoint peer;
 	TDTG network{"TEST", "127.0.0.1", 0U, "HamThingsTest"};
 	TDTGInfo info;
+	CDTGProtocolHandlerPool pool{"127.0.0.1", "", IPS_DUAL_PREFER_IPV6};
 
 	void SetUp() override
 	{
 		ASSERT_TRUE(server.open()) << "The local DTG server needs an ephemeral UDP port.";
 		network.port = server.getPort();
 		info.type = "REPEATER";
+		CDTGHandler::setDTGProtocolHandlerPool(&pool);
+	}
+
+	void TearDown() override
+	{
+		CDTGHandler::setDTGProtocolHandlerPool(nullptr);
 	}
 
 	std::string read(CUDPReaderWriter& socket)
@@ -80,7 +89,7 @@ protected:
 
 TEST_F(DTGSession, LoginPollAndTimeout)
 {
-	CDTGHandler session(module, network, info, "127.0.0.1", "", IPS_IPV4);
+	CDTGHandler session(module, network, info);
 	ASSERT_NO_FATAL_FAILURE(login(session));
 	session.setWatchdog("mmdvm-test");
 	ASSERT_EQ("mmdvm-test", read(server).substr(56U, 10U)) << "Publish the first controller poll.";
@@ -102,7 +111,7 @@ TEST_F(DTGSession, LoginPollAndTimeout)
 
 TEST_F(DTGSession, CheckEndpointModuleAndState)
 {
-	CDTGHandler session(module, network, info, "127.0.0.1", "", IPS_IPV4);
+	CDTGHandler session(module, network, info);
 	session.start();
 	ASSERT_FALSE(read(server).empty());
 	CUDPReaderWriter other("127.0.0.1", 0U);
@@ -118,7 +127,7 @@ TEST_F(DTGSession, CheckEndpointModuleAndState)
 
 TEST_F(DTGSession, RefusalAndBackoff)
 {
-	CDTGHandler session(module, network, info, "127.0.0.1", "", IPS_IPV4);
+	CDTGHandler session(module, network, info);
 	for (unsigned char reason : {1U, 2U, 4U}) {
 		session.start();
 		ASSERT_FALSE(read(server).empty());
@@ -143,7 +152,7 @@ TEST_F(DTGSession, RefusalAndBackoff)
 TEST_F(DTGSession, SessionExpiredAndServerDisconnect)
 {
 	network.password.assign(80U, 'X');
-	CDTGHandler session(module, network, info, "127.0.0.1", "", IPS_IPV4);
+	CDTGHandler session(module, network, info);
 	ASSERT_NO_FATAL_FAILURE(login(session));
 	send("DTG\x05" "F5ZEE  C\x03");
 	session.clock(1U);
@@ -158,7 +167,7 @@ TEST_F(DTGSession, SessionExpiredAndServerDisconnect)
 
 TEST_F(DTGSession, GracefulShutdown)
 {
-	CDTGHandler session(module, network, info, "127.0.0.1", "", IPS_IPV4);
+	CDTGHandler session(module, network, info);
 	ASSERT_NO_FATAL_FAILURE(login(session));
 	session.disconnect();
 	ASSERT_EQ("DTG\x07" "F5ZEE  C", read(server));
@@ -182,8 +191,8 @@ TEST_F(DTGSession, GracefulShutdown)
 
 TEST_F(DTGSession, IndependentModules)
 {
-	CDTGHandler first(module, network, info, "127.0.0.1", "", IPS_IPV4);
-	CDTGHandler second("F5ZEE  B", network, info, "127.0.0.1", "", IPS_IPV4);
+	CDTGHandler first(module, network, info);
+	CDTGHandler second("F5ZEE  B", network, info);
 	ASSERT_NO_FATAL_FAILURE(login(first));
 	const auto firstPort = peer.getPort();
 	second.start();
@@ -197,7 +206,7 @@ TEST_F(DTGSession, IndependentModules)
 TEST_F(DTGSession, ResolveLocalhostWithoutBlocking)
 {
 	network.address = "localhost";
-	CDTGHandler session(module, network, info, "127.0.0.1", "", IPS_DUAL_PREFER_IPV6);
+	CDTGHandler session(module, network, info);
 	session.start();
 	for (unsigned int i = 0U; i < 200U; ++i) {
 		session.clock(0U);
@@ -215,7 +224,9 @@ TEST_F(DTGSession, IPv6Login)
 		GTEST_SKIP() << "IPv6 loopback is unavailable.";
 	network.address = "::1";
 	network.port = ipv6.getPort();
-	CDTGHandler session(module, network, info, "127.0.0.1", "::1", IPS_DUAL_PREFER_IPV6);
+	CDTGProtocolHandlerPool dual("127.0.0.1", "::1", IPS_DUAL_PREFER_IPV6);
+	CDTGHandler::setDTGProtocolHandlerPool(&dual);
+	CDTGHandler session(module, network, info);
 	session.start();
 	EXPECT_EQ("DTG\x01" "F5ZEE  C", read(ipv6).substr(0U, 12U)) << "Use the IPv6 server endpoint.";
 	EXPECT_TRUE(peer.getAddress().isIPv6());

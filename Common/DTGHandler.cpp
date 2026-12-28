@@ -65,17 +65,34 @@ Digest authenticate(const std::string& password, const std::array<unsigned char,
 }
 }
 
+CDTGProtocolHandlerPool* CDTGHandler::m_pool = nullptr;
 const CCallsignList* CDTGHandler::m_whiteList = nullptr;
 const CCallsignList* CDTGHandler::m_blackList = nullptr;
 
-CDTGHandler::CDTGHandler(const std::string& module, const TDTG& network, const TDTGInfo& info,
-                         const std::string& address4, const std::string& address6, IP_SELECTION selection) :
+CDTGHandler::CDTGHandler(const std::string& module, const TDTG& network, const TDTGInfo& info) :
 m_module(module),
 m_network(network),
 m_info(info),
-m_socket(address4, address6, 0U, 0U),
-m_selection(selection)
+m_protocol(nullptr)
 {
+}
+
+CDTGHandler::~CDTGHandler()
+{
+	releaseProtocol();
+}
+
+void CDTGHandler::setDTGProtocolHandlerPool(CDTGProtocolHandlerPool* pool)
+{
+	m_pool = pool;
+}
+
+void CDTGHandler::releaseProtocol()
+{
+	if (m_protocol != nullptr) {
+		m_pool->release(m_protocol);
+		m_protocol = nullptr;
+	}
 }
 
 void CDTGHandler::setWhiteList(const CCallsignList* list)
@@ -122,8 +139,7 @@ bool CDTGHandler::writeAMBE(const CAMBEData& frame)
 		return false;
 
 	CDTGPacket packet;
-	const bool sent = packet.setVoice(m_module, m_txHeader, frame) &&
-	                  m_socket.write(packet.getData(), packet.getLength(), m_server);
+	const bool sent = packet.setVoice(m_module, m_txHeader, frame) && m_protocol->write(packet);
 	if (frame.isEnd())
 		resetStream();
 
@@ -160,19 +176,19 @@ void CDTGHandler::resolve()
 
 void CDTGHandler::connect(const std::vector<CIPAddress>& addresses)
 {
-	if (!m_socket.openWithIPv4Fallback(IPV6_SOURCE_PREFER_PUBLIC)) {
-		retry();
+	if (m_pool == nullptr) {
+		CLog::logError("DTG %s: protocol handler pool not configured", m_module.c_str());
+		stop();
 		return;
 	}
 
-	const auto address = m_socket.selectAddress(addresses, m_selection);
-	if (!address.isValid()) {
+	m_protocol = m_pool->getHandler(m_module, addresses, m_network.port);
+	if (m_protocol == nullptr) {
 		CLog::logWarning("DTG %s: no usable address for %s", m_module.c_str(), m_network.address.c_str());
 		retry();
 		return;
 	}
 
-	m_server = CIPEndpoint(address, m_network.port);
 	CDTGPacket packet;
 	if (!packet.setConnect(m_module, "DStarGateway")) {
 		CLog::logError("DTG: invalid module callsign '%s'", m_module.c_str());
@@ -180,8 +196,8 @@ void CDTGHandler::connect(const std::vector<CIPAddress>& addresses)
 		return;
 	}
 
-	CLog::logInfo("DTG %s: connecting to %s at %s", m_module.c_str(), m_network.name.c_str(), m_server.toString().c_str());
-	if (!m_socket.write(packet.getData(), packet.getLength(), m_server)) {
+	CLog::logInfo("DTG %s: connecting to %s at %s", m_module.c_str(), m_network.name.c_str(), m_protocol->getServer().toString().c_str());
+	if (!m_protocol->write(packet)) {
 		retry();
 		return;
 	}
@@ -204,7 +220,7 @@ void CDTGHandler::stop()
 	resetStream();
 	m_timer.stop();
 	m_poll.stop();
-	m_socket.close();
+	releaseProtocol();
 	m_state = STOPPED;
 }
 
@@ -212,14 +228,14 @@ void CDTGHandler::sendControl(DTG_PACKET_TYPE type)
 {
 	CDTGPacket packet;
 	if (packet.setControl(m_module, type))
-		m_socket.write(packet.getData(), packet.getLength(), m_server);
+		m_protocol->write(packet);
 }
 
 void CDTGHandler::sendInfo()
 {
 	CDTGPacket packet;
 	if (packet.setInfo(m_module, m_info))
-		m_socket.write(packet.getData(), packet.getLength(), m_server);
+		m_protocol->write(packet);
 }
 
 void CDTGHandler::setWatchdog(const std::string& text)
@@ -276,7 +292,7 @@ void CDTGHandler::process(const CDTGPacket& packet)
 		CDTGPacket auth;
 		packet.getChallenge(nonce);
 		const auto mac = authenticate(m_network.password, nonce, m_module);
-		if (!auth.setAuth(m_module, mac) || !m_socket.write(auth.getData(), auth.getLength(), m_server)) {
+		if (!auth.setAuth(m_module, mac) || !m_protocol->write(auth)) {
 			retry();
 			return;
 		}
@@ -399,19 +415,17 @@ void CDTGHandler::clock(unsigned int ms)
 
 	// Bound work per tick and ignore datagrams from other endpoints or modules.
 	for (unsigned int i = 0U; i < 16U; ++i) {
-		unsigned char buffer[256U];
-		CIPEndpoint sender;
-		const int length = m_socket.read(buffer, sizeof(buffer), sender);
-		if (length <= 0)
-			break;
-
 		CDTGPacket packet;
-		if (sender == m_server && packet.setData(buffer, length, m_module)) {
-			const auto previous = m_state;
-			process(packet);
-			if (previous != m_state)
-				return;
-		}
+		const auto result = m_protocol->read(packet);
+		if (result == CDTGProtocolHandler::ReadResult::Idle)
+			break;
+		if (result == CDTGProtocolHandler::ReadResult::Ignored)
+			continue;
+
+		const auto previous = m_state;
+		process(packet);
+		if (previous != m_state)
+			return;
 	}
 
 	if (m_timer.hasExpired()) {

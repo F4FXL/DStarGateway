@@ -88,7 +88,7 @@ public:
 	static void setBlackList(CCallsignList* list);
 	static void setRestrictList(CCallsignList* list);
 
-	void setDTG(const TDTG& network, GATEWAY_TYPE type, const std::string& version, IP_SELECTION selection);
+	void setDTG(const TDTG& network, GATEWAY_TYPE type, const std::string& version);
 	static void stopDTG();
 	static void startup();
 

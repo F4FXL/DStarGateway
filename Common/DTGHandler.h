@@ -23,7 +23,7 @@
 #include "DTGPacket.h"
 #include "HeaderData.h"
 #include "Timer.h"
-#include "UDPReaderWriter.h"
+#include "DTGProtocolHandlerPool.h"
 #include "CallsignList.h"
 #include "RepeaterCallback.h"
 #include <future>
@@ -34,8 +34,10 @@
 // One session per DV module, driven by the gateway thread.
 class CDTGHandler {
 public:
-	CDTGHandler(const std::string& module, const TDTG& network, const TDTGInfo& info,
-	            const std::string& address4, const std::string& address6, IP_SELECTION selection);
+	CDTGHandler(const std::string& module, const TDTG& network, const TDTGInfo& info);
+	~CDTGHandler();
+
+	static void setDTGProtocolHandlerPool(CDTGProtocolHandlerPool* pool);
 
 	static void setWhiteList(const CCallsignList* list);
 	static void setBlackList(const CCallsignList* list);
@@ -58,6 +60,7 @@ private:
 
 	void resolve();
 	void connect(const std::vector<CIPAddress>& addresses);
+	void releaseProtocol();
 	void retry();
 	void stop();
 	void process(const CDTGPacket& packet);
@@ -65,6 +68,7 @@ private:
 	void sendControl(DTG_PACKET_TYPE type);
 	void sendInfo();
 
+	static CDTGProtocolHandlerPool* m_pool;
 	static const CCallsignList* m_whiteList;
 	static const CCallsignList* m_blackList;
 
@@ -77,9 +81,7 @@ private:
 	CHeaderData m_rxHeader;
 	unsigned int m_rxSeq = 0U;
 	CTimer m_rxTimer{1000U, NETWORK_TIMEOUT};
-	CUDPReaderWriter m_socket;
-	const IP_SELECTION m_selection;
-	CIPEndpoint m_server;
+	CDTGProtocolHandler* m_protocol;
 	std::future<std::vector<CIPAddress>> m_lookup;
 	State m_state = STOPPED;
 	CTimer m_timer{1000U};

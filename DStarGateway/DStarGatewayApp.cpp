@@ -322,7 +322,7 @@ bool CDStarGatewayApp::createThread()
 			auto* repeater = CRepeaterHandler::findDVRepeater(module);
 			TDTG dtg;
 			if (repeater != nullptr && m_config->getDTG(rptrConfig.dtg, dtg))
-				repeater->setDTG(dtg, gatewayConfig.type, versionInfo, network.preferIPv6 ? IPS_DUAL_PREFER_IPV6 : IPS_DUAL_PREFER_IPV4);
+				repeater->setDTG(dtg, gatewayConfig.type, versionInfo);
 			else
 				CLog::logWarning("DTG: no DV module available for %s", module.c_str());
 		}

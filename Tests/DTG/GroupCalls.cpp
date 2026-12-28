@@ -19,6 +19,8 @@
 #include "CallsignList.h"
 #include "DExtraHandler.h"
 #include "DTGHandler.h"
+#include "DTGProtocolHandlerPool.h"
+#include "UDPReaderWriter.h"
 #include "DummyRepeaterProtocolHandler.h"
 #include "RepeaterHandler.h"
 #include <gtest/gtest.h>
@@ -54,6 +56,7 @@ protected:
 	CUDPReaderWriter server{"127.0.0.1", 0U};
 	CIPEndpoint client;
 	unsigned char buffer[256U]{};
+	CDTGProtocolHandlerPool dtgPool{"127.0.0.1", "", IPS_IPV4};
 	CCacheManager cache;
 	CDExtraProtocolHandler incoming{0U, "127.0.0.1"};
 	std::unique_ptr<CDExtraProtocolHandlerPool> pool;
@@ -77,7 +80,8 @@ protected:
 		ASSERT_NE(nullptr, repeater) << "The simulated DV module should be registered.";
 		ASSERT_TRUE(server.open()) << "The DTG server needs a local UDP port.";
 		const TDTG network{"TEST", "127.0.0.1", server.getPort(), "TestPassword"};
-		repeater->setDTG(network, GT_REPEATER, "test", IPS_IPV4);
+		CDTGHandler::setDTGProtocolHandlerPool(&dtgPool);
+		repeater->setDTG(network, GT_REPEATER, "test");
 		CRepeaterHandler::startup();
 		ASSERT_EQ(29, server.read(buffer, sizeof(buffer), client)) << "Expect CONNECT for module C.";
 	}
@@ -88,6 +92,7 @@ protected:
 		CDTGHandler::setBlackList(nullptr);
 		CDExtraHandler::finalise();
 		CRepeaterHandler::finalise();
+		CDTGHandler::setDTGProtocolHandlerPool(nullptr);
 		CRepeaterHandler::setLocalAddress("0.0.0.0");
 	}
 
