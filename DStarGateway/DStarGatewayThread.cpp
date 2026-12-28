@@ -459,6 +459,7 @@ void* CDStarGatewayThread::Entry()
 #endif
 
 	CLog::logInfo("Stopping the DStar Gateway thread");
+	CRepeaterHandler::stopDTG();
 	CHostsFilesManager::waitForUpdate();
 
 #ifdef USE_MQTT

@@ -254,9 +254,15 @@ sudo tcpdump -ni any 'udp port 40000 or udp port 9011'
 ### 3.7.3. DTG group calls
 
 **Under development in [#85](https://github.com/F4FXL/DStarGateway/issues/85).**
-This branch can read the configuration and encode and decode DTG v1 packets.
-Server login and voice routing are still pending. The following conventions
-describe the intended on-air behaviour.
+Each configured DV module logs in to its DTG v1 server independently and
+sends station information and keepalives. Voice routing is still pending.
+The URCALL conventions below describe the intended on-air behaviour.
+
+The gateway opens an outbound UDP session from an ephemeral port per module.
+It uses the gateway's address bindings and IP preference, and resolves the
+server again on reconnect. A silent server triggers a new login after 30 seconds.
+Check the log for registration, password or version errors. These refusals
+stop retries until the gateway restarts.
 
 DTG is disabled by default. Configure up to four networks using `[DTG_1]` to
 `[DTG_4]` (or `[DTG 1]` to `[DTG 4]`). Each enabled network needs a unique
@@ -422,8 +428,9 @@ With MQTT enabled, `make USE_MQTT=1 run-tests` includes the schema tests.
 | DExtra | UDP | 30001 | 30001 |
 | DCS / XLX over DCS | UDP | 30051 | 30051 |
 | G2 voice | UDP | 40000 | 9011 |
+| DTG (outgoing) | UDP | 30071 | 30071 |
 | ircDDB (outgoing) | TCP | 9007 | 9007 |
-| APRS-IS (outgoing) | TCP | 14580 by default | 14580 by default |
+| APRS-IS (outgoing) | TCP | 14580 | 14580  |
 
 These are the standard ports. Reflector pools can allocate additional local
 ports. G2 uses UDP 9011 on IPv6 for QuadNet compatibility, including on `::1`.
@@ -436,7 +443,7 @@ A second PTT may be needed. Successful local binding alone does not establish
 external reachability.
 
 With `address6=::`, DStarGateway asks the OS to prefer a non-temporary
-IPv6 source for ircDDB TCP connections and for G2, DExtra and DPlus UDP
+IPv6 source for ircDDB TCP connections and for G2, DTG, DExtra and DPlus UDP
 sockets, including outgoing links. This reduces the risk of a peer sending
 its NAT Traversal probe to an old temporary address after the local address rotates.
 It applies even when `preferIPv6=false` and does not change system settings.

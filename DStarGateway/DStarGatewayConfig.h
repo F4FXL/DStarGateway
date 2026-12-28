@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "Defs.h"
+#include "DTGNetwork.h"
 #include "Config.h"
 #include "LogSeverity.h"
 
@@ -84,13 +85,6 @@ typedef struct {
 	unsigned char band3;
 	unsigned int dtg;
 } TRepeater;
-
-typedef struct {
-	std::string name;
-	std::string address;
-	unsigned int port;
-	std::string password;
-} TDTG;
 
 typedef struct {
 	std::string hostname;
