@@ -64,14 +64,14 @@ protected:
 };
 
 #ifdef USE_MQTT
-TEST_F(GatewayMQTTConfig, RequireExplicitActivation)
+TEST_F(GatewayMQTTConfig, RequireExplicitDeActivation)
 {
 	ASSERT_TRUE(load("[Log]\nfileLevel=debug\n")) << "Existing configurations should work without an MQTT section.";
-	EXPECT_FALSE(mqtt.enabled) << "An absent MQTT section should leave the client disabled.";
-	EXPECT_EQ(LOG_NONE, logging.mqttLevel) << "The default configuration should publish no logs.";
-	ASSERT_TRUE(load("[MQTT]\nPort=invalid\n[Log]\nMQTTLevel=invalid\n"))
-		<< "Inactive MQTT settings should not prevent startup.";
-	EXPECT_FALSE(mqtt.enabled) << "An MQTT section without Enabled should leave the client disabled.";
+	EXPECT_TRUE(mqtt.enabled) << "An absent MQTT section should enable the client.";
+	EXPECT_EQ(LOG_NONE, logging.mqttLevel) << "The default configuration should publish no logs to MQTT.";
+
+	ASSERT_TRUE(load("[MQTT]\nenabled=false\nPort=invalid\n[Log]\nMQTTLevel=invalid\n")) << "Inactive MQTT settings should not prevent startup.";
+	EXPECT_FALSE(mqtt.enabled) << "An MQTT section with enabled=false should not enable the client";
 }
 
 TEST_F(GatewayMQTTConfig, LocalBrokerDefaults)
