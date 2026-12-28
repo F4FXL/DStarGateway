@@ -34,7 +34,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 IRCClient::IRCClient(IRCApplication *app, const std::string& update_channel, const std::string& hostName,
                      unsigned int port, const std::string& callsign, const std::string& password,
                      const std::string& versionInfo, const std::string& address4, const std::string& address6,
-                     uint8_t ipFlags) :
+                     unsigned char ipFlags) :
 m_hostName(hostName),
 m_address4(address4),
 m_address6(address6),

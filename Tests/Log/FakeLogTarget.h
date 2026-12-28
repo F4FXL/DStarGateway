@@ -1,5 +1,5 @@
 /*
- *   Copyright (C) 2021-2024 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (C) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -30,11 +30,14 @@ public:
 
     }
 
-    virtual void printLogInt(const std::string& msg)
+    void printLogInt(const TLogEntry& entry) override
     {
+        m_entries.push_back(entry);
+        const std::string msg = formatLogLine(entry);
         m_messages.push_back(msg);
         std::cout << msg;
     }
 
+    std::vector<TLogEntry> m_entries;
     std::vector<std::string> m_messages;
 };

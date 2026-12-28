@@ -44,6 +44,7 @@ const unsigned char TOALL_MULTICAST_ADDRESS[] = {0x01U, 0x00U, 0x5EU, 0x00U, 0x0
 // Multicast address '01:00:5E:00:00:23' - IP: '224.0.0.35' (DX-Cluster)
 const unsigned char DX_MULTICAST_ADDRESS[] = {0x01U, 0x00U, 0x5EU, 0x00U, 0x00U, 0x23U};
 
+ILinkEvents*              CRepeaterHandler::m_linkEvents = nullptr;
 unsigned int              CRepeaterHandler::m_maxRepeaters = 0U;
 CRepeaterHandler**        CRepeaterHandler::m_repeaters = NULL;
 
@@ -51,7 +52,7 @@ std::string                  CRepeaterHandler::m_localAddress4("0.0.0.0");
 std::string                  CRepeaterHandler::m_localAddress6;
 CG2ProtocolHandlerPool*       CRepeaterHandler::m_g2HandlerPool = NULL;
 CIRCDDB*                  CRepeaterHandler::m_irc = NULL;
-std::map<DSTAR_PROTOCOL, uint8_t> CRepeaterHandler::m_ipSelection;
+std::map<DSTAR_PROTOCOL, unsigned char> CRepeaterHandler::m_ipSelection;
 CCacheManager*            CRepeaterHandler::m_cache = NULL;
 std::string                  CRepeaterHandler::m_gateway;
 TEXT_LANG                 CRepeaterHandler::m_language = TL_ENGLISH_UK;
@@ -267,7 +268,7 @@ void CRepeaterHandler::setG2HandlerPool(CG2ProtocolHandlerPool* handler)
 	m_g2HandlerPool = handler;
 }
 
-void CRepeaterHandler::setIPSelection(DSTAR_PROTOCOL protocol, uint8_t flags)
+void CRepeaterHandler::setIPSelection(DSTAR_PROTOCOL protocol, unsigned char flags)
 {
 	m_ipSelection[protocol] = flags;
 }
@@ -275,7 +276,7 @@ void CRepeaterHandler::setIPSelection(DSTAR_PROTOCOL protocol, uint8_t flags)
 CIPAddress CRepeaterHandler::selectAddress(const CGatewayData& gateway, DSTAR_PROTOCOL protocol)
 {
 	const auto it = m_ipSelection.find(protocol);
-	const uint8_t flags = it == m_ipSelection.end() ? uint8_t(IPS_IPV4) : it->second;
+	const unsigned char flags = it == m_ipSelection.end() ? (unsigned char)IPS_IPV4 : it->second;
 	return CNetUtils::selectAddress(gateway.getAddress4(), gateway.getAddress6(), flags);
 }
 
@@ -406,6 +407,7 @@ void CRepeaterHandler::clock(unsigned int ms)
 
 void CRepeaterHandler::finalise()
 {
+	m_linkEvents = nullptr;
 	for (unsigned int i = 0U; i < m_maxRepeaters; i++) {
 		delete m_repeaters[i];
 		m_repeaters[i] = NULL;
@@ -1329,7 +1331,7 @@ void CRepeaterHandler::resolveRepeaterInt(const std::string& repeater, bool foun
 						m_linkStatus = LS_NONE;
 						m_linkRepeater.clear();
 						m_linkGateway.clear();
-						writeNotLinked();
+						writeNotLinked(LinkEvent::Failed);
 						triggerInfo();
 					}
 					break;
@@ -1343,7 +1345,7 @@ void CRepeaterHandler::resolveRepeaterInt(const std::string& repeater, bool foun
 						m_linkStatus = LS_NONE;
 						m_linkRepeater.clear();
 						m_linkGateway.clear();
-						writeNotLinked();
+						writeNotLinked(LinkEvent::Failed);
 						triggerInfo();
 					}
 					break;
@@ -1362,7 +1364,7 @@ void CRepeaterHandler::resolveRepeaterInt(const std::string& repeater, bool foun
 						m_linkStatus = LS_NONE;
 						m_linkRepeater.clear();
 						m_linkGateway.clear();
-						writeNotLinked();
+						writeNotLinked(LinkEvent::Failed);
 						triggerInfo();
 					}
 					break;
@@ -1374,7 +1376,7 @@ void CRepeaterHandler::resolveRepeaterInt(const std::string& repeater, bool foun
 			m_linkRepeater.clear();
 			m_linkGateway.clear();
 
-			writeNotLinked();
+			writeNotLinked(LinkEvent::Failed);
 			triggerInfo();
 		}
 	}
@@ -1413,7 +1415,7 @@ void CRepeaterHandler::clockInt(unsigned int ms)
 			m_linkRepeater.clear();
 
 			// Tell the users
-			writeNotLinked();
+			writeNotLinked(LinkEvent::TimerUnlink);
 			triggerInfo();
 		} else if ((m_linkStatus == LS_NONE && !m_linkStartup.empty() && m_linkStartup != "        ") ||
 				   (m_linkStatus != LS_NONE && m_linkRepeater != m_linkStartup)) {
@@ -1435,7 +1437,7 @@ void CRepeaterHandler::clockInt(unsigned int ms)
 							CDExtraHandler::unlink(this, m_linkRepeater);
 
 							m_linkStatus = LS_LINKING_DEXTRA;
-							writeLinkingTo(m_linkRepeater);
+							writeLinkingTo(m_linkRepeater, LinkEvent::Relinking);
 							triggerInfo();
 							break;
 
@@ -1446,7 +1448,7 @@ void CRepeaterHandler::clockInt(unsigned int ms)
 							CDCSHandler::unlink(this, m_linkRepeater);
 
 							m_linkStatus = LS_LINKING_DCS;
-							writeLinkingTo(m_linkRepeater);
+							writeLinkingTo(m_linkRepeater, LinkEvent::Relinking);
 							triggerInfo();
 							break;
 
@@ -1457,21 +1459,21 @@ void CRepeaterHandler::clockInt(unsigned int ms)
 							CDCSHandler::unlink(this, m_linkRepeater);
 
 							m_linkStatus = LS_LINKING_LOOPBACK;
-							writeLinkingTo(m_linkRepeater);
+							writeLinkingTo(m_linkRepeater, LinkEvent::Relinking);
 							triggerInfo();
 							break;
 
 						case LS_LINKING_DPLUS:
 							m_linkRepeater = m_linkStartup;
 							CDPlusHandler::relink(this, m_linkRepeater);
-							writeLinkingTo(m_linkRepeater);
+							writeLinkingTo(m_linkRepeater, LinkEvent::Relinking);
 							triggerInfo();
 							break;
 
 						case LS_LINKED_DPLUS:
 							m_linkRepeater = m_linkStartup;
 							CDPlusHandler::relink(this, m_linkRepeater);
-							writeLinkedTo(m_linkRepeater);
+							writeLinkedTo(m_linkRepeater, LinkEvent::Relinking);
 							triggerInfo();
 							break;
 
@@ -1487,7 +1489,7 @@ void CRepeaterHandler::clockInt(unsigned int ms)
 			CDPlusHandler::unlink(this);
 			CDCSHandler::unlink(this);
 
-			linkInt(m_linkStartup);
+			linkInt(m_linkStartup, LinkEvent::Timer);
 		}
 
 		setReconnectTimer(m_linkReconnect);
@@ -1516,7 +1518,7 @@ void CRepeaterHandler::clockInt(unsigned int ms)
 			m_linkRepeater.clear();
 			m_linkGateway.clear();
 
-			writeNotLinked();
+			writeNotLinked(LinkEvent::Failed);
 			triggerInfo();
 		} 
 #ifdef USE_CCS
@@ -1630,33 +1632,39 @@ void CRepeaterHandler::clockInt(unsigned int ms)
 	}
 }
 
+void CRepeaterHandler::reportLink(LinkEvent event) const
+{
+	if (m_linkEvents != nullptr && !m_ddMode)
+		m_linkEvents->onLinkEvent(m_rptCallsign, event, m_linkStatus, m_linkRepeater);
+}
+
 void CRepeaterHandler::linkUp(DSTAR_PROTOCOL protocol, const std::string& callsign)
 {
 	if (protocol == DP_DEXTRA && m_linkStatus == LS_LINKING_DEXTRA) {
 		CLog::logInfo("DExtra link to %s established", callsign.c_str());
 		m_linkStatus = LS_LINKED_DEXTRA;
-		writeLinkedTo(callsign);
+		writeLinkedTo(callsign, LinkEvent::Established);
 		triggerInfo();
 	}
 
 	if (protocol == DP_DPLUS && m_linkStatus == LS_LINKING_DPLUS) {
 		CLog::logInfo("D-Plus link to %s established", callsign.c_str());
 		m_linkStatus = LS_LINKED_DPLUS;
-		writeLinkedTo(callsign);
+		writeLinkedTo(callsign, LinkEvent::Established);
 		triggerInfo();
 	}
 
 	if (protocol == DP_DCS && m_linkStatus == LS_LINKING_DCS) {
 		CLog::logInfo("DCS link to %s established", callsign.c_str());
 		m_linkStatus = LS_LINKED_DCS;
-		writeLinkedTo(callsign);
+		writeLinkedTo(callsign, LinkEvent::Established);
 		triggerInfo();
 	}
 
 	if (protocol == DP_DCS && m_linkStatus == LS_LINKING_LOOPBACK) {
 		CLog::logInfo("Loopback link to %s established", callsign.c_str());
 		m_linkStatus = LS_LINKED_LOOPBACK;
-		writeLinkedTo(callsign);
+		writeLinkedTo(callsign, LinkEvent::Established);
 		triggerInfo();
 	}
 }
@@ -1667,7 +1675,7 @@ bool CRepeaterHandler::linkFailed(DSTAR_PROTOCOL protocol, const std::string& ca
 	if (!isRecoverable && m_linkRelink) {
 		m_linkRelink = false;
 		CLog::logInfo("Relinking %s from %s to %s", m_rptCallsign.c_str(), callsign.c_str(), m_linkRepeater.c_str());
-		linkInt(m_linkRepeater);
+		linkInt(m_linkRepeater, LinkEvent::Relinking);
 		return false;
 	}
 
@@ -1691,11 +1699,12 @@ bool CRepeaterHandler::linkFailed(DSTAR_PROTOCOL protocol, const std::string& ca
 	}
 
 	if (!isRecoverable) {
+		const auto event = m_linkRequest == LinkEvent::UserUnlink ? LinkEvent::UserUnlink : LinkEvent::Failed;
 		if (protocol == DP_DEXTRA && callsign == m_linkRepeater) {
 			CLog::logInfo("DExtra link to %s has failed", m_linkRepeater.c_str());
 			m_linkRepeater.clear();
 			m_linkStatus = LS_NONE;
-			writeNotLinked();
+			writeNotLinked(event);
 			triggerInfo();
 		}
 
@@ -1703,7 +1712,7 @@ bool CRepeaterHandler::linkFailed(DSTAR_PROTOCOL protocol, const std::string& ca
 			CLog::logInfo("D-Plus link to %s has failed", m_linkRepeater.c_str());
 			m_linkRepeater.clear();
 			m_linkStatus = LS_NONE;
-			writeNotLinked();
+			writeNotLinked(event);
 			triggerInfo();
 		}
 
@@ -1714,7 +1723,7 @@ bool CRepeaterHandler::linkFailed(DSTAR_PROTOCOL protocol, const std::string& ca
 				CLog::logInfo("Loopback link to %s has failed", m_linkRepeater.c_str());
 			m_linkRepeater.clear();
 			m_linkStatus = LS_NONE;
-			writeNotLinked();
+			writeNotLinked(event);
 			triggerInfo();
 		}
 
@@ -1726,7 +1735,7 @@ bool CRepeaterHandler::linkFailed(DSTAR_PROTOCOL protocol, const std::string& ca
 			case LS_LINKED_DEXTRA:
 				CLog::logInfo("DExtra link to %s has failed, relinking", m_linkRepeater.c_str());
 				m_linkStatus = LS_LINKING_DEXTRA;
-				writeLinkingTo(m_linkRepeater);
+				writeLinkingTo(m_linkRepeater, LinkEvent::Relinking);
 				triggerInfo();
 				return true;
 
@@ -1743,7 +1752,7 @@ bool CRepeaterHandler::linkFailed(DSTAR_PROTOCOL protocol, const std::string& ca
 			case LS_LINKED_DPLUS:
 				CLog::logInfo("D-Plus link to %s has failed, relinking", m_linkRepeater.c_str());
 				m_linkStatus = LS_LINKING_DPLUS;
-				writeLinkingTo(m_linkRepeater);
+				writeLinkingTo(m_linkRepeater, LinkEvent::Relinking);
 				triggerInfo();
 				return true;
 
@@ -1760,14 +1769,14 @@ bool CRepeaterHandler::linkFailed(DSTAR_PROTOCOL protocol, const std::string& ca
 			case LS_LINKED_DCS:
 				CLog::logInfo("DCS link to %s has failed, relinking", m_linkRepeater.c_str());
 				m_linkStatus = LS_LINKING_DCS;
-				writeLinkingTo(m_linkRepeater);
+				writeLinkingTo(m_linkRepeater, LinkEvent::Relinking);
 				triggerInfo();
 				return true;
 
 			case LS_LINKED_LOOPBACK:
 				CLog::logInfo("Loopback link to %s has failed, relinking", m_linkRepeater.c_str());
 				m_linkStatus = LS_LINKING_LOOPBACK;
-				writeLinkingTo(m_linkRepeater);
+				writeLinkingTo(m_linkRepeater, LinkEvent::Relinking);
 				triggerInfo();
 				return true;
 
@@ -1848,7 +1857,7 @@ void CRepeaterHandler::link(RECONNECT reconnect, const std::string& reflector)
 		m_linkStatus = LS_NONE;
 		m_linkRepeater.clear();
 
-		writeNotLinked();
+		writeNotLinked(LinkEvent::UserUnlink);
 		triggerInfo();
 
 		return;
@@ -1871,7 +1880,7 @@ void CRepeaterHandler::link(RECONNECT reconnect, const std::string& reflector)
 					CDExtraHandler::unlink(this, m_linkRepeater);
 
 					m_linkStatus = LS_LINKING_DEXTRA;
-					writeLinkingTo(m_linkRepeater);
+					writeLinkingTo(m_linkRepeater, LinkEvent::User);
 					triggerInfo();
 					break;
 
@@ -1882,7 +1891,7 @@ void CRepeaterHandler::link(RECONNECT reconnect, const std::string& reflector)
 					CDCSHandler::unlink(this, m_linkRepeater);
 
 					m_linkStatus = LS_LINKING_DCS;
-					writeLinkingTo(m_linkRepeater);
+					writeLinkingTo(m_linkRepeater, LinkEvent::User);
 					triggerInfo();
 					break;
 
@@ -1893,21 +1902,21 @@ void CRepeaterHandler::link(RECONNECT reconnect, const std::string& reflector)
 					CDCSHandler::unlink(this, m_linkRepeater);
 
 					m_linkStatus = LS_LINKING_LOOPBACK;
-					writeLinkingTo(m_linkRepeater);
+					writeLinkingTo(m_linkRepeater, LinkEvent::User);
 					triggerInfo();
 					break;
 
 				case LS_LINKING_DPLUS:
 					m_linkRepeater = reflector;
 					CDPlusHandler::relink(this, m_linkRepeater);
-					writeLinkingTo(m_linkRepeater);
+					writeLinkingTo(m_linkRepeater, LinkEvent::User);
 					triggerInfo();
 					break;
 
 				case LS_LINKED_DPLUS:
 					m_linkRepeater = reflector;
 					CDPlusHandler::relink(this, m_linkRepeater);
-					writeLinkedTo(m_linkRepeater);
+					writeLinkedTo(m_linkRepeater, LinkEvent::User);
 					triggerInfo();
 					break;
 
@@ -1939,6 +1948,15 @@ void CRepeaterHandler::unlink(PROTOCOL protocol, const std::string& reflector)
 		CLog::logInfo("Cannot unlink %s because it is fixed", reflector.c_str());
 		return;
 	}
+
+	// Only the matching outgoing link can change this module's dashboard state.
+	// The protocol handler reports completion through linkFailed().
+	if (m_linkRepeater == reflector &&
+	    ((protocol == PROTO_DPLUS && (m_linkStatus == LS_LINKED_DPLUS || m_linkStatus == LS_LINKING_DPLUS)) ||
+	     (protocol == PROTO_DEXTRA && (m_linkStatus == LS_LINKED_DEXTRA || m_linkStatus == LS_LINKING_DEXTRA)) ||
+	     (protocol == PROTO_DCS && (m_linkStatus == LS_LINKED_DCS || m_linkStatus == LS_LINKING_DCS ||
+	                               m_linkStatus == LS_LINKED_LOOPBACK || m_linkStatus == LS_LINKING_LOOPBACK))))
+		m_linkRequest = LinkEvent::UserUnlink;
 
 	switch (protocol) {
 		case PROTO_DPLUS:
@@ -2099,7 +2117,7 @@ void CRepeaterHandler::reflectorCommandHandler(const std::string& callsign, cons
 		m_linkStatus = LS_NONE;
 		m_linkRepeater.clear();
 
-		writeNotLinked();
+		writeNotLinked(LinkEvent::UserUnlink);
 		triggerInfo();
 	} else if (letter == "L") {
 		std::string reflector;
@@ -2145,7 +2163,7 @@ void CRepeaterHandler::reflectorCommandHandler(const std::string& callsign, cons
 						CDExtraHandler::unlink(this, m_linkRepeater);
 
 						m_linkStatus = LS_LINKING_DEXTRA;
-						writeLinkingTo(m_linkRepeater);
+						writeLinkingTo(m_linkRepeater, LinkEvent::User);
 						triggerInfo();
 						break;
 
@@ -2156,7 +2174,7 @@ void CRepeaterHandler::reflectorCommandHandler(const std::string& callsign, cons
 						CDCSHandler::unlink(this, m_linkRepeater);
 
 						m_linkStatus = LS_LINKING_DCS;
-						writeLinkingTo(m_linkRepeater);
+						writeLinkingTo(m_linkRepeater, LinkEvent::User);
 						triggerInfo();
 						break;
 
@@ -2167,21 +2185,21 @@ void CRepeaterHandler::reflectorCommandHandler(const std::string& callsign, cons
 						CDCSHandler::unlink(this, m_linkRepeater);
 
 						m_linkStatus = LS_LINKING_LOOPBACK;
-						writeLinkingTo(m_linkRepeater);
+						writeLinkingTo(m_linkRepeater, LinkEvent::User);
 						triggerInfo();
 						break;
 
 					case LS_LINKING_DPLUS:
 						m_linkRepeater = reflector;
 						CDPlusHandler::relink(this, m_linkRepeater);
-						writeLinkingTo(m_linkRepeater);
+						writeLinkingTo(m_linkRepeater, LinkEvent::User);
 						triggerInfo();
 						break;
 
 					case LS_LINKED_DPLUS:
 						m_linkRepeater = reflector;
 						CDPlusHandler::relink(this, m_linkRepeater);
-						writeLinkedTo(m_linkRepeater);
+						writeLinkedTo(m_linkRepeater, LinkEvent::User);
 						triggerInfo();
 						break;
 
@@ -2209,12 +2227,13 @@ void CRepeaterHandler::linkDExtra(const CIPEndpoint& peer, bool announce)
 		m_linkStatus = LS_NONE;
 		m_linkRepeater.clear();
 		m_linkGateway.clear();
-		writeNotLinked();
+		writeNotLinked(LinkEvent::Failed);
 		triggerInfo();
 		return;
 	}
 
 	m_linkStatus = LS_LINKING_DEXTRA;
+	reportLink(m_linkRequest);
 	if (announce) {
 		if (m_irc != nullptr)
 			m_irc->notifyRepeaterDextraNatTraversal(m_linkRepeater, localPort);
@@ -2231,12 +2250,13 @@ void CRepeaterHandler::linkDPlus(const CIPEndpoint& peer, bool announce)
 		m_linkStatus = LS_NONE;
 		m_linkRepeater.clear();
 		m_linkGateway.clear();
-		writeNotLinked();
+		writeNotLinked(LinkEvent::Failed);
 		triggerInfo();
 		return;
 	}
 
 	m_linkStatus = LS_LINKING_DPLUS;
+	reportLink(m_linkRequest);
 	if (announce) {
 		if (m_irc != nullptr)
 			m_irc->notifyRepeaterDPlusNatTraversal(m_linkRepeater, localPort);
@@ -2251,20 +2271,23 @@ void CRepeaterHandler::linkDCS(const CIPEndpoint& peer, LINK_STATUS status, bool
 		m_linkStatus = LS_NONE;
 		m_linkRepeater.clear();
 		m_linkGateway.clear();
-		writeNotLinked();
+		writeNotLinked(LinkEvent::Failed);
 		triggerInfo();
 		return;
 	}
 
 	m_linkStatus = status;
+	reportLink(m_linkRequest);
 	if (announce) {
 		writeLinkingTo(m_linkRepeater);
 		triggerInfo();
 	}
 }
 
-void CRepeaterHandler::linkInt(const std::string& callsign)
+void CRepeaterHandler::linkInt(const std::string& callsign, LinkEvent request)
 {
+	// Keep the origin until a pending ircDDB lookup resolves.
+	m_linkRequest = request;
 	// Find the repeater to link to
 	std::unique_ptr<CRepeaterData> data(m_cache->findRepeater(callsign));
 	const auto address = data != nullptr ? selectAddress(data->getGatewayData(), data->getProtocol()) : CIPAddress();
@@ -2288,7 +2311,7 @@ void CRepeaterHandler::linkInt(const std::string& callsign)
 				} else {
 					CLog::logInfo("Require D-Plus for linking to %s, but D-Plus is disabled", callsign.c_str());
 					m_linkStatus = LS_NONE;
-					writeNotLinked();
+					writeNotLinked(LinkEvent::Failed);
 					triggerInfo();
 				}
 				break;
@@ -2299,7 +2322,7 @@ void CRepeaterHandler::linkInt(const std::string& callsign)
 				} else {
 					CLog::logInfo("Require DCS for linking to %s, but DCS is disabled", callsign.c_str());
 					m_linkStatus = LS_NONE;
-					writeNotLinked();
+					writeNotLinked(LinkEvent::Failed);
 					triggerInfo();
 				}
 				break;
@@ -2314,7 +2337,7 @@ void CRepeaterHandler::linkInt(const std::string& callsign)
 				} else {
 					CLog::logInfo("Require DExtra for linking to %s, but DExtra is disabled", callsign.c_str());
 					m_linkStatus = LS_NONE;
-					writeNotLinked();
+					writeNotLinked(LinkEvent::Failed);
 					triggerInfo();
 				}
 				break;
@@ -2328,7 +2351,7 @@ void CRepeaterHandler::linkInt(const std::string& callsign)
 			triggerInfo();
 		} else {
 			m_linkStatus = LS_NONE;
-			writeNotLinked();
+			writeNotLinked(LinkEvent::Failed);
 			triggerInfo();
 		}
 	}
@@ -2447,7 +2470,7 @@ void CRepeaterHandler::startupInt()
 					} else {
 						CLog::logInfo("Require D-Plus for linking to %s, but D-Plus is disabled", m_linkRepeater.c_str());
 						m_linkStatus = LS_NONE;
-						writeNotLinked();
+						writeNotLinked(LinkEvent::Failed);
 						triggerInfo();
 					}
 					break;
@@ -2458,7 +2481,7 @@ void CRepeaterHandler::startupInt()
 					} else {
 						CLog::logInfo("Require DCS for linking to %s, but DCS is disabled", m_linkRepeater.c_str());
 						m_linkStatus = LS_NONE;
-						writeNotLinked();
+						writeNotLinked(LinkEvent::Failed);
 						triggerInfo();
 					}
 					break;
@@ -2473,7 +2496,7 @@ void CRepeaterHandler::startupInt()
 					} else {
 						CLog::logInfo("Require DExtra for linking to %s, but DExtra is disabled", m_linkRepeater.c_str());
 						m_linkStatus = LS_NONE;
-						writeNotLinked();
+						writeNotLinked(LinkEvent::Failed);
 						triggerInfo();
 					}
 					break;
@@ -2487,16 +2510,24 @@ void CRepeaterHandler::startupInt()
 				triggerInfo();
 			} else {
 				m_linkStatus = LS_NONE;
-				writeNotLinked();
+				writeNotLinked(LinkEvent::Failed);
 				triggerInfo();
 			}
 		}
 	} else {
-		writeNotLinked();
+		writeNotLinked(LinkEvent::Idle);
 		triggerInfo();
 	}
 }
 
+void CRepeaterHandler::writeLinkingTo(const std::string& callsign, LinkEvent event)
+{
+	reportLink(event);
+	writeLinkingTo(callsign);
+}
+
+// A pending ircDDB lookup has no protocol yet. Once resolved, the link
+// helpers report the event even when the local announcement is skipped.
 void CRepeaterHandler::writeLinkingTo(const std::string &callsign)
 {
 	std::string text;
@@ -2553,8 +2584,10 @@ void CRepeaterHandler::writeLinkingTo(const std::string &callsign)
 #endif
 }
 
-void CRepeaterHandler::writeLinkedTo(const std::string &callsign)
+void CRepeaterHandler::writeLinkedTo(const std::string &callsign, LinkEvent event)
 {
+	reportLink(event);
+
 	std::string text;
 
 	switch (m_language) {
@@ -2609,8 +2642,10 @@ void CRepeaterHandler::writeLinkedTo(const std::string &callsign)
 #endif
 }
 
-void CRepeaterHandler::writeNotLinked()
+void CRepeaterHandler::writeNotLinked(LinkEvent event)
 {
+	reportLink(event);
+
 	std::string text;
 
 	switch (m_language) {
@@ -2667,6 +2702,8 @@ void CRepeaterHandler::writeNotLinked()
 
 void CRepeaterHandler::writeIsBusy(const std::string& callsign)
 {
+	reportLink(LinkEvent::Refused);
+
 	std::string tempText;
 	std::string text;
 
@@ -3020,20 +3057,20 @@ bool CRepeaterHandler::restoreLinks()
 {
 	if (m_linkReconnect == RECONNECT_FIXED) {
 		if (!m_lastReflector.empty()) {
-			linkInt(m_linkStartup);
+			linkInt(m_linkStartup, LinkEvent::Timer);
 			m_lastReflector.clear();
 			return true;
 		}
 	} else if (m_linkReconnect == RECONNECT_NEVER) {
 		if (!m_lastReflector.empty()) {
-			linkInt(m_lastReflector);
+			linkInt(m_lastReflector, LinkEvent::Timer);
 			m_lastReflector.clear();
 			return true;
 		}
 	} else {
 		m_linkReconnectTimer.start();
 		if (!m_lastReflector.empty()) {
-			linkInt(m_lastReflector);
+			linkInt(m_lastReflector, LinkEvent::Timer);
 			m_lastReflector.clear();
 			return true;
 		}
@@ -3066,7 +3103,7 @@ void CRepeaterHandler::readAPRSFrame(CAPRSFrame& frame)
 
 void CRepeaterHandler::setReconnectTimer(RECONNECT reconnect)
 {
-	CLog::logDebug("Reconnect timer set to %s", reconnectToString(reconnect));
+	CLog::logDebug("Reconnect timer set to %s", reconnectToDisplayString(reconnect).c_str());
 	switch (reconnect) {
         case RECONNECT_5MINS:   m_linkReconnectTimer.start( 5U * 60U);  break;
         case RECONNECT_10MINS:  m_linkReconnectTimer.start(10U * 60U);  break;

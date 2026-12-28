@@ -19,6 +19,9 @@
  */
 
 #include <boost/algorithm/string/predicate.hpp>
+#ifdef USE_MQTT
+#include <mosquitto.h>
+#endif
 #include <map>
 #include <vector>
 #include <string>
@@ -141,6 +144,9 @@ bool CDStarGatewayConfig::load()
 		ret = loadRepeaters(cfg) && ret;
 		ret = loadPaths(cfg) && ret;
 		ret = loadHostsFiles(cfg) && ret;
+#ifdef USE_MQTT
+		ret = loadMQTT(cfg) && ret;
+#endif
 		ret = loadLog(cfg) && ret;
 		ret = loadAPRS(cfg) && ret;
 		ret = loadDextra(cfg) && ret;
@@ -193,7 +199,12 @@ bool CDStarGatewayConfig::loadRemote(const CConfig & cfg)
 	ret = cfg.getValue(section, "port", m_remote.port, 1U, 65535U, 4242U) && ret;
 	ret = cfg.getValue(section, "password", m_remote.password, 0, 1024, "") && ret;
 
-	m_remote.enabled = m_remote.enabled && !m_remote.password.empty();
+	// A Pi-Star [Remote Commands] section can enable MQTT without a UDP password.
+	bool available = !m_remote.password.empty();
+#ifdef USE_MQTT
+	available = available || m_mqtt.enabled;
+#endif
+	m_remote.enabled = m_remote.enabled && available;
 
 	return ret;
 }
@@ -249,6 +260,37 @@ bool CDStarGatewayConfig::loadAPRS(const CConfig & cfg)
 	return ret;
 }
 
+#ifdef USE_MQTT
+bool CDStarGatewayConfig::loadMQTT(const CConfig& cfg)
+{
+	m_mqtt = {};
+	if (!cfg.getValue("MQTT", "enabled", m_mqtt.enabled, true))
+		return false;
+	if (!m_mqtt.enabled)
+		return true;
+
+	bool ret = cfg.getValue("MQTT", "address", m_mqtt.address, 0U, 255U, "127.0.0.1");
+	ret = cfg.getValue("MQTT", "port", m_mqtt.port, 1U, 65535U, 1883U) && ret;
+	ret = cfg.getValue("MQTT", "keepalive", m_mqtt.keepalive, 0U, 65535U, 60U) && ret;
+	if (m_mqtt.keepalive > 0U && m_mqtt.keepalive < 5U) {
+		CLog::logError("Configuration error: MQTT.keepalive must be zero or at least 5 seconds");
+		ret = false;
+	}
+	ret = cfg.getValue("MQTT", "authenticate", m_mqtt.authenticate, false) && ret;
+	if (m_mqtt.authenticate) {
+		ret = cfg.getValue("MQTT", "username", m_mqtt.username, 1U, 1024U, "") && ret;
+		ret = cfg.getValue("MQTT", "password", m_mqtt.password, 0U, 1024U, "") && ret;
+	}
+
+	ret = cfg.getValue("MQTT", "name", m_mqtt.name, 0U, 255U, "dstar-gateway") && ret;
+	if (ret && mosquitto_pub_topic_check(m_mqtt.name.c_str()) != MOSQ_ERR_SUCCESS) {
+		CLog::logError("Configuration error: MQTT.name must be a valid MQTT topic prefix");
+		return false;
+	}
+	return ret;
+}
+#endif
+
 bool CDStarGatewayConfig::loadLog(const CConfig & cfg)
 {
 	bool ret = cfg.getValue("log", "path", m_log.logDir, 0, 2048, "/var/log/dstargateway/");
@@ -261,6 +303,14 @@ bool CDStarGatewayConfig::loadLog(const CConfig & cfg)
 
 	ret = CLogConfig::getLevel(cfg, "log", "fileLevel", m_log.fileLevel) && ret;
 	ret = CLogConfig::getLevel(cfg, "log", "displayLevel", m_log.displayLevel) && ret;
+#ifdef USE_MQTT
+	m_log.mqttLevel = LOG_NONE;
+	if (m_mqtt.enabled) {
+		// Keep legacy configurations quiet while retaining Pi-Star's default with [MQTT].
+		const auto defaultLevel = cfg.hasSection("MQTT") ? LOG_INFO : LOG_NONE;
+		ret = CLogConfig::getLevel(cfg, "log", "mqttLevel", m_log.mqttLevel, defaultLevel) && ret;
+	}
+#endif
 
 	ret = cfg.getValue("log", "logIRCDDBTraffic", m_log.logIRCDDBTraffic, false) && ret;
 
@@ -641,6 +691,13 @@ void CDStarGatewayConfig::getXLX(TXLX & xlx) const
 {
 	xlx = m_xlx;
 }
+
+#ifdef USE_MQTT
+void CDStarGatewayConfig::getMQTT(TMQTT& mqtt) const
+{
+	mqtt = m_mqtt;
+}
+#endif
 
 #ifdef USE_GPSD
 void CDStarGatewayConfig::getGPSD(TGPSD & gpsd) const

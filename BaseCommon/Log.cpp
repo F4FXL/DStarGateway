@@ -1,6 +1,6 @@
 
 /*
- *   Copyright (c) 2021 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -17,8 +17,7 @@
  *   Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
  */
 
-#include <ctime>
-#include <sstream>
+#include <utility>
 #include <cassert>
 
 #include "Log.h"
@@ -28,8 +27,9 @@ bool CLog::m_addedTargets(false);
 std::recursive_mutex CLog::m_targetsMutex;
 std::vector<CLogTarget *> CLog::m_targets = { new CLogConsoleTarget(LOG_DEBUG) };
 std::string CLog::m_prevMsg = "";
-uint CLog::m_prevMsgCount = 0U;
-uint CLog::m_repeatThreshold = 2U;
+LOG_SEVERITY CLog::m_prevSeverity = LOG_NONE;
+unsigned int CLog::m_prevMsgCount = 0U;
+unsigned int CLog::m_repeatThreshold = 2U;
 
 
 void CLog::addTarget(CLogTarget* target)
@@ -56,19 +56,44 @@ void CLog::finalise()
 
     m_targets.clear();
     m_prevMsg.clear();
+    m_prevSeverity = LOG_NONE;
     m_prevMsgCount = 0;
 }
 
-uint& CLog::getRepeatThreshold()
+unsigned int& CLog::getRepeatThreshold()
 {
     return CLog::m_repeatThreshold;
 }
 
-void CLog::getTimeStamp(std::string & s)
+void CLog::writeLog(LOG_SEVERITY severity, std::string message)
 {
-    std::time_t now= std::time(0);
-    std::tm* now_tm= std::gmtime(&now);
-    char buf[64];
-    std::strftime(buf, 42, "%Y-%m-%d %T", now_tm);
-    s = std::string(buf);
+    // The historical prefix protected leading spaces from trimming.
+    boost::trim_right_if(message, boost::is_any_of(" \t\r\n"));
+    const bool repeated = severity == m_prevSeverity && message == m_prevMsg;
+    if (repeated && m_repeatThreshold > 0U) {
+        ++m_prevMsgCount;
+        if (m_prevMsgCount >= m_repeatThreshold)
+            return;
+    }
+
+    if (!repeated && m_repeatThreshold > 0U && m_prevMsgCount >= m_repeatThreshold) {
+        // Keep the existing summary level and filtering rules.
+        dispatch({std::chrono::system_clock::now(), severity,
+                  CStringUtils::string_format("Previous message repeated %u times",
+                                             m_prevMsgCount - m_repeatThreshold + 1U)});
+        m_prevMsgCount = 0U;
+    }
+
+    TLogEntry entry{std::chrono::system_clock::now(), severity, std::move(message)};
+    dispatch(entry);
+    m_prevSeverity = severity;
+    m_prevMsg = std::move(entry.message);
+}
+
+void CLog::dispatch(const TLogEntry& entry)
+{
+    for (auto target : m_targets) {
+        if (entry.severity >= target->getLevel())
+            target->printLog(entry);
+    }
 }

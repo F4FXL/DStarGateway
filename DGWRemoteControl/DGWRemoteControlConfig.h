@@ -30,6 +30,11 @@ typedef struct {
 	bool m_preferIPv6;
     unsigned int m_port; 
     std::string m_password;
+    std::string m_transport;
+#ifdef USE_MQTT
+    std::string m_username;
+    std::string m_prefix;
+#endif
 } TRemoteGateway;
 
 class CDGWRemoteControlConfig

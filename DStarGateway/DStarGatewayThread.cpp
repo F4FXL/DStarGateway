@@ -57,6 +57,11 @@
 #include "StringUtils.h"
 #include "HostsFilesManager.h"
 #include "HostsFileDownloader.h"
+#ifdef USE_MQTT
+#include "MQTTEvents.h"
+#include "RemoteMQTTHandler.h"
+#include <memory>
+#endif
 
 const std::string LOOPBACK_ADDRESS("127.0.0.1");
 
@@ -192,7 +197,7 @@ void* CDStarGatewayThread::Entry()
 
 	// Only offer families for which this protocol actually opened a socket.
 	const auto selection = [this](const auto* handler) {
-		uint8_t flags = IPS_NONE;
+		unsigned char flags = IPS_NONE;
 		if (handler != nullptr && !m_gatewayAddress.empty() && handler->supports(CIPAddress("127.0.0.1")))
 			flags |= IPS_IPV4;
 		if (handler != nullptr && !m_gatewayAddress6.empty() && handler->supports(CIPAddress("::1")))
@@ -320,15 +325,27 @@ void* CDStarGatewayThread::Entry()
 	CCCSHandler::setHost(m_ccsHost);
 #endif
 
-	if (m_remoteEnabled && !m_remotePassword.empty() && m_remotePort > 0U) {
-		m_remote = new CRemoteHandler(m_remotePassword, m_remotePort, m_gatewayAddress, m_gatewayAddress6);
-		bool res = m_remote->open();
-		if (!res) {
-			delete m_remote;
-			m_remote = NULL;
-		}
+	if (m_remoteEnabled) {
+#ifdef USE_MQTT
+		if (m_mqtt != nullptr)
+			m_remote = new CRemoteMQTTHandler(*m_mqtt);
+		else
+#endif
+			m_remote = new CRemoteHandler();
+
+		// A failed UDP bind must not prevent MQTT commands.
+		if (!m_remotePassword.empty() && !m_remote->openUDP(m_remotePassword, m_remotePort, m_gatewayAddress, m_gatewayAddress6))
+			CLog::logWarning("Remote control: cannot open UDP port %u", m_remotePort);
 	}
 
+#ifdef USE_MQTT
+	std::unique_ptr<CMQTTEvents> events;
+	if (m_mqtt != nullptr) {
+		events = std::make_unique<CMQTTEvents>(*m_mqtt);
+		CRepeaterHandler::setLinkEvents(events.get());
+		events->process();
+	}
+#endif
 	CRepeaterHandler::startup();
 
 #ifdef USE_CALLSIGN_SERVER
@@ -379,6 +396,10 @@ void* CDStarGatewayThread::Entry()
 
 			CHostsFilesManager::clock(ms);
 			CRepeaterHandler::clock(ms);
+#ifdef USE_MQTT
+			if (events)
+				events->process();
+#endif
 			CG2Handler::clock(ms);
 			CDExtraHandler::clock(ms);
 			CDPlusHandler::clock(ms);
@@ -438,6 +459,12 @@ void* CDStarGatewayThread::Entry()
 
 	CLog::logInfo("Stopping the DStar Gateway thread");
 	CHostsFilesManager::waitForUpdate();
+
+#ifdef USE_MQTT
+	CRepeaterHandler::setLinkEvents(nullptr);
+	if (events)
+		events->stop();
+#endif
 
 	// Unlink from all reflectors
 	CDExtraHandler::unlink();

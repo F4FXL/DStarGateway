@@ -55,18 +55,26 @@ inline const char* reconnectToString(RECONNECT r) {
     switch (r) {
         case RECONNECT_NEVER:     return "never";
         case RECONNECT_FIXED:     return "fixed";
-        case RECONNECT_5MINS:     return "5 minutes";
-        case RECONNECT_10MINS:    return "10 minutes";
-        case RECONNECT_15MINS:    return "15 minutes";
-        case RECONNECT_20MINS:    return "20 minutes";
-        case RECONNECT_25MINS:    return "25 minutes";
-        case RECONNECT_30MINS:    return "30 minutes";
-        case RECONNECT_60MINS:    return "60 minutes";
-        case RECONNECT_90MINS:    return "90 minutes";
-        case RECONNECT_120MINS:   return "120 minutes";
-        case RECONNECT_180MINS:   return "180 minutes";
+        case RECONNECT_5MINS:     return "5";
+        case RECONNECT_10MINS:    return "10";
+        case RECONNECT_15MINS:    return "15";
+        case RECONNECT_20MINS:    return "20";
+        case RECONNECT_25MINS:    return "25";
+        case RECONNECT_30MINS:    return "30";
+        case RECONNECT_60MINS:    return "60";
+        case RECONNECT_90MINS:    return "90";
+        case RECONNECT_120MINS:   return "120";
+        case RECONNECT_180MINS:   return "180";
         default:                  return "unknown";
     }
+}
+
+// Link commands use a single token. Logs and MQTT Repeater replies include the unit.
+inline std::string reconnectToDisplayString(RECONNECT r) {
+    std::string value = reconnectToString(r);
+    if (value.front() >= '0' && value.front() <= '9')
+        value += " minutes";
+    return value;
 }
 
 enum DIRECTION {

@@ -1,5 +1,5 @@
 /*
- *   Copyright (c) 2021-2022 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -18,20 +18,28 @@
 
 #pragma once
 
+#include <chrono>
 #include <string>
 
 #include "LogSeverity.h"
+
+struct TLogEntry {
+    std::chrono::system_clock::time_point timestamp;
+    LOG_SEVERITY severity;
+    std::string message;
+};
 
 class CLogTarget
 {
 public:
     CLogTarget(LOG_SEVERITY logLevel);
     virtual ~CLogTarget();
-    void printLog(const std::string& msg);
+    void printLog(const TLogEntry& entry);
     LOG_SEVERITY getLevel() { return m_logLevel; }
 
 protected:
-    virtual void printLogInt(const std::string& msg) = 0;
+    static std::string formatLogLine(const TLogEntry& entry);
+    virtual void printLogInt(const TLogEntry& entry) = 0;
 
 private:
     LOG_SEVERITY m_logLevel;

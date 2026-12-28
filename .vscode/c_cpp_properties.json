@@ -13,7 +13,11 @@
                 "${workspaceFolder}/BaseCommon/",
                 "${workspaceFolder}/BaseCommon"
             ],
-            "defines": [],
+            "defines": [
+                "USE_MQTT=1",
+                "USE_GPSD=1",
+                "DEBUG_DSTARGW"
+            ],
             "compilerPath": "/bin/g++",
             "cStandard": "gnu17",
             "cppStandard": "gnu++17",

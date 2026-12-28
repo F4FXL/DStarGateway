@@ -25,5 +25,5 @@ class CConfig;
 
 class CLogConfig {
 public:
-    static bool getLevel(const CConfig& cfg, const std::string& section, const std::string& key, LOG_SEVERITY& level);
+    static bool getLevel(const CConfig& cfg, const std::string& section, const std::string& key, LOG_SEVERITY& level, LOG_SEVERITY defaultLevel = LOG_INFO);
 };

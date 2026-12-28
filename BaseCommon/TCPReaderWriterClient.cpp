@@ -163,7 +163,7 @@ bool CTCPReaderWriterClient::open(IPV6_SOURCE_PREFERENCE source)
 		return false;
 
 	// Resolve again after a disconnect, including rotating APRS-IS hostnames.
-	uint8_t flags = CNetUtils::bindFamilies(m_impl->local4, m_impl->local6);
+	unsigned char flags = CNetUtils::bindFamilies(m_impl->local4, m_impl->local6);
 	if (m_impl->preferIPv6)
 		flags |= IPS_PREFER_IPV6;
 	auto candidates = CIPAddress::resolve(m_impl->host);

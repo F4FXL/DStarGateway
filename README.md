@@ -17,6 +17,7 @@
   - [3.5. Building](#35-building)
       - [3.5.0.1. Build With GPSD Support](#3501-build-with-gpsd-support)
       - [3.5.0.2. Debug Build](#3502-debug-build)
+      - [3.5.0.3. Build With MQTT Support](#3503-build-with-mqtt-support)
   - [3.6. Installing](#36-installing)
   - [3.7. Configuring](#37-configuring)
     - [3.7.1. Enable dual stack](#371-enable-dual-stack)
@@ -102,9 +103,16 @@ sudo apt install build-essential libcurl4-openssl-dev libboost-dev bind9-host nl
 Use Boost 1.69 or newer for header-only Boost.Asio and Boost.System.
 
 If you are going to build with gpsd support, also install libgps-dev
-```
+```bash
 sudo apt install libgps-dev
 ```
+
+For MQTT builds, install `libmosquitto-dev`. Only the MQTT tests require
+`python3-jsonschema` (jsonschema 4 or later for JSON Schema Draft 2020-12).
+```bash
+sudo apt install libmosquitto-dev
+```
+
 ## 3.5. Building
 Regular building
 ```
@@ -119,6 +127,25 @@ make USE_GPSD=1
 make ENABLE_DEBUG=1
 ```
 Debug builds use libdl and addr2line for stack traces.
+#### 3.5.0.3. Build With MQTT Support
+
+MQTT is optional. The default build needs no Mosquitto development files.
+On Debian or Ubuntu, install the client library for an MQTT build.
+
+```bash
+sudo apt install libmosquitto-dev
+make clean
+make USE_MQTT=1
+```
+
+Run `make clean` when switching build options. Use the same options for the
+build, tests and installation. You can combine `USE_MQTT=1` with `USE_GPSD=1`
+and `ENABLE_DEBUG=1`. CircleCI builds and tests all eight combinations.
+
+MQTT builds connect by default, even without an `[MQTT]` section.
+Set `enabled=false` in `[MQTT]` to disable the connection. See the
+[MQTT guide](docs/MQTT.md) for configuration, topics and message examples.
+
 ## 3.6. Installing
 The program is meant to run as a systemd service. All bits an pieces are provided.
 ```
@@ -325,6 +352,18 @@ sudo apt install libgtest-dev libgmock-dev
 make run-tests
 ```
 
+To check the [MQTT schema and examples](docs/MQTT.md#15-testing) without
+building the gateway, run
+
+```sh
+sudo apt install python3-jsonschema
+make test-mqtt-schema
+```
+
+If the distribution provides jsonschema 3.x, follow the
+[virtual environment instructions](docs/MQTT.md#15-testing).
+With MQTT enabled, `make USE_MQTT=1 run-tests` includes the schema tests.
+
 # 6. Used ports
 
 | Service | Transport | IPv4 | IPv6 |
@@ -359,8 +398,11 @@ set `address6` to a non-temporary local IPv6 address and restart the gateway.
 This also restricts other services using that setting. Update it if your
 provider changes the prefix.
 
-RemoteControl is disabled by default. When enabled, restrict its configured
-UDP port (default 4242) to trusted clients on both families.
+RemoteControl is disabled by default. `[Remote]` (alias `[Remote Commands]`)
+controls both UDP and MQTT. A blank password disables UDP only. **If Remote is
+enabled, upgrading to an MQTT build enables [MQTT commands](docs/MQTT.md#16-remote-commands)
+unless you explicitly disable MQTT.**
+Restrict publish access to `<name>/command` on the broker before upgrading.
 [DGWRemoteControl](DGWRemoteControl/README.md) has its own address preference.
 [DGWTimeServer](DGWTimeServer/README.md) selects the G2 port from the destination.
 [DGWVoiceTransmit and DGWTextTransmit](DGWVoiceTransmit/README.md) always send to
@@ -369,6 +411,7 @@ local tools cannot reach that socket.
 
 # 7. Version History
 ## 7.1. Version 1.1
+- [**Improvement**] Add MQTT support! DStargateway can now be used as a drop in replacement inside PiStar, providing all added functionality like messaging, seamless NAT Traversal, dual stack. ([#78](https://github.com/F4FXL/DStarGateway/issues/78))
 - [**Improvement**] Restore dummy repeater support ([#83](https://github.com/F4FXL/DStarGateway/issues/83))
 - [**Improvement**] DstarGateway is now able to start by reading a PiStar configuration file. Yet, it keeps its own APRS configuration to preserve messaging. The ```Voice``` option is ignored for now. ([#80](https://github.com/F4FXL/DStarGateway/issues/80))
 - [**Bugfix**] Host files not periodically refreshed ([#82](https://github.com/F4FXL/DStarGateway/issues/82))

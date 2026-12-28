@@ -1,101 +1,85 @@
-# Use the latest 2.1 version of CircleCI pipeline process engine.
-# See: https://circleci.com/docs/2.0/configuration-reference
 version: 2.1
 
-# Define a job to be invoked later in a workflow.
-# See: https://circleci.com/docs/2.0/configuration-reference/#jobs
 jobs:
-  build-dstargateway-debug-gps:
-    # Specify the execution environment. You can specify an image from Dockerhub or use one of our Convenience Images from CircleCI's Developer Hub.
-    # See: https://circleci.com/docs/2.0/configuration-reference/#docker-machine-macos-windows-executor
+  focal_build:
+    parameters: &build_parameters
+      debug:
+        type: integer
+      gpsd:
+        type: integer
+      mqtt:
+        type: integer
     docker:
-      - image: cimg/base:stable
-    # Add steps to the job
-    # See: https://circleci.com/docs/2.0/configuration-reference/#steps
+      - image: cimg/base:stable-20.04
+    environment: &build_environment
+      ENABLE_DEBUG: "<< parameters.debug >>"
+      USE_GPSD: "<< parameters.gpsd >>"
+      USE_MQTT: "<< parameters.mqtt >>"
     steps:
       - checkout
       - run:
           name: Install dependencies
           command: |
+            packages=(libgtest-dev libgmock-dev libcurl4-openssl-dev libboost-dev nlohmann-json3-dev)
+            if [ "$USE_GPSD" = 1 ]; then packages+=(libgps-dev); fi
+            if [ "$USE_MQTT" = 1 ]; then packages+=(libmosquitto-dev python3-venv); fi
             sudo apt-get update
-            sudo apt-get -y install libgtest-dev libgmock-dev libcurl4-openssl-dev libboost-dev nlohmann-json3-dev libgps-dev
+            sudo apt-get -y install "${packages[@]}"
+            if [ "$USE_MQTT" = 1 ]; then
+              # Ubuntu Focal ships jsonschema 3.2 without Draft 2020-12.
+              python3 -m venv "$HOME/mqtt-tests"
+              "$HOME/mqtt-tests/bin/python" -m pip install 'jsonschema==4.23.0'
+            fi
+      - run: &build
+          name: Build
+          command: make all tests -j3
       - run:
-          name: "Build"
-          command: "make ENABLE_DEBUG=1 USE_GPSD=1"
-      - run:
-          name: "Run Tests"
-          command: "make run-tests ENABLE_DEBUG=1 USE_GPSD=1"
+          name: Run tests
+          command: |
+            if [ "$USE_MQTT" = 1 ]; then source "$HOME/mqtt-tests/bin/activate"; fi
+            make run-tests
 
-  build-dstargateway-gps:
-    # Specify the execution environment. You can specify an image from Dockerhub or use one of our Convenience Images from CircleCI's Developer Hub.
-    # See: https://circleci.com/docs/2.0/configuration-reference/#docker-machine-macos-windows-executor
+  alpine_build:
+    parameters: *build_parameters
     docker:
-      - image: cimg/base:stable
-    # Add steps to the job
-    # See: https://circleci.com/docs/2.0/configuration-reference/#steps
+      # Match the Alpine userland of Pi-Star OS.
+      - image: alpine:3.24
+    environment: *build_environment
     steps:
+      - run:
+          name: Install checkout tools
+          shell: /bin/sh -e
+          command: apk add --no-cache bash ca-certificates git openssh-client-default tar gzip
       - checkout
       - run:
           name: Install dependencies
+          shell: /bin/bash -eo pipefail
           command: |
-            sudo apt-get update
-            sudo apt-get -y install libgtest-dev libgmock-dev libcurl4-openssl-dev libboost-dev nlohmann-json3-dev libgps-dev
+            packages=(build-base linux-headers gtest-dev curl-dev boost-dev nlohmann-json)
+            if [ "$USE_GPSD" = 1 ]; then packages+=(gpsd-dev); fi
+            if [ "$USE_MQTT" = 1 ]; then packages+=(mosquitto-dev py3-jsonschema); fi
+            apk add --no-cache "${packages[@]}"
+      - run: *build
       - run:
-          name: "Build"
-          command: "make USE_GPSD=1"
-      - run:
-          name: "Run Tests"
-          command: "make run-tests USE_GPSD=1"
+          name: Run tests
+          command: make run-tests
 
-  build-dstargateway-debug:
-    # Specify the execution environment. You can specify an image from Dockerhub or use one of our Convenience Images from CircleCI's Developer Hub.
-    # See: https://circleci.com/docs/2.0/configuration-reference/#docker-machine-macos-windows-executor
-    docker:
-      - image: cimg/base:stable
-    # Add steps to the job
-    # See: https://circleci.com/docs/2.0/configuration-reference/#steps
-    steps:
-      - checkout
-      - run:
-          name: Install dependencies
-          command: |
-            sudo apt-get update
-            sudo apt-get -y install libgtest-dev libgmock-dev libcurl4-openssl-dev libboost-dev nlohmann-json3-dev
-      - run:
-          name: "Build"
-          command: "make ENABLE_DEBUG=1"
-      - run:
-          name: "Run Tests"
-          command: "make run-tests ENABLE_DEBUG=1"
-
-  build-dstargateway-noopt:
-    # Specify the execution environment. You can specify an image from Dockerhub or use one of our Convenience Images from CircleCI's Developer Hub.
-    # See: https://circleci.com/docs/2.0/configuration-reference/#docker-machine-macos-windows-executor
-    docker:
-      - image: cimg/base:stable
-    # Add steps to the job
-    # See: https://circleci.com/docs/2.0/configuration-reference/#steps
-    steps:
-      - checkout
-      - run:
-          name: Install dependencies
-          command: |
-            sudo apt-get update
-            sudo apt-get -y install libgtest-dev libgmock-dev libcurl4-openssl-dev libboost-dev nlohmann-json3-dev
-      - run:
-          name: "Build"
-          command: "make"
-      - run:
-          name: "Run Tests"
-          command: "make run-tests"
-
-# Invoke jobs via workflows
-# See: https://circleci.com/docs/2.0/configuration-reference/#workflows
 workflows:
   dstar-gateway-workflow:
     jobs:
-      - build-dstargateway-debug-gps
-      - build-dstargateway-gps
-      - build-dstargateway-debug
-      - build-dstargateway-noopt
-
+      - focal_build: {name: focal_build_debug, debug: 1, gpsd: 0, mqtt: 0}
+      - focal_build: {name: focal_build_debug_mqtt, debug: 1, gpsd: 0, mqtt: 1}
+      - focal_build: {name: focal_build_debug_gps, debug: 1, gpsd: 1, mqtt: 0}
+      - focal_build: {name: focal_build_debug_gps_mqtt, debug: 1, gpsd: 1, mqtt: 1}
+      - focal_build: {name: focal_build_release, debug: 0, gpsd: 0, mqtt: 0}
+      - focal_build: {name: focal_build_release_mqtt, debug: 0, gpsd: 0, mqtt: 1}
+      - focal_build: {name: focal_build_release_gps, debug: 0, gpsd: 1, mqtt: 0}
+      - focal_build: {name: focal_build_release_gps_mqtt, debug: 0, gpsd: 1, mqtt: 1}
+      - alpine_build: {name: alpine_build_debug, debug: 1, gpsd: 0, mqtt: 0}
+      - alpine_build: {name: alpine_build_debug_mqtt, debug: 1, gpsd: 0, mqtt: 1}
+      - alpine_build: {name: alpine_build_debug_gps, debug: 1, gpsd: 1, mqtt: 0}
+      - alpine_build: {name: alpine_build_debug_gps_mqtt, debug: 1, gpsd: 1, mqtt: 1}
+      - alpine_build: {name: alpine_build_release, debug: 0, gpsd: 0, mqtt: 0}
+      - alpine_build: {name: alpine_build_release_mqtt, debug: 0, gpsd: 0, mqtt: 1}
+      - alpine_build: {name: alpine_build_release_gps, debug: 0, gpsd: 1, mqtt: 0}
+      - alpine_build: {name: alpine_build_release_gps_mqtt, debug: 0, gpsd: 1, mqtt: 1}

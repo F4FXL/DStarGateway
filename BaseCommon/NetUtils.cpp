@@ -53,9 +53,9 @@ bool CNetUtils::isUsableDestination(const CIPAddress& address)
     return address.isValid() && address != any4 && address != any6 && address != broadcast;
 }
 
-uint8_t CNetUtils::bindFamilies(const CIPAddress& local4, const CIPAddress& local6)
+unsigned char CNetUtils::bindFamilies(const CIPAddress& local4, const CIPAddress& local6)
 {
-    uint8_t flags = IPS_NONE;
+    unsigned char flags = IPS_NONE;
     if (local4.isIPv4())
         flags |= IPS_IPV4;
     if (local6.isIPv6())
@@ -63,7 +63,7 @@ uint8_t CNetUtils::bindFamilies(const CIPAddress& local4, const CIPAddress& loca
     return flags;
 }
 
-CIPAddress CNetUtils::selectAddress(const std::vector<CIPAddress>& addresses, uint8_t flags)
+CIPAddress CNetUtils::selectAddress(const std::vector<CIPAddress>& addresses, unsigned char flags)
 {
     const auto preferred = (flags & IPS_PREFER_IPV6)
         ? CIPAddress::Family::IPv6 : CIPAddress::Family::IPv4;
@@ -82,7 +82,7 @@ CIPAddress CNetUtils::selectAddress(const std::vector<CIPAddress>& addresses, ui
     return fallback;
 }
 
-CIPAddress CNetUtils::selectAddress(const CIPAddress& address4, const CIPAddress& address6, uint8_t flags)
+CIPAddress CNetUtils::selectAddress(const CIPAddress& address4, const CIPAddress& address6, unsigned char flags)
 {
     const bool use4 = (flags & IPS_IPV4) && address4.isIPv4() && isUsableDestination(address4);
     const bool use6 = (flags & IPS_IPV6) && address6.isIPv6() && isUsableDestination(address6);

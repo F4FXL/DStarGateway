@@ -25,7 +25,7 @@
 
 class CIPAddress {
 public:
-	enum class Family : uint8_t { Invalid, IPv4, IPv6 };
+	enum class Family : unsigned char { Invalid, IPv4, IPv6 };
 
 	CIPAddress() = default;
 	// Numeric literals only. An invalid literal produces an invalid address.
@@ -49,7 +49,7 @@ public:
 
 private:
 	friend class CAsioAddress;
-	std::array<uint8_t, 16> m_bytes{};
+	std::array<unsigned char, 16> m_bytes{};
 	uint32_t m_scope{0U};
 	Family m_family{Family::Invalid};
 };

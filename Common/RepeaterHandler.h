@@ -26,6 +26,7 @@
 #include "RemoteRepeaterData.h"
 #include "G2ProtocolHandlerPool.h"
 #include "ReflectorCallback.h"
+#include "LinkEvents.h"
 #include "RepeaterCallback.h"
 #include "AnnouncementUnit.h"
 #ifdef USE_STARNET
@@ -68,8 +69,9 @@ public:
 	static void setLocalAddress(const std::string& address4, const std::string& address6 = "");
 	static void setG2HandlerPool(CG2ProtocolHandlerPool* handler);
 	static void setIRC(CIRCDDB* irc);
-	static void setIPSelection(DSTAR_PROTOCOL protocol, uint8_t flags);
+	static void setIPSelection(DSTAR_PROTOCOL protocol, unsigned char flags);
 	static CIPAddress selectAddress(const CGatewayData& gateway, DSTAR_PROTOCOL protocol);
+	static void setLinkEvents(ILinkEvents* events) { m_linkEvents = events; }
 	static void setCache(CCacheManager* cache);
 	static void setGateway(const std::string& gateway);
 	static void setLanguage(TEXT_LANG language);
@@ -154,13 +156,14 @@ protected:
 	void clockInt(unsigned int ms);
 
 private:
+	static ILinkEvents*       m_linkEvents;
 	static unsigned int       m_maxRepeaters;
 	static CRepeaterHandler** m_repeaters;
 
 	static std::string  m_localAddress4;
 	static std::string  m_localAddress6;
 	static CG2ProtocolHandlerPool* m_g2HandlerPool;
-	static std::map<DSTAR_PROTOCOL, uint8_t> m_ipSelection;
+	static std::map<DSTAR_PROTOCOL, unsigned char> m_ipSelection;
 	static CCacheManager* m_cache;
 	static std::string  m_gateway;
 	static CIRCDDB*  m_irc;
@@ -247,6 +250,7 @@ private:
 
 	// Link info
 	LINK_STATUS               m_linkStatus;
+	LinkEvent                 m_linkRequest = LinkEvent::Startup;
 	std::string                  m_linkRepeater;
 	std::string                  m_linkGateway;
 	RECONNECT                 m_linkReconnect;
@@ -307,14 +311,16 @@ private:
 	void sendToIncoming(const CAMBEData& data);
 
 	void writeIsBusy(const std::string& callsign);
-	void writeLinkedTo(const std::string& callsign);
+	void writeLinkedTo(const std::string& callsign, LinkEvent event);
+	void writeLinkingTo(const std::string& callsign, LinkEvent event);
 	void writeLinkingTo(const std::string& callsign);
-	void writeNotLinked();
+	void writeNotLinked(LinkEvent event);
 
 	void sendHeard(const std::string& text = "");
 	void sendStats();
 
-	void linkInt(const std::string& callsign);
+	void reportLink(LinkEvent event) const;
+	void linkInt(const std::string& callsign, LinkEvent request = LinkEvent::User);
 	void linkDPlus(const CIPEndpoint& peer, bool announce);
 	void linkDCS(const CIPEndpoint& peer, LINK_STATUS status, bool announce);
 	void linkDExtra(const CIPEndpoint& peer, bool announce);

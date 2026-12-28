@@ -20,7 +20,9 @@
 #ifndef	RemoteHandler_H
 #define	RemoteHandler_H
 
+#include <memory>
 #include <string>
+#include <vector>
 
 #include "RemoteProtocolHandler.h"
 #include "Timer.h"
@@ -28,28 +30,27 @@
 
 class CRemoteHandler {
 public:
-	CRemoteHandler(const std::string& password, unsigned int port, const std::string& address4 = "0.0.0.0", const std::string& address6 = "");
-	~CRemoteHandler();
+	virtual ~CRemoteHandler() = default;
 
-	bool open();
-
-	void process();
-
+	bool openUDP(const std::string& password, unsigned int port, const std::string& address4, const std::string& address6);
+	virtual void process();
 	void close();
 
+protected:
+	std::vector<std::string> getCallsigns() const;
+	std::unique_ptr<CRemoteRepeaterData> getRepeaterInfo(const std::string& callsign) const;
+	bool link(const std::string& callsign, RECONNECT reconnect, const std::string& reflector);
+	bool unlink(const std::string& callsign, PROTOCOL protocol, const std::string& reflector);
+
 private:
-	std::string               m_password;
-	CRemoteProtocolHandler m_handler;
-	unsigned int           m_random;
+	std::string m_password;
+	std::unique_ptr<CRemoteProtocolHandler> m_handler;
+	unsigned int m_random = 0U;
 
 	void sendCallsigns();
 	void sendRepeater(const std::string& callsign);
 #if USE_STARNET
 	void sendStarNetGroup(const std::string& callsign);
-#endif
-	void link(const std::string& callsign, RECONNECT reconnect, const std::string& reflector, bool respond);
-	void unlink(const std::string& callsign, PROTOCOL protocol, const std::string& reflector);
-#if USE_STARNET
 	void logoff(const std::string& callsign, const std::string& user);
 #endif
 };

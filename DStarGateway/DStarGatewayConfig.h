@@ -103,11 +103,14 @@ typedef struct {
 
 typedef struct {
 	std::string logDir;
+#ifdef USE_MQTT
+	LOG_SEVERITY mqttLevel;
+#endif
 	LOG_SEVERITY displayLevel;
 	LOG_SEVERITY fileLevel;
 	std::string fileRoot;
 	bool fileRotate;
-	uint repeatThreshold;
+	unsigned int repeatThreshold;
 	bool logIRCDDBTraffic;
 } TLog;
 
@@ -153,6 +156,19 @@ typedef struct {
 	std::string password;
 } TRemote;
 
+#ifdef USE_MQTT
+typedef struct {
+	bool enabled;
+	std::string address;
+	unsigned int port;
+	unsigned int keepalive;
+	bool authenticate;
+	std::string username;
+	std::string password;
+	std::string name;
+} TMQTT;
+#endif
+
 #ifdef USE_GPSD
 typedef struct {
 	std::string m_address;
@@ -187,6 +203,9 @@ public:
 	void getDCS(TDCS & dcs) const;
 	void getRemote(TRemote & remote) const;
 	void getXLX(TXLX & xlx) const;
+#ifdef USE_MQTT
+	void getMQTT(TMQTT& mqtt) const;
+#endif
 #ifdef USE_GPSD
 	void getGPSD(TGPSD & gpsd) const;
 #endif
@@ -209,6 +228,9 @@ private:
 	bool loadDCS(const CConfig & cfg);
 	bool loadRemote(const CConfig & cfg);
 	bool loadXLX(const CConfig & cfg);
+#ifdef USE_MQTT
+	bool loadMQTT(const CConfig& cfg);
+#endif
 #ifdef USE_GPSD
 	bool loadGPSD(const CConfig & cfg);
 #endif
@@ -228,6 +250,9 @@ private:
 	TRemote m_remote;
 	TXLX m_xlx;
 	TLog m_log;
+#ifdef USE_MQTT
+	TMQTT m_mqtt;
+#endif
 #ifdef USE_GPSD
 	TGPSD m_gpsd;
 #endif

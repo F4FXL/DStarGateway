@@ -34,6 +34,9 @@
 #include "DStarGatewayDefs.h"
 #include "DStarGatewayConfig.h"
 #include "DStarGatewayApp.h"
+#ifdef USE_MQTT
+#include "LogMQTTTarget.h"
+#endif
 #include "Version.h"
 #include "IRCDDBMultiClient.h"
 #include "IRCDDBClient.h"
@@ -176,6 +179,10 @@ void CDStarGatewayApp::run()
 {
 	m_thread->Run();
 	m_thread->Wait();
+#ifdef USE_MQTT
+	if (m_mqtt)
+		m_mqtt->stop();
+#endif
 	CLog::logInfo("exiting\n");
 	CLog::finalise();
 }
@@ -388,8 +395,15 @@ bool CDStarGatewayApp::createThread()
 	// Setup Remote
 	TRemote remoteConfig;
 	m_config->getRemote(remoteConfig);
-	CLog::logInfo("Remote enabled: %d, port %u", int(remoteConfig.enabled), remoteConfig.port);
+	CLog::logInfo("Remote control enabled: %d", int(remoteConfig.enabled));
 	m_thread->setRemote(remoteConfig.enabled, remoteConfig.password, remoteConfig.port);
+
+#ifdef USE_MQTT
+	TMQTT mqtt{};
+	m_config->getMQTT(mqtt);
+	if (mqtt.enabled)
+		m_mqtt = std::make_unique<CMQTTConnection>(mqtt, remoteConfig.enabled);
+#endif
 
 	// Get final things ready
 	m_thread->setIcomRepeaterHandler(repeaterProtocolFactory.getIcomProtocolHandler());
@@ -399,6 +413,16 @@ bool CDStarGatewayApp::createThread()
 	m_thread->setEchoEnabled(true);
 	m_thread->setDTMFEnabled(true);
 	m_thread->setLog(true);
+
+#ifdef USE_MQTT
+	// Start only after all gateway components have been configured successfully.
+	if (m_mqtt) {
+		m_thread->setMQTT(m_mqtt.get());
+		if (log.mqttLevel != LOG_NONE)
+			CLog::addTarget(new CLogMQTTTarget(log.mqttLevel, *m_mqtt));
+		m_mqtt->start();
+	}
+#endif
 
 	return true;
 }

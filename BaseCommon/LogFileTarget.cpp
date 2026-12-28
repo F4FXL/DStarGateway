@@ -1,5 +1,5 @@
 /*
- *   Copyright (c) 2021-2022 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -93,8 +93,9 @@ void CLogFileTarget::printLogIntRotate(const std::string& msg)
         return;
     }
 }
-void CLogFileTarget::printLogInt(const std::string& msg)
+void CLogFileTarget::printLogInt(const TLogEntry& entry)
 {
+    const std::string msg = formatLogLine(entry);
     m_file.seekp(0, std::ios::end);
     if(m_rotate)
         printLogIntRotate(msg);
