@@ -105,6 +105,7 @@ m_dtmfEnabled(true),
 m_logEnabled(false),
 m_ddModeEnabled(false),
 m_lastStatus(IS_DISABLED),
+m_lastConnected(0U),
 m_statusTimer1(1000U, 1U),		// 1 second
 m_statusTimer2(1000U, 1U),		// 1 second
 m_remoteEnabled(false),
@@ -761,8 +762,8 @@ void CDStarGatewayThread::processIrcDDB()
 {
 	// Once per second
 	if (m_statusTimer2.hasExpired()) {
-		int status = m_irc->getConnectionState();
-		switch (status) {
+		const auto status = m_irc->getConnectionStatus();
+		switch (status.state) {
 			case 0:
 			case 10:
 				if (m_lastStatus != IS_DISCONNECTED) {
@@ -771,8 +772,8 @@ void CDStarGatewayThread::processIrcDDB()
 				}
 				break;
 			case 7:
-				if (m_lastStatus != IS_CONNECTED) {
-					CLog::logInfo("[ircDDB overall] Connected to ircDDB");
+				if (m_lastStatus != IS_CONNECTED || m_lastConnected != status.connected) {
+					CLog::logInfo("[ircDDB overall] Connected to ircDDB (%zu/%zu)", status.connected, status.total);
 					m_lastStatus = IS_CONNECTED;
 				}
 				break;
@@ -784,6 +785,7 @@ void CDStarGatewayThread::processIrcDDB()
 				break;
 		}
 
+		m_lastConnected = status.connected;
 		m_statusTimer2.start();
 	}
 

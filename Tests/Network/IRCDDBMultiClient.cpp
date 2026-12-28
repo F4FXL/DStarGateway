@@ -107,6 +107,30 @@ public:
 	int getConnectionState() override { return state; }
 };
 
+TEST(IRCDDBMultiClient, CountOnlySynchronizedNetworks)
+{
+	auto* first = new NetworkState;
+	auto* second = new NetworkState;
+	CIRCDDBMultiClient networks({first, second});
+	auto check = [&](int state, unsigned int connected) {
+		const auto status = networks.getConnectionStatus();
+		EXPECT_EQ(state, status.state) << "The count must agree with the overall state.";
+		EXPECT_EQ(connected, status.connected) << "Only fully synchronized networks should count.";
+		EXPECT_EQ(2U, status.total) << "Offline networks should remain in the total.";
+	};
+
+	check(0, 0U);
+	first->state = 7;
+	second->state = 6;
+	check(7, 1U);
+	second->state = 7;
+	check(7, 2U);
+	first->state = 10;
+	check(7, 1U);
+	second->state = 0;
+	check(10, 0U);
+}
+
 TEST(IRCDDBMultiClient, OverallStateFollowsAvailableNetworks)
 {
 	auto* first = new NetworkState;
