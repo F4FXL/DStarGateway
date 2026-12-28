@@ -44,7 +44,6 @@
 #include "StatusData.h"
 #include "DCSHandler.h"
 #include "DTGHandler.h"
-#include "DTGProtocolHandlerPool.h"
 #include "DDHandler.h"
 #include "G2Handler.h"
 #include "HeardData.h"
@@ -86,6 +85,7 @@ m_dummyRepeaterHandler(nullptr),
 m_dextraPool(nullptr),
 m_dplusPool(nullptr),
 m_dcsPool(nullptr),
+m_dtgPool(nullptr),
 m_g2HandlerPool(nullptr),
 m_outgoingAprsHandler(nullptr),
 m_incomingAprsHandler(nullptr),
@@ -251,8 +251,8 @@ void* CDStarGatewayThread::Entry()
 	}
 
 	// The pool outlives the module sessions destroyed by CRepeaterHandler::finalise().
-	CDTGProtocolHandlerPool dtgPool(m_gatewayAddress, m_gatewayAddress6, m_preferIPv6 ? IPS_DUAL_PREFER_IPV6 : IPS_DUAL_PREFER_IPV4);
-	CDTGHandler::setDTGProtocolHandlerPool(&dtgPool);
+	m_dtgPool = new CDTGProtocolHandlerPool(m_gatewayAddress, m_gatewayAddress6, m_preferIPv6 ? IPS_DUAL_PREFER_IPV6 : IPS_DUAL_PREFER_IPV4);
+	CDTGHandler::setDTGProtocolHandlerPool(m_dtgPool);
 
 	CG2Handler::setG2ProtocolHandlerPool(m_g2HandlerPool);
 	CG2Handler::setHeaderLogger(headerLogger);
@@ -548,6 +548,8 @@ void* CDStarGatewayThread::Entry()
 	CG2Handler::finalise();
 	CRepeaterHandler::finalise();
 	CDTGHandler::setDTGProtocolHandlerPool(nullptr);
+	delete m_dtgPool;
+	m_dtgPool = nullptr;
 #ifdef USE_STARNET
 	CStarNetHandler::finalise();
 #endif
