@@ -43,6 +43,7 @@
 #include "HeaderData.h"
 #include "StatusData.h"
 #include "DCSHandler.h"
+#include "DTGHandler.h"
 #include "DDHandler.h"
 #include "G2Handler.h"
 #include "HeardData.h"
@@ -282,11 +283,13 @@ void* CDStarGatewayThread::Entry()
 	CRepeaterHandler::setEchoEnabled(m_echoEnabled);
 	CRepeaterHandler::setDTMFEnabled(m_dtmfEnabled);
 	if (m_whiteList != NULL) {
+		CDTGHandler::setWhiteList(m_whiteList);
 		CDExtraHandler::setWhiteList(m_whiteList);
 		CDPlusHandler::setWhiteList(m_whiteList);
 		CDCSHandler::setWhiteList(m_whiteList);
 	}
 	if (m_blackList != NULL) {
+		CDTGHandler::setBlackList(m_blackList);
 		CDExtraHandler::setBlackList(m_blackList);
 		CDPlusHandler::setBlackList(m_blackList);
 		CDCSHandler::setBlackList(m_blackList);
@@ -460,6 +463,11 @@ void* CDStarGatewayThread::Entry()
 
 	CLog::logInfo("Stopping the DStar Gateway thread");
 	CRepeaterHandler::stopDTG();
+	CDTGHandler::setWhiteList(nullptr);
+	CDTGHandler::setBlackList(nullptr);
+	CDExtraHandler::setWhiteList(nullptr);
+	CDPlusHandler::setWhiteList(nullptr);
+	CDCSHandler::setWhiteList(nullptr);
 	CHostsFilesManager::waitForUpdate();
 
 #ifdef USE_MQTT

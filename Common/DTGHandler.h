@@ -18,14 +18,18 @@
 
 #pragma once
 
+#include "DStarDefines.h"
 #include "DTGNetwork.h"
 #include "DTGPacket.h"
 #include "HeaderData.h"
 #include "Timer.h"
 #include "UDPReaderWriter.h"
+#include "CallsignList.h"
+#include "RepeaterCallback.h"
 #include <future>
 #include <string>
 #include <vector>
+
 
 // One session per DV module, driven by the gateway thread.
 class CDTGHandler {
@@ -33,10 +37,14 @@ public:
 	CDTGHandler(const std::string& module, const TDTG& network, const TDTGInfo& info,
 	            const std::string& address4, const std::string& address6, IP_SELECTION selection);
 
+	static void setWhiteList(const CCallsignList* list);
+	static void setBlackList(const CCallsignList* list);
 	static bool isGroupCall(const std::string& yourCall);
 	bool writeHeader(const CHeaderData& header);
 	bool writeAMBE(const CAMBEData& frame);
 	void resetStream();
+	void setDestination(IRepeaterCallback& destination) { m_destination = &destination; }
+	void endVoice();
 
 	void start();
 	void clock(unsigned int ms);
@@ -53,13 +61,22 @@ private:
 	void retry();
 	void stop();
 	void process(const CDTGPacket& packet);
+	void processVoice(const CDTGPacket& packet);
 	void sendControl(DTG_PACKET_TYPE type);
 	void sendInfo();
+
+	static const CCallsignList* m_whiteList;
+	static const CCallsignList* m_blackList;
 
 	const std::string m_module;
 	const TDTG m_network;
 	TDTGInfo m_info;
 	CHeaderData m_txHeader;
+	IRepeaterCallback* m_destination = nullptr;
+	unsigned int m_rxStream = 0U;
+	CHeaderData m_rxHeader;
+	unsigned int m_rxSeq = 0U;
+	CTimer m_rxTimer{1000U, NETWORK_TIMEOUT};
 	CUDPReaderWriter m_socket;
 	const IP_SELECTION m_selection;
 	CIPEndpoint m_server;

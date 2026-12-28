@@ -121,7 +121,7 @@ const unsigned int  G2_DV_PORT_IPV4 = 40000U;
 const unsigned int  G2_DV_PORT_IPV6 = 9011U;
 const unsigned int  G2_DD_PORT  = 40001U;
 
-const unsigned int NETWORK_TIMEOUT  = 2U;		// Network timeout for G2, CCS, DCS, DExtra, and D-Plus
+const unsigned int NETWORK_TIMEOUT  = 2U;		// Network timeout for G2, CCS, DCS, DExtra, D-Plus and DTG
 const unsigned int REPEATER_TIMEOUT = 2U;		// Repeater timeout
 const unsigned int REPLY_TIME       = 2U;		// The turnaround time for version, echo, audio prompts
 
@@ -151,7 +151,8 @@ enum AUDIO_SOURCE {
 	AS_DCS,
 	AS_DUP,
 	AS_VERSION,
-	AS_CCS
+	AS_CCS,
+	AS_DTG
 };
 
 enum DSTAR_RX_STATE {

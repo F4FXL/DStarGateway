@@ -65,6 +65,9 @@ Digest authenticate(const std::string& password, const std::array<unsigned char,
 }
 }
 
+const CCallsignList* CDTGHandler::m_whiteList = nullptr;
+const CCallsignList* CDTGHandler::m_blackList = nullptr;
+
 CDTGHandler::CDTGHandler(const std::string& module, const TDTG& network, const TDTGInfo& info,
                          const std::string& address4, const std::string& address6, IP_SELECTION selection) :
 m_module(module),
@@ -73,6 +76,16 @@ m_info(info),
 m_socket(address4, address6, 0U, 0U),
 m_selection(selection)
 {
+}
+
+void CDTGHandler::setWhiteList(const CCallsignList* list)
+{
+	m_whiteList = list;
+}
+
+void CDTGHandler::setBlackList(const CCallsignList* list)
+{
+	m_blackList = list;
 }
 
 bool CDTGHandler::isGroupCall(const std::string& yourCall)
@@ -187,6 +200,7 @@ void CDTGHandler::retry()
 
 void CDTGHandler::stop()
 {
+	endVoice();
 	resetStream();
 	m_timer.stop();
 	m_poll.stop();
@@ -284,9 +298,74 @@ void CDTGHandler::process(const CDTGPacket& packet)
 
 	if (isLinked() && (type == DTG_POLL || type == DTG_VOICE || type == DTG_TEXT)) {
 		m_timer.start();
-		if (type == DTG_TEXT)
+		if (type == DTG_VOICE && m_destination != nullptr)
+			processVoice(packet);
+		else if (type == DTG_TEXT)
 			CLog::logInfo("DTG %s: %s", m_module.c_str(), packet.getText().c_str());
 	}
+}
+
+void CDTGHandler::processVoice(const CDTGPacket& packet)
+{
+	CHeaderData header;
+	CAMBEData frame;
+	if (!packet.getVoice(header, frame))
+		return;
+
+	// Each VOICE packet carries MY, including late entry and sync frames.
+	const auto my = header.getMyCall1();
+	if ((m_whiteList != nullptr && !m_whiteList->isInList(my)) ||
+	    (m_blackList != nullptr && m_blackList->isInList(my))) {
+			CLog::logWarning("DTG %s: ignoring VOICE from %s (access denied)", m_module.c_str(), my.c_str());
+			return;
+		}
+
+	const unsigned int stream = frame.getId();
+	if (m_rxStream == 0U) {
+		// Every packet carries a full header, even when joining mid-stream.
+		if (frame.isEnd())
+			return;
+
+		// Keep the original header for sync repeats. The controller rewrites its copy.
+		header.setId(CHeaderData::createId());
+		m_rxHeader = header;
+		if (!m_destination->process(header, DIR_OUTGOING, AS_DTG))
+			return;
+
+		m_rxStream = stream;
+		CLog::logInfo("DTG %s: %s to %s", m_module.c_str(), my.c_str(), m_rxHeader.getYourCall().c_str());
+	} else if (stream != m_rxStream) {
+		return;
+	} else if (frame.getSeq() == 0U && !frame.isEnd()) {
+		// Homebrew controllers expect a duplicate header at each sync.
+		header = m_rxHeader;
+		m_destination->process(header, DIR_OUTGOING, AS_DUP);
+	}
+
+	m_rxSeq = frame.getSeq();
+	m_rxTimer.start();
+	frame.setId(m_rxHeader.getId());
+	m_destination->process(frame, DIR_OUTGOING, AS_DTG);
+	if (frame.isEnd()) {
+		m_rxTimer.stop();
+		m_rxStream = 0U;
+	}
+}
+
+void CDTGHandler::endVoice()
+{
+	if (m_rxStream == 0U)
+		return;
+
+	// Close the RF stream on timeout, session loss or local RF takeover.
+	CAMBEData end;
+	end.setId(m_rxHeader.getId());
+	end.setSeq((m_rxSeq + 1U) % 21U);
+	end.setData(END_PATTERN_BYTES, DV_FRAME_LENGTH_BYTES);
+	end.setEnd(true);
+	m_destination->process(end, DIR_OUTGOING, AS_DTG);
+	m_rxTimer.stop();
+	m_rxStream = 0U;
 }
 
 void CDTGHandler::clock(unsigned int ms)
@@ -305,6 +384,10 @@ void CDTGHandler::clock(unsigned int ms)
 		}
 		return;
 	}
+
+	m_rxTimer.clock(ms);
+	if (m_rxTimer.hasExpired())
+		endVoice();
 
 	m_timer.clock(ms);
 	m_poll.clock(ms);
@@ -363,6 +446,7 @@ void CDTGHandler::disconnect()
 		return;
 	}
 
+	endVoice();
 	resetStream();
 	m_poll.stop();
 	m_state = DISCONNECTING;

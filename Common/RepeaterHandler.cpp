@@ -419,6 +419,7 @@ void CRepeaterHandler::setDTG(const TDTG& network, GATEWAY_TYPE type, const std:
 	info.description2 = m_description2;
 	info.url = m_url;
 	m_dtg = std::make_unique<CDTGHandler>(m_rptCallsign, network, info, m_localAddress4, m_localAddress6, selection);
+	m_dtg->setDestination(*this);
 }
 
 void CRepeaterHandler::stopDTG()
@@ -640,8 +641,10 @@ void CRepeaterHandler::processRepeater(CHeaderData& header)
 	const bool gateway = m_rptCall2 == m_gwyCallsign || m_rptCall2 == m_gateway;
 	const bool local = m_rptCall2 == m_rptCallsign || m_rptCall2 == "        ";
 	const bool dtg = m_dtg && (gateway || local) && CDTGHandler::isGroupCall(m_yourCall);
-	if (m_dtg)
+	if (m_dtg) {
+		m_dtg->endVoice();
 		m_dtg->resetStream();
+	}
 
 #ifdef USE_CCS
 	if (!dtg) {
@@ -1257,6 +1260,9 @@ bool CRepeaterHandler::process(CHeaderData& header, DIRECTION, AUDIO_SOURCE sour
 	if(m_incomingAprsHandler != nullptr)
 		m_incomingAprsHandler->writeHeader(m_rptCallsign, header);
 
+	if (source == AS_DTG)
+		return true;
+
 	sendToIncoming(header);
 
 #ifdef USE_CCS
@@ -1298,6 +1304,9 @@ bool CRepeaterHandler::process(CAMBEData& data, DIRECTION, AUDIO_SOURCE source)
 
 	if(m_incomingAprsHandler != nullptr)
 		m_incomingAprsHandler->writeData(m_rptCallsign, data);
+
+	if (source == AS_DTG)
+		return true;
 
 	sendToIncoming(data);
 
