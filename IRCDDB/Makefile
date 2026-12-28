@@ -2,8 +2,8 @@ SRCS = $(wildcard *.cpp)
 OBJS = $(SRCS:.cpp=.o)
 DEPS = $(SRCS:.cpp=.d)
 
-IRCDDB.a: $(OBJS) ../VersionInfo/GitVersion.h ../BaseCommon/BaseCommon.a
-	$(AR) rcs IRCDDB.a $(OBJS)
+IRCDDB.a: $(OBJS) ../VersionInfo/VersionInfo.a ../BaseCommon/BaseCommon.a
+	$(AR) rcs IRCDDB.a $(OBJS) ../VersionInfo/VersionInfo.a
 
 %.o : %.cpp
 	$(CC) -I../BaseCommon -I../VersionInfo $(CPPFLAGS) -MMD -MD -c $< -o $@
@@ -14,4 +14,4 @@ clean:
 	$(RM) *.o *.d IRCDDB.a
 
 ../BaseCommon/BaseCommon.a:
-../VersionInfo/GitVersion.h:
+../VersionInfo/VersionInfo.a:

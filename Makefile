@@ -49,7 +49,7 @@ all: DStarGateway/dstargateway  DGWRemoteControl/dgwremotecontrol DGWTextTransmi
 APRS/APRS.a: BaseCommon/BaseCommon.a FORCE
 	$(MAKE) -C APRS
 
-Common/Common.a: VersionInfo/GitVersion.h APRS/APRS.a BaseCommon/BaseCommon.a FORCE
+Common/Common.a: VersionInfo/VersionInfo.a APRS/APRS.a BaseCommon/BaseCommon.a FORCE
 	$(MAKE) -C Common
 
 BaseCommon/BaseCommon.a: FORCE
@@ -58,25 +58,25 @@ BaseCommon/BaseCommon.a: FORCE
 DStarBase/DStarBase.a: BaseCommon/BaseCommon.a FORCE
 	$(MAKE) -C DStarBase
 
-DStarGateway/dstargateway :  VersionInfo/GitVersion.h $(OBJS) APRS/APRS.a Common/Common.a DStarBase/DStarBase.a IRCDDB/IRCDDB.a BaseCommon/BaseCommon.a FORCE
+DStarGateway/dstargateway :  VersionInfo/VersionInfo.a $(OBJS) APRS/APRS.a Common/Common.a DStarBase/DStarBase.a IRCDDB/IRCDDB.a BaseCommon/BaseCommon.a FORCE
 	$(MAKE) -C DStarGateway
 
-DGWRemoteControl/dgwremotecontrol: VersionInfo/GitVersion.h $(OBJS) DStarBase/DStarBase.a BaseCommon/BaseCommon.a FORCE
+DGWRemoteControl/dgwremotecontrol: VersionInfo/VersionInfo.a $(OBJS) DStarBase/DStarBase.a BaseCommon/BaseCommon.a FORCE
 	$(MAKE) -C DGWRemoteControl
 
-DGWTextTransmit/dgwtexttransmit: VersionInfo/GitVersion.h $(OBJS) DStarBase/DStarBase.a BaseCommon/BaseCommon.a FORCE
+DGWTextTransmit/dgwtexttransmit: VersionInfo/VersionInfo.a $(OBJS) DStarBase/DStarBase.a BaseCommon/BaseCommon.a FORCE
 	$(MAKE) -C DGWTextTransmit
 
-DGWTimeServer/dgwtimeserver: VersionInfo/GitVersion.h $(OBJS) DStarBase/DStarBase.a BaseCommon/BaseCommon.a FORCE
+DGWTimeServer/dgwtimeserver: VersionInfo/VersionInfo.a $(OBJS) DStarBase/DStarBase.a BaseCommon/BaseCommon.a FORCE
 	$(MAKE) -C DGWTimeServer
 
-DGWVoiceTransmit/dgwvoicetransmit: VersionInfo/GitVersion.h $(OBJS) DStarBase/DStarBase.a BaseCommon/BaseCommon.a FORCE
+DGWVoiceTransmit/dgwvoicetransmit: VersionInfo/VersionInfo.a $(OBJS) DStarBase/DStarBase.a BaseCommon/BaseCommon.a FORCE
 	$(MAKE) -C DGWVoiceTransmit
 
-IRCDDB/IRCDDB.a: VersionInfo/GitVersion.h BaseCommon/BaseCommon.a FORCE
+IRCDDB/IRCDDB.a: VersionInfo/VersionInfo.a BaseCommon/BaseCommon.a FORCE
 	$(MAKE) -C IRCDDB
 
-VersionInfo/GitVersion.h: FORCE
+VersionInfo/VersionInfo.a: FORCE
 	$(MAKE) -C VersionInfo
 
 .PHONY: clean
@@ -149,7 +149,7 @@ removehostfiles :
 	@rm -f $(DATA_DIR)/DPlus_Hosts.txt
 
 .PHONY: tests run-tests test-mqtt-schema test-mqtt-events
-tests : VersionInfo/GitVersion.h $(OBJS) APRS/APRS.a Common/Common.a DStarBase/DStarBase.a IRCDDB/IRCDDB.a BaseCommon/BaseCommon.a FORCE
+tests : VersionInfo/VersionInfo.a $(OBJS) APRS/APRS.a Common/Common.a DStarBase/DStarBase.a IRCDDB/IRCDDB.a BaseCommon/BaseCommon.a FORCE
 	@$(MAKE) -C Tests dstargateway_tests
 
 test-mqtt-schema:

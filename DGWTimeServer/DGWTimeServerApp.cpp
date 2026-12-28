@@ -27,14 +27,14 @@
 #endif
 
 #include "DGWTimeServerApp.h"
-#include "Version.h"
+#include "VersionInfo.h"
 #include "Log.h"
 #include "Daemon.h"
 #include "LogConsoleTarget.h"
 #include "LogFileTarget.h"
 
 CDGWTimeServerApp * CDGWTimeServerApp::g_app = nullptr;
-const std::string BANNER_1 = CStringUtils::string_format("%s v%s Copyright (C) %s\n", APPLICATION_NAME.c_str(), LONG_VERSION.c_str(),  VENDOR_NAME.c_str());
+const std::string BANNER_1 = CStringUtils::string_format("%s v%s Copyright (C) %s\n", CVersionInfo::getProductName().c_str(), CVersionInfo::getLongVersion().c_str(),  CVersionInfo::getVendorName().c_str());
 const std::string BANNER_2 = "DGWTimeServer comes with ABSOLUTELY NO WARRANTY; see the LICENSE for details.\n";
 const std::string BANNER_3 = "This is free software, and you are welcome to distribute it under certain conditions that are discussed in the LICENSE file.\n\n";
 

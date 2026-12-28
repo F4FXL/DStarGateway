@@ -2,7 +2,7 @@ SRCS = $(wildcard *.cpp)
 OBJS = $(SRCS:.cpp=.o)
 DEPS = $(SRCS:.cpp=.d)
 
-Common.a: $(OBJS) ../APRS/APRS.a ../BaseCommon/BaseCommon.a ../DStarBase/DStarBase.a ../IRCDDB/IRCDDB.a ../VersionInfo/GitVersion.h
+Common.a: $(OBJS) ../VersionInfo/VersionInfo.a ../APRS/APRS.a ../BaseCommon/BaseCommon.a ../DStarBase/DStarBase.a ../IRCDDB/IRCDDB.a ../VersionInfo/VersionInfo.a
 	$(AR) rcs Common.a $(OBJS)
 
 %.o : %.cpp
@@ -17,4 +17,4 @@ clean:
 ../BaseCommon/BaseCommon.a:
 ../DStarBase/DStarBase.a:
 ../IRCDDB/IRCDDB.a:
-../VersionInfo/GitVersion.h:
+../VersionInfo/VersionInfo.a:

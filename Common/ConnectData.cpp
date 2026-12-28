@@ -25,7 +25,7 @@
 
 #include "ConnectData.h"
 #include "DStarDefines.h"
-#include "Version.h"
+#include "VersionInfo.h"
 #include "Utils.h"
 #include "Log.h"
 
@@ -341,16 +341,16 @@ unsigned int CConnectData::getDCSData(unsigned char *data, unsigned int length) 
 				char shtml[512];
 				switch (m_gatewayType) {
 					case GT_HOTSPOT:
-						snprintf(shtml, 512, HTML, "hotspot.jpg", "HOTSPOT", VERSION.c_str());
+						snprintf(shtml, 512, HTML, "hotspot.jpg", "HOTSPOT", CVersionInfo::getVersion().c_str());
 						break;
 					case GT_DONGLE:
-						snprintf(shtml, 512, HTML, "dongle.jpg", "DONGLE", VERSION.c_str());
+						snprintf(shtml, 512, HTML, "dongle.jpg", "DONGLE", CVersionInfo::getVersion().c_str());
 						break;
 					case GT_SMARTGROUP:
-						snprintf(shtml, 512, HTML, "hf.jpg", "Smart Group", VERSION.c_str());
+						snprintf(shtml, 512, HTML, "hf.jpg", "Smart Group", CVersionInfo::getVersion().c_str());
 						break;
 					default:
-						snprintf(shtml, 512, HTML, "hf.jpg", "REPEATER", VERSION.c_str());
+						snprintf(shtml, 512, HTML, "hf.jpg", "REPEATER", CVersionInfo::getVersion().c_str());
 						break;
 				}
 				std::string html(shtml);
@@ -415,7 +415,7 @@ unsigned int CConnectData::getCCSData(unsigned char *data, unsigned int length) 
 				data[18U] = '@';
 
 				std::string text("ircDDB_GW-");
-				text += VERSION.substr(0, 8);
+				text += CVersionInfo::getVersion().substr(0, 8);
 
 				for (unsigned int i = 0U; i < text.size(); i++)
 					data[19U + i] = text.at(i);

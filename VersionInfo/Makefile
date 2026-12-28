@@ -1,3 +1,10 @@
+SRCS = $(wildcard *.cpp)
+OBJS = $(SRCS:.cpp=.o)
+DEPS = $(SRCS:.cpp=.d)
+
+VersionInfo.a: GitVersion.h $(OBJS) 
+	$(AR) rcs VersionInfo.a $(OBJS)
+
 GitVersion.h : FORCE 
 ifneq ("$(wildcard ../.git/index)","")
 	@echo "#pragma once" > /tmp/$@
