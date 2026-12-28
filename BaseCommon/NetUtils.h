@@ -29,6 +29,8 @@ public:
     // Best effort, before bind. Explicit local addresses are never overridden.
     static void preferPublicIPv6(int fd, const CIPAddress& local);
     static bool isUsableDestination(const CIPAddress& address);
+    // Check local UDP routing and source selection only. No datagram is sent.
+    static bool hasRoute(const CIPAddress& destination, const CIPAddress& localAddress);
     static unsigned char bindFamilies(const CIPAddress& local4, const CIPAddress& local6);
     // Keep resolver order within each family. Return an invalid address if none is usable.
     static CIPAddress selectAddress(const std::vector<CIPAddress>& addresses, unsigned char flags);

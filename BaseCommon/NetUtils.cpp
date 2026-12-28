@@ -18,7 +18,11 @@
  */
 
 #include "NetUtils.h"
+#include "AsioAddress.h"
 #include "Log.h"
+
+#include <boost/asio/ip/udp.hpp>
+#include <boost/asio/ip/v6_only.hpp>
 
 #include <cerrno>
 #include <cstring>
@@ -51,6 +55,37 @@ bool CNetUtils::isUsableDestination(const CIPAddress& address)
 {
     static const CIPAddress any4("0.0.0.0"), any6("::"), broadcast("255.255.255.255");
     return address.isValid() && address != any4 && address != any6 && address != broadcast;
+}
+
+bool CNetUtils::hasRoute(const CIPAddress& destination, const CIPAddress& localAddress)
+{
+    if (!isUsableDestination(destination) || destination.getFamily() != localAddress.getFamily())
+        return false;
+
+    using boost::asio::ip::udp;
+    boost::asio::io_context context;
+    udp::socket probe(context);
+    boost::system::error_code ec;
+    const udp::endpoint local(CAsioAddress::toNative(localAddress), 0U);
+    probe.open(local.protocol(), ec);
+    if (ec)
+        return false;
+
+    if (localAddress.isIPv6()) {
+        probe.set_option(boost::asio::ip::v6_only(true), ec);
+        if (ec)
+            return false;
+        preferPublicIPv6(probe.native_handle(), localAddress);
+    }
+
+    probe.bind(local, ec);
+    if (ec)
+        return false;
+
+    // UDP connect asks the kernel for a route without contacting a service.
+    // Use the discard port as a placeholder for this address-only check.
+    probe.connect(udp::endpoint(CAsioAddress::toNative(destination), 9U), ec);
+    return !ec;
 }
 
 unsigned char CNetUtils::bindFamilies(const CIPAddress& local4, const CIPAddress& local6)
