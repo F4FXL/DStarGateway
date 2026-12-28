@@ -149,9 +149,9 @@ bool CUDPReaderWriter::openWithIPv4Fallback(IPV6_SOURCE_PREFERENCE source)
 	return openSockets(true, source);
 }
 
-uint8_t CUDPReaderWriter::getIPFamilies() const
+unsigned char CUDPReaderWriter::getIPFamilies() const
 {
-	uint8_t flags = IPS_NONE;
+	unsigned char flags = IPS_NONE;
 	if (isIPv4Open())
 		flags |= IPS_IPV4;
 	if (isIPv6Open())

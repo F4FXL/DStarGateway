@@ -36,8 +36,8 @@ private:
     static std::recursive_mutex m_targetsMutex;
     static std::string m_prevMsg;
     static LOG_SEVERITY m_prevSeverity;
-    static uint m_prevMsgCount;
-    static uint m_repeatThreshold;
+    static unsigned int m_prevMsgCount;
+    static unsigned int m_repeatThreshold;
 
     static void writeLog(LOG_SEVERITY severity, std::string message);
     static void dispatch(const TLogEntry& entry);
@@ -45,7 +45,7 @@ private:
 public:
     static void addTarget(CLogTarget *target);
     static void finalise();
-    static uint &getRepeatThreshold();
+    static unsigned int &getRepeatThreshold();
 
     template <typename... Args>
     static void logTrace(const std::string &f, Args... args)

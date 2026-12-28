@@ -52,7 +52,7 @@ std::string                  CRepeaterHandler::m_localAddress4("0.0.0.0");
 std::string                  CRepeaterHandler::m_localAddress6;
 CG2ProtocolHandlerPool*       CRepeaterHandler::m_g2HandlerPool = NULL;
 CIRCDDB*                  CRepeaterHandler::m_irc = NULL;
-std::map<DSTAR_PROTOCOL, uint8_t> CRepeaterHandler::m_ipSelection;
+std::map<DSTAR_PROTOCOL, unsigned char> CRepeaterHandler::m_ipSelection;
 CCacheManager*            CRepeaterHandler::m_cache = NULL;
 std::string                  CRepeaterHandler::m_gateway;
 TEXT_LANG                 CRepeaterHandler::m_language = TL_ENGLISH_UK;
@@ -268,7 +268,7 @@ void CRepeaterHandler::setG2HandlerPool(CG2ProtocolHandlerPool* handler)
 	m_g2HandlerPool = handler;
 }
 
-void CRepeaterHandler::setIPSelection(DSTAR_PROTOCOL protocol, uint8_t flags)
+void CRepeaterHandler::setIPSelection(DSTAR_PROTOCOL protocol, unsigned char flags)
 {
 	m_ipSelection[protocol] = flags;
 }
@@ -276,7 +276,7 @@ void CRepeaterHandler::setIPSelection(DSTAR_PROTOCOL protocol, uint8_t flags)
 CIPAddress CRepeaterHandler::selectAddress(const CGatewayData& gateway, DSTAR_PROTOCOL protocol)
 {
 	const auto it = m_ipSelection.find(protocol);
-	const uint8_t flags = it == m_ipSelection.end() ? uint8_t(IPS_IPV4) : it->second;
+	const unsigned char flags = it == m_ipSelection.end() ? (unsigned char)IPS_IPV4 : it->second;
 	return CNetUtils::selectAddress(gateway.getAddress4(), gateway.getAddress6(), flags);
 }
 

@@ -110,7 +110,7 @@ typedef struct {
 	LOG_SEVERITY fileLevel;
 	std::string fileRoot;
 	bool fileRotate;
-	uint repeatThreshold;
+	unsigned int repeatThreshold;
 	bool logIRCDDBTraffic;
 } TLog;
 

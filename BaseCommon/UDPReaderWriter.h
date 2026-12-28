@@ -41,7 +41,7 @@ public:
 	bool openWithIPv4Fallback(IPV6_SOURCE_PREFERENCE source = IPV6_SOURCE_DEFAULT);
 	bool isIPv4Open() const;
 	bool isIPv6Open() const;
-	uint8_t getIPFamilies() const;
+	unsigned char getIPFamilies() const;
 	void close();
 	// Primary port (IPv4 when both are configured), or its request before binding.
 	unsigned int getPort() const;

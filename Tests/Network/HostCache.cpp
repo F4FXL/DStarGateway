@@ -73,7 +73,7 @@ TEST(HostCache, GatewaySnapshotKeepsBothFamilies)
 	ASSERT_TRUE(cache.updateHost("XLX208 G", {ipv4}, DP_DCS, false));
 	EXPECT_EQ(gateway.getAddress4(), ipv4);
 	EXPECT_EQ(gateway.getAddress6(), ipv6) << "A snapshot must survive a directory refresh.";
-	for (uint8_t flags = 0; flags <= IPS_DUAL_PREFER_IPV6; ++flags) {
+	for (unsigned char flags = 0; flags <= IPS_DUAL_PREFER_IPV6; ++flags) {
 		EXPECT_EQ(CNetUtils::selectAddress(ipv4, ipv6, flags), CNetUtils::selectAddress({ipv6, ipv4}, flags))
 			<< "A pair must follow the same policy as DNS candidates.";
 	}

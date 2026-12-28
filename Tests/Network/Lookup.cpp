@@ -128,7 +128,7 @@ TEST(Lookup, SelectionFlagsDoNotEnableExtraFamilies)
 {
 	const CIPAddress v4("192.0.2.17"), v6("2001:db8::17");
 	const std::vector<CIPAddress> candidates{v6, v4};
-	uint8_t flags = IPS_PREFER_IPV6;
+	unsigned char flags = IPS_PREFER_IPV6;
 	EXPECT_FALSE(CNetUtils::selectAddress(candidates, flags).isValid())
 		<< "A preference without an enabled family must not select a destination.";
 	flags |= IPS_IPV6;

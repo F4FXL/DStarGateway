@@ -197,7 +197,7 @@ void* CDStarGatewayThread::Entry()
 
 	// Only offer families for which this protocol actually opened a socket.
 	const auto selection = [this](const auto* handler) {
-		uint8_t flags = IPS_NONE;
+		unsigned char flags = IPS_NONE;
 		if (handler != nullptr && !m_gatewayAddress.empty() && handler->supports(CIPAddress("127.0.0.1")))
 			flags |= IPS_IPV4;
 		if (handler != nullptr && !m_gatewayAddress6.empty() && handler->supports(CIPAddress("::1")))

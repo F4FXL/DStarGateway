@@ -27,7 +27,7 @@ enum IPV6_SOURCE_PREFERENCE {
 };
 
 // Family flags enable candidates. A preference alone never enables a family.
-enum IP_SELECTION : uint8_t {
+enum IP_SELECTION : unsigned char {
 	IPS_NONE             = 0,
 	IPS_IPV4             = 1U << 0,
 	IPS_IPV6             = 1U << 1,

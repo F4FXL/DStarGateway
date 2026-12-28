@@ -121,7 +121,7 @@ bool CG2ProtocolHandlerPool::traverseNat(const std::string& host, bool preferIPv
 {
     // An IRC prefix can contain a literal or a hostname. Only use open sockets.
     const auto candidates = CIPAddress::resolve(host);
-    uint8_t flags = m_socket.getIPFamilies();
+    unsigned char flags = m_socket.getIPFamilies();
     if (preferIPv6)
         flags |= IPS_PREFER_IPV6;
     const auto destination = CNetUtils::selectAddress(candidates, flags);
