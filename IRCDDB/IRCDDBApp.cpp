@@ -83,7 +83,8 @@ class IRCDDBAppPrivate
 {
 public:
 	IRCDDBAppPrivate()
-	: m_tablePattern("^[0-9]$")
+	: m_state(0)
+	, m_tablePattern("^[0-9]$")
 	, m_datePattern("^20[0-9][0-9]-((1[0-2])|(0[1-9]))-((3[01])|([12][0-9])|(0[1-9]))$")
 	, m_timePattern("^((2[0-3])|([01][0-9])):[0-5][0-9]:[0-5][0-9]$")
 	, m_dbPattern("^[0-9A-Z_]{8}$")
@@ -136,7 +137,6 @@ IRCDDBApp::IRCDDBApp(const std::string& u_chan)
 	: m_d(new IRCDDBAppPrivate)
 	, m_maxTime((time_t)time(0) - (time_t)(60 * 24 * 60 * 60)) // look 60 days in the past
 {
-	m_d->m_state = 0;
 	m_d->m_sendQ = NULL;
 	m_d->m_initReady = false;
 
