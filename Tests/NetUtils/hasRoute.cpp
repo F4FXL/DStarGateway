@@ -26,10 +26,8 @@
 TEST(NetUtils_hasRoute, IPv4Loopback)
 {
     const CIPAddress loopback("127.0.0.1");
-    EXPECT_TRUE(CNetUtils::hasRoute(loopback, CIPAddress("0.0.0.0")))
-        << "The kernel should select a loopback source without a listening service.";
-    EXPECT_TRUE(CNetUtils::hasRoute(loopback, loopback))
-        << "An explicit local IPv4 bind must work too.";
+    EXPECT_TRUE(CNetUtils::hasRoute(loopback, CIPAddress("0.0.0.0"))) << "The kernel should select a loopback source without a listening service.";
+    EXPECT_TRUE(CNetUtils::hasRoute(loopback, loopback)) << "An explicit local IPv4 bind must work too.";
 }
 
 TEST(NetUtils_hasRoute, IPv6Loopback)
@@ -38,6 +36,7 @@ TEST(NetUtils_hasRoute, IPv6Loopback)
     const int fd = ::socket(AF_INET6, SOCK_DGRAM, 0);
     if (fd < 0 && (errno == EAFNOSUPPORT || errno == EPROTONOSUPPORT))
         GTEST_SKIP() << "IPv6 unavailable";
+
     ASSERT_GE(fd, 0) << "Cannot open the IPv6 reference socket.";
     sockaddr_in6 local{};
     local.sin6_family = AF_INET6;
@@ -50,12 +49,9 @@ TEST(NetUtils_hasRoute, IPv6Loopback)
     ASSERT_EQ(0, result) << "Cannot bind the reference socket to ::1.";
 
     const CIPAddress loopback("::1");
-    EXPECT_TRUE(CNetUtils::hasRoute(loopback, CIPAddress("::")))
-        << "IPv6 loopback needs no global address or default route.";
-    EXPECT_TRUE(CNetUtils::hasRoute(loopback, loopback))
-        << "The route check should respect an explicit IPv6 source.";
-    EXPECT_FALSE(CNetUtils::hasRoute(CIPAddress("fe80::1"), CIPAddress("::")))
-        << "A link-local destination needs an interface scope when bound to ::.";
+    EXPECT_TRUE(CNetUtils::hasRoute(loopback, CIPAddress("::"))) << "IPv6 loopback needs no global address or default route.";
+    EXPECT_TRUE(CNetUtils::hasRoute(loopback, loopback)) << "The route check should respect an explicit IPv6 source.";
+    EXPECT_FALSE(CNetUtils::hasRoute(CIPAddress("fe80::1"), CIPAddress("::"))) << "A link-local destination needs an interface scope when bound to ::.";
 }
 
 TEST(NetUtils_hasRoute, RejectInvalidEndpoints)
