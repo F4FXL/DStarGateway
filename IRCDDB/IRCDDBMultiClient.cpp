@@ -86,13 +86,24 @@ void CIRCDDBMultiClient::kickWatchdog(const std::string & callsign, const std::s
 
 int CIRCDDBMultiClient::getConnectionState()
 {
-	for (unsigned int i = 0; i < m_clients.size(); i++) {
-		int state = m_clients[i]->getConnectionState();
-		if (state != 7)
-			return state;
+	// One fully synchronized network is enough to use ircDDB.
+	int progress = 0;
+	bool error = false;
+	for (auto* client : m_clients) {
+		const int state = client->getConnectionState();
+		if (state == 7)
+			return 7;
+		if (state == 10)
+			error = true;
+		else if (state > progress)
+			progress = state;
 	}
 
-	return 7;
+	// Keep reporting synchronization while any network is connecting.
+	if (progress != 0)
+		return progress;
+
+	return error ? 10 : 0;
 }
 
 bool CIRCDDBMultiClient::sendHeard(const std::string & myCall, const std::string & myCallExt, const std::string & yourCall, const std::string & rpt1, const std::string & rpt2, unsigned char flag1, unsigned char flag2, unsigned char flag3)

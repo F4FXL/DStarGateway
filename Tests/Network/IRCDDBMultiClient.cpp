@@ -100,6 +100,42 @@ TEST_F(IRCDDBLogging, TrafficIsOptInForUserAndGatewayLookups)
 constexpr std::chrono::steady_clock::duration queryTimeout = IRCDDB_QUERY_TIMEOUT;
 constexpr auto tick = std::chrono::steady_clock::duration{1};
 
+class NetworkState : public CIRCDDBMultiClient {
+public:
+	NetworkState() : CIRCDDBMultiClient({}) {}
+	int state = 0;
+	int getConnectionState() override { return state; }
+};
+
+TEST(IRCDDBMultiClient, OverallStateFollowsAvailableNetworks)
+{
+	auto* first = new NetworkState;
+	auto* second = new NetworkState;
+	CIRCDDBMultiClient networks({first, second});
+	EXPECT_EQ(0, networks.getConnectionState()) << "Both networks start disconnected.";
+
+	for (int unavailable : {0, 3, 10}) {
+		SCOPED_TRACE(unavailable);
+		first->state = unavailable;
+		second->state = 7;
+		EXPECT_EQ(7, networks.getConnectionState()) << "The second network alone is operational.";
+		first->state = 7;
+		second->state = unavailable;
+		EXPECT_EQ(7, networks.getConnectionState()) << "The first network alone is operational.";
+	}
+
+	first->state = 0;
+	second->state = 4;
+	EXPECT_EQ(4, networks.getConnectionState()) << "Report synchronization when no network is ready.";
+	first->state = 6;
+	second->state = 10;
+	EXPECT_EQ(6, networks.getConnectionState()) << "An error on one network must not mask another connecting.";
+	first->state = 0;
+	EXPECT_EQ(10, networks.getConnectionState()) << "Keep the error state when no connection remains.";
+	second->state = 7;
+	EXPECT_EQ(7, networks.getConnectionState()) << "Recovery must be visible without restarting the gateway.";
+}
+
 class TimedMultiClient : public CIRCDDBMultiClient {
 public:
 	using CIRCDDBMultiClient::CIRCDDBMultiClient;
@@ -141,6 +177,20 @@ private:
 	bool m_ready = false;
 	std::string m_repeater, m_address, m_timestamp;
 };
+
+TEST(IRCDDBMultiClient, OfflineNetworkDoesNotDelayUserReply)
+{
+	auto* active = new UserReply;
+	auto* offline = new CIRCDDBClient("::1", 9007U, "F4FXL", "", "", "127.0.0.1", "::1", true, true);
+	TimedMultiClient networks({offline, active});
+	ASSERT_TRUE(networks.findUser("F4ABC   ")) << "A disconnected client should supply an empty reply.";
+	active->report("F5ZOW  B", "192.0.2.1", "2026-12-26 14:00:00");
+	ASSERT_EQ(IDRT_USER, networks.getMessageType()) << "The IPv4 answer should be ready without advancing the timeout.";
+	std::string user, repeater, gateway, timestamp;
+	CIPAddresses addresses;
+	ASSERT_TRUE(networks.receiveUser(user, repeater, gateway, addresses, timestamp)) << "The combined reply should be readable.";
+	EXPECT_EQ("192.0.2.1", addresses.toString()) << "The offline network must not erase the working route.";
+}
 
 TEST(IRCDDBMultiClient, CountDistinctNetworksAndKeepNewestLocation)
 {

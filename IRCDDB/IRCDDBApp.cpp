@@ -91,7 +91,8 @@ public:
 	{
 	}
 
-	int m_state;
+	// Read by the gateway while the IRC and application threads update it.
+	std::atomic<int> m_state;
 	int m_timer;
 	int m_infoTimer;
 	int m_wdTimer;
@@ -135,12 +136,12 @@ IRCDDBApp::IRCDDBApp(const std::string& u_chan)
 	: m_d(new IRCDDBAppPrivate)
 	, m_maxTime((time_t)time(0) - (time_t)(60 * 24 * 60 * 60)) // look 60 days in the past
 {
+	m_d->m_state = 0;
 	m_d->m_sendQ = NULL;
 	m_d->m_initReady = false;
 
 	userListReset();
 
-	m_d->m_state = 0;
 	m_d->m_timer = 0;
 	m_d->m_myNick = std::string("none");
 

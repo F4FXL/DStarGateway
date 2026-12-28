@@ -17,6 +17,8 @@
  */
 
 #include "IRCClient.h"
+#include "IRCDDBClient.h"
+#include "IRCDDBMultiClient.h"
 #include "IRCDDBApp.h"
 #include <memory>
 #include <gtest/gtest.h>
@@ -153,6 +155,23 @@ TEST(IRCDDBTransport, FragmentedIPv6PrefixOverIPv4)
 {
 	// An IRC prefix can contain an IPv6 address even on an IPv4 connection.
 	checkIndependentNetworks(AF_INET);
+}
+
+TEST(IRCDDBTransport, UnavailableIPv6NetworkDoesNotBlockIPv4Login)
+{
+	IRCListener v4;
+	ASSERT_TRUE(v4.listenOn(AF_INET)) << "The IPv4 server should listen on loopback.";
+	// A link-local source without a scope cannot bind. Both clients use the same gateway settings.
+	auto client = [&](const std::string& host) {
+		return new CIRCDDBClient(host, v4.port, "TEST", "local", "", "127.0.0.1", "fe80::1", true, true);
+	};
+	CIRCDDBMultiClient networks({client("::1"), client("127.0.0.1")});
+	ASSERT_TRUE(networks.open()) << "Both independent client threads should start.";
+	EXPECT_TRUE(v4.acceptClient()) << "The IPv4 network must accept the gateway despite the IPv6 failure.";
+	if (v4.peer >= 0) {
+		EXPECT_EQ("PASS :local\r\n", v4.readLine()) << "IRC registration should proceed on IPv4.";
+	}
+	networks.close();
 }
 
 TEST(IRCDDBTransport, FallbackToIPv4)
