@@ -34,9 +34,6 @@
 #include "LogFileTarget.h"
 
 CDGWTimeServerApp * CDGWTimeServerApp::g_app = nullptr;
-const std::string BANNER_1 = CStringUtils::string_format("%s v%s Copyright (C) %s\n", CVersionInfo::getProductName().c_str(), CVersionInfo::getLongVersion().c_str(),  CVersionInfo::getVendorName().c_str());
-const std::string BANNER_2 = "DGWTimeServer comes with ABSOLUTELY NO WARRANTY; see the LICENSE for details.\n";
-const std::string BANNER_3 = "This is free software, and you are welcome to distribute it under certain conditions that are discussed in the LICENSE file.\n\n";
 
 int main(int argc, char * argv[])
 {
@@ -54,6 +51,10 @@ int main(int argc, char * argv[])
 		printf("       %s --version\n", argv[0]);
 		return 1;
 	}
+
+	const std::string BANNER_1 = CStringUtils::string_format("%s v%s Copyright (C) %s\n", CVersionInfo::getProductName().c_str(), CVersionInfo::getLongVersion().c_str(),  CVersionInfo::getVendorName().c_str());
+	const std::string BANNER_2 = "DGWTimeServer comes with ABSOLUTELY NO WARRANTY; see the LICENSE for details.\n";
+	const std::string BANNER_3 = "This is free software, and you are welcome to distribute it under certain conditions that are discussed in the LICENSE file.\n\n";
 
 	std::cout << std::endl << BANNER_1 << BANNER_2 << BANNER_3;
 	if(argv[1][0] == '-') {

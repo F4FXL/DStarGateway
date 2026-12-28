@@ -19,7 +19,8 @@ $(REMOTE_OBJS): %.o: ../DGWRemoteControl/%.cpp
 
 -include $(DEPS)
 
-.PHONY run-tests: dstargateway_tests
+.PHONY: run-tests
+run-tests: dstargateway_tests
 	./dstargateway_tests
 
 .PHONY clean :

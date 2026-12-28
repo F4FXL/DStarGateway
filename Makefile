@@ -49,7 +49,7 @@ all: DStarGateway/dstargateway  DGWRemoteControl/dgwremotecontrol DGWTextTransmi
 APRS/APRS.a: BaseCommon/BaseCommon.a FORCE
 	$(MAKE) -C APRS
 
-Common/Common.a: VersionInfo/VersionInfo.a APRS/APRS.a BaseCommon/BaseCommon.a FORCE
+Common/Common.a: APRS/APRS.a BaseCommon/BaseCommon.a FORCE
 	$(MAKE) -C Common
 
 BaseCommon/BaseCommon.a: FORCE
@@ -64,16 +64,16 @@ DStarGateway/dstargateway :  VersionInfo/VersionInfo.a $(OBJS) APRS/APRS.a Commo
 DGWRemoteControl/dgwremotecontrol: VersionInfo/VersionInfo.a $(OBJS) DStarBase/DStarBase.a BaseCommon/BaseCommon.a FORCE
 	$(MAKE) -C DGWRemoteControl
 
-DGWTextTransmit/dgwtexttransmit: VersionInfo/VersionInfo.a $(OBJS) DStarBase/DStarBase.a BaseCommon/BaseCommon.a FORCE
+DGWTextTransmit/dgwtexttransmit: $(OBJS) DStarBase/DStarBase.a BaseCommon/BaseCommon.a FORCE
 	$(MAKE) -C DGWTextTransmit
 
 DGWTimeServer/dgwtimeserver: VersionInfo/VersionInfo.a $(OBJS) DStarBase/DStarBase.a BaseCommon/BaseCommon.a FORCE
 	$(MAKE) -C DGWTimeServer
 
-DGWVoiceTransmit/dgwvoicetransmit: VersionInfo/VersionInfo.a $(OBJS) DStarBase/DStarBase.a BaseCommon/BaseCommon.a FORCE
+DGWVoiceTransmit/dgwvoicetransmit: $(OBJS) DStarBase/DStarBase.a BaseCommon/BaseCommon.a FORCE
 	$(MAKE) -C DGWVoiceTransmit
 
-IRCDDB/IRCDDB.a: VersionInfo/VersionInfo.a BaseCommon/BaseCommon.a FORCE
+IRCDDB/IRCDDB.a: BaseCommon/BaseCommon.a FORCE
 	$(MAKE) -C IRCDDB
 
 VersionInfo/VersionInfo.a: FORCE
@@ -92,7 +92,7 @@ clean:
 	$(MAKE) -C DStarBase clean
 	$(MAKE) -C DStarGateway clean
 	$(MAKE) -C IRCDDB clean
-	$(MAKE) -C VersionInfo
+	$(MAKE) -C VersionInfo clean
 
 -include $(DEPS)
 
