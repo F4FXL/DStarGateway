@@ -18,6 +18,7 @@
  */
 #pragma once
 
+#include <map>
 #include <string>
 #include <vector>
 
@@ -81,7 +82,15 @@ typedef struct {
 	unsigned char band1;
 	unsigned char band2;
 	unsigned char band3;
+	unsigned int dtg;
 } TRepeater;
+
+typedef struct {
+	std::string name;
+	std::string address;
+	unsigned int port;
+	std::string password;
+} TDTG;
 
 typedef struct {
 	std::string hostname;
@@ -190,6 +199,7 @@ public:
 	bool load();
 	void getNetwork(TNetwork & network) const;
 	void getGateway(TGateway & gateway) const;
+	bool getDTG(unsigned int number, TDTG& network) const;
 	void getIrcDDB(unsigned int ircddbIndex, TircDDB & ircddb) const;
 	unsigned int getIrcDDBCount() const;
 	void getRepeater(unsigned int repeaterIndex, TRepeater & repeater) const;
@@ -218,6 +228,7 @@ private:
 	bool loadNetwork(const std::string& section, const CConfig & cfg);
 	bool loadGateway(const std::string& section, const CConfig & cfg);
 	bool loadIrcDDB(const CConfig & cfg);
+	bool loadDTG(const CConfig& cfg);
 	bool loadRepeaters(const CConfig & cfg);
 	bool loadLog(const CConfig & cfg);
 	bool loadPaths(const CConfig & cfg);
@@ -260,6 +271,7 @@ private:
 	TAccessControl m_accessControl;
 	TDRats m_drats;
 
+	std::map<unsigned int, TDTG> m_dtg;
 	std::vector<TRepeater *> m_repeaters;
 	std::vector<TircDDB *> m_ircDDB;
 };

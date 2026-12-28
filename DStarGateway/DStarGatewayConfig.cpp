@@ -46,6 +46,10 @@ const std::map<std::string, std::string> sectionAliases = {
 	{"IRCDDB_2",      "IRCDDB 2"},
 	{"IRCDDB_3",      "IRCDDB 3"},
 	{"IRCDDB_4",	  "IRCDDB 4"},
+	{"DTG_1",         "DTG 1"},
+	{"DTG_2",         "DTG 2"},
+	{"DTG_3",         "DTG 3"},
+	{"DTG_4",         "DTG 4"},
 	{"DRATS",         "D-RATS"},
 	{"HostsFiles",    "Hosts Files"},
 	{"AccessControl", "Access Control"},
@@ -141,6 +145,7 @@ bool CDStarGatewayConfig::load()
 		ret = loadGateway(section, cfg);
 		ret = loadNetwork(section, cfg) && ret;
 		ret = loadIrcDDB(cfg) && ret;
+		ret = loadDTG(cfg) && ret;
 		ret = loadRepeaters(cfg) && ret;
 		ret = loadPaths(cfg) && ret;
 		ret = loadHostsFiles(cfg) && ret;
@@ -355,6 +360,47 @@ bool CDStarGatewayConfig::loadHostsFiles(const CConfig & cfg)
 	return true;
 }
 
+bool CDStarGatewayConfig::loadDTG(const CConfig& cfg)
+{
+	m_dtg.clear();
+	for (unsigned int number = 1U; number <= 4U; ++number) {
+		const std::string section = selectSection(cfg, "DTG_" + std::to_string(number));
+		bool enabled;
+		if (!cfg.getValue(section, "enabled", enabled, false))
+			return false;
+		if (!enabled)
+			continue;
+
+		TDTG network{};
+		if (!cfg.getValue(section, "name", network.name, 1U, 7U, "") ||
+		    !cfg.getValue(section, "address", network.address, 1U, 1024U, "") ||
+		    !cfg.getValue(section, "port", network.port, 1U, 65535U, 30071U) ||
+		    !cfg.getValue(section, "password", network.password, 1U, 1024U, ""))
+			return false;
+
+		for (const auto& [id, other] : m_dtg) {
+			if (boost::algorithm::iequals(network.name, other.name)) {
+				CLog::logError("Configuration error: %s.name duplicates DTG_%u.name", section.c_str(), id);
+				return false;
+			}
+		}
+
+		// Keep the section number even when earlier networks are disabled.
+		m_dtg.emplace(number, network);
+	}
+	return true;
+}
+
+bool CDStarGatewayConfig::getDTG(unsigned int number, TDTG& network) const
+{
+	const auto it = m_dtg.find(number);
+	if (it == m_dtg.end())
+		return false;
+
+	network = it->second;
+	return true;
+}
+
 bool CDStarGatewayConfig::loadRepeaters(const CConfig & cfg)
 {
 	bool validAddresses = true;
@@ -367,7 +413,16 @@ bool CDStarGatewayConfig::loadRepeaters(const CConfig & cfg)
 		if(!ret || !repeaterEnabled)
 			continue;
 		
+		unsigned int dtg;
+		if (!cfg.getValue(section, "dtg", dtg, 0U, 4U, 0U))
+			return false;
+		if (dtg != 0U && m_dtg.count(dtg) == 0U) {
+			CLog::logError("Configuration error: %s.dtg refers to missing or disabled DTG_%u", section.c_str(), dtg);
+			return false;
+		}
+
 		TRepeater * repeater = new TRepeater;
+		repeater->dtg = dtg;
 		ret = cfg.getValue(section, "band", repeater->band, 1, 2, "B") && ret;
 		ret = cfg.getValue(section, "callsign", repeater->callsign, 0, LONG_CALLSIGN_LENGTH - 1, m_gateway.callsign);
 		ret = cfg.getValue(section, "port", repeater->port, 1U, 65535U, 20011U) && ret;
