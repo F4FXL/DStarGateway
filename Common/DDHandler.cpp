@@ -24,6 +24,7 @@
 #include <netinet/in.h>
 #include <cstring>
 #include <sys/stat.h>
+#include <sys/select.h>
 #include <fcntl.h>
 #include <iostream>
 #include <fstream>
