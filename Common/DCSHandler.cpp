@@ -687,6 +687,20 @@ bool CDCSHandler::processInt(CConnectData& connect, CD_TYPE type)
 	}
 }
 
+void CDCSHandler::retryLink()
+{
+	if (m_direction != DIR_OUTGOING)
+		return;
+
+	const auto address = m_destination->getReconnectAddress(DP_DCS, m_peer.getAddress());
+	if (!address.isValid() || !m_handler->supports(address))
+		return;
+
+	m_peer = CIPEndpoint(address, m_peer.getPort());
+	CConnectData request(m_gatewayType, m_repeater, m_reflector, CT_LINK1, m_peer);
+	m_handler->writeConnect(request);
+}
+
 bool CDCSHandler::clockInt(unsigned int ms)
 {
 	m_pollInactivityTimer.clock(ms);
@@ -718,8 +732,7 @@ bool CDCSHandler::clockInt(unsigned int ms)
 		if (m_direction == DIR_OUTGOING) {
 			bool reconnect = m_destination->linkFailed(DP_DCS, GET_DISP_REFLECTOR(this), true);
 			if (reconnect) {
-				CConnectData reply(m_gatewayType, m_repeater, m_reflector, CT_LINK1, m_peer);
-				m_handler->writeConnect(reply);
+				retryLink();
 				m_linkState = DCS_LINKING;
 				m_tryTimer.start(1U);
 				m_tryCount = 0U;
@@ -745,8 +758,7 @@ bool CDCSHandler::clockInt(unsigned int ms)
 
 	if (m_linkState == DCS_LINKING) {
 		if (m_tryTimer.isRunning() && m_tryTimer.hasExpired()) {
-			CConnectData reply(m_gatewayType, m_repeater, m_reflector, CT_LINK1, m_peer);
-			m_handler->writeConnect(reply);
+			retryLink();
 
 			unsigned int timeout = calcBackoff();
 			m_tryTimer.start(timeout);

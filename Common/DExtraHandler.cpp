@@ -800,6 +800,20 @@ bool CDExtraHandler::processInt(CConnectData& connect, CD_TYPE type)
 	}
 }
 
+void CDExtraHandler::retryLink()
+{
+	if (m_direction != DIR_OUTGOING)
+		return;
+
+	const auto address = m_destination->getReconnectAddress(DP_DEXTRA, m_peer.getAddress());
+	if (!address.isValid() || !m_handler->supports(address))
+		return;
+
+	m_peer = CIPEndpoint(address, m_peer.getPort());
+	CConnectData request(m_repeater, m_reflector, CT_LINK1, m_peer);
+	m_handler->writeConnect(request);
+}
+
 bool CDExtraHandler::clockInt(unsigned int ms)
 {
 	m_tryTimer.clock(ms);
@@ -834,8 +848,7 @@ bool CDExtraHandler::clockInt(unsigned int ms)
 		if (m_direction == DIR_OUTGOING) {
 			bool reconnect = m_destination->linkFailed(DP_DEXTRA, m_reflector, true);
 			if (reconnect) {
-				CConnectData reply(m_repeater, m_reflector, CT_LINK1, m_peer);
-				m_handler->writeConnect(reply);
+				retryLink();
 				m_linkState = DEXTRA_LINKING;
 				m_tryTimer.start(1U);
 				m_tryCount = 0U;
@@ -874,8 +887,7 @@ bool CDExtraHandler::clockInt(unsigned int ms)
 
 	if (m_linkState == DEXTRA_LINKING) {
 		if (m_tryTimer.isRunning() && m_tryTimer.hasExpired()) {
-			CConnectData reply(m_repeater, m_reflector, CT_LINK1, m_peer);
-			m_handler->writeConnect(reply);
+			retryLink();
 
 			unsigned int timeout = calcBackoff();
 			m_tryTimer.start(timeout);

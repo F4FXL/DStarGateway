@@ -38,7 +38,13 @@ public:
 	bool process(CAMBEData&, DIRECTION, AUDIO_SOURCE) override { ++audio; return true; }
 	void linkUp(DSTAR_PROTOCOL, const std::string& callsign) override { linked = callsign; }
 	void linkRefused(DSTAR_PROTOCOL, const std::string&) override { ++refused; }
-	bool linkFailed(DSTAR_PROTOCOL, const std::string&, bool) override { return false; }
+	CIPAddress retryAddress;
+	CIPAddress getReconnectAddress(DSTAR_PROTOCOL protocol, const CIPAddress&) const override
+	{
+		EXPECT_EQ(protocol, DP_DCS) << "Reconnection must keep the original protocol.";
+		return retryAddress;
+	}
+	bool linkFailed(DSTAR_PROTOCOL, const std::string&, bool recoverable) override { return recoverable; }
 };
 
 class DCSEndpoints : public ::testing::Test {
@@ -268,4 +274,47 @@ TEST_F(DCSIPv6, IncomingLinkToUnknownModule)
 	EXPECT_EQ(reply->getType(), CT_NAK) << "An unknown module should return a NAK.";
 	EXPECT_EQ(reply->getDestination(), target) << "The NAK should come from the requested IPv6 endpoint.";
 }
+}
+
+TEST_F(DCSIPv6, RetrySelectsFamilyAndKeepsPorts)
+{
+	CUDPReaderWriter remote("127.0.0.1", "::1", 0U);
+	CUDPReaderWriter probe("127.0.0.1", "::1", 0U);
+	ASSERT_TRUE(remote.open()) << "The reflector should listen on both families.";
+	ASSERT_TRUE(probe.open()) << "The pool needs a free dual-stack port.";
+	const auto port = probe.getPort();
+	ASSERT_GT(port, 1U) << "The pool needs room for its base port.";
+	localPort = probe.getPort();
+	probe.close();
+	pool.reset(new CDCSProtocolHandlerPool(port - 1U, "127.0.0.1", "::1"));
+	CDCSHandler::setDCSProtocolHandlerPool(pool.get());
+	const CIPEndpoint peer(CIPAddress("::1"), remote.getPort());
+	ASSERT_TRUE(CDCSHandler::link(&callback, repeater, "XLX208 A", peer)) << "The initial XLX request should succeed.";
+	ASSERT_EQ(localPort, port) << "The outgoing socket should use the reserved port.";
+	unsigned char raw[520] = {};
+	CIPEndpoint sender;
+	ASSERT_EQ(remote.read(raw, sizeof(raw), sender), 519) << "The initial link request should reach the reflector.";
+	EXPECT_EQ(sender, CIPEndpoint(CIPAddress("::1"), port)) << "The initial request should use IPv6.";
+
+	CConnectData ack(repeater, reflector, CT_ACK, sender);
+	const auto size = ack.getDCSData(raw, sizeof(raw));
+	CConnectData reply;
+	ASSERT_TRUE(reply.setDCSData(raw, size, peer, port)) << "The initial ACK should decode.";
+	CDCSHandler::process(reply);
+	ASSERT_EQ(callback.linked, "XLX208 A") << "The link must be established before simulating inactivity.";
+
+	callback.retryAddress = CIPAddress("127.0.0.1");
+	CDCSHandler::clock(61000U);
+	ASSERT_EQ(remote.read(raw, sizeof(raw), sender), 519) << "Inactivity should trigger a new link request.";
+	EXPECT_EQ(sender, CIPEndpoint(callback.retryAddress, port)) << "IPv4 fallback must preserve the pool port.";
+
+	callback.retryAddress = CIPAddress();
+	for (unsigned int attempt = 0U; attempt < 2U; ++attempt) {
+		CDCSHandler::clock(2100U);
+		EXPECT_EQ(remote.read(raw, sizeof(raw), sender), 0) << "No route should suppress this retry.";
+	}
+	callback.retryAddress = CIPAddress("::1");
+	CDCSHandler::clock(10000U);
+	ASSERT_EQ(remote.read(raw, sizeof(raw), sender), 519) << "Retries should resume when a route returns.";
+	EXPECT_EQ(sender, CIPEndpoint(callback.retryAddress, port)) << "The retry should use IPv6 again on the same port.";
 }

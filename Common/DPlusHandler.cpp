@@ -714,6 +714,20 @@ bool CDPlusHandler::processInt(CConnectData& connect, CD_TYPE type)
 	return false;
 }
 
+void CDPlusHandler::retryLink()
+{
+	if (m_direction != DIR_OUTGOING)
+		return;
+
+	const auto address = m_destination->getReconnectAddress(DP_DPLUS, m_peer.getAddress());
+	if (!address.isValid() || !m_handler->supports(address))
+		return;
+
+	m_peer = CIPEndpoint(address, m_peer.getPort());
+	CConnectData request(CT_LINK1, m_peer);
+	m_handler->writeConnect(request);
+}
+
 bool CDPlusHandler::clockInt(unsigned int ms)
 {
 	m_tryTimer.clock(ms);
@@ -750,8 +764,8 @@ bool CDPlusHandler::clockInt(unsigned int ms)
 		if (m_direction == DIR_OUTGOING) {
 			bool reconnect = m_destination->linkFailed(DP_DPLUS, m_reflector, true);
 			if (reconnect) {
-				CConnectData connect(CT_LINK1, m_peer);
-				m_handler->writeConnect(connect);
+				m_pollTimer.stop();
+				retryLink();
 				m_linkState = DPLUS_LINKING;
 				m_tryTimer.start(1U);
 				m_tryCount = 0U;
@@ -771,10 +785,8 @@ bool CDPlusHandler::clockInt(unsigned int ms)
 
 	if (m_tryTimer.isRunning() && m_tryTimer.hasExpired()) {
 		switch (m_linkState) {
-			case DPLUS_LINKING: {
-					CConnectData connect(CT_LINK1, m_peer);
-					m_handler->writeConnect(connect);
-				}
+			case DPLUS_LINKING:
+				retryLink();
 				break;
 
 			case DPLUS_UNLINKING: {

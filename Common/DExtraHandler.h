@@ -98,6 +98,7 @@ protected:
 	void writeHeaderInt(IReflectorCallback* handler, CHeaderData& header, DIRECTION direction);
 	void writeAMBEInt(IReflectorCallback* handler, CAMBEData& data, DIRECTION direction);
 
+	void retryLink();
 	bool clockInt(unsigned int ms);
 
 private:

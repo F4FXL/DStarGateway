@@ -33,7 +33,13 @@ public:
 	bool process(CAMBEData&, DIRECTION, AUDIO_SOURCE) override { ++audio; return true; }
 	void linkUp(DSTAR_PROTOCOL, const std::string&) override { ++links; }
 	void linkRefused(DSTAR_PROTOCOL, const std::string&) override {}
-	bool linkFailed(DSTAR_PROTOCOL, const std::string&, bool) override { return false; }
+	CIPAddress retryAddress;
+	CIPAddress getReconnectAddress(DSTAR_PROTOCOL protocol, const CIPAddress&) const override
+	{
+		EXPECT_EQ(protocol, DP_DEXTRA) << "Reconnection must keep the original protocol.";
+		return retryAddress;
+	}
+	bool linkFailed(DSTAR_PROTOCOL, const std::string&, bool recoverable) override { return recoverable; }
 };
 
 class DExtraEndpoints : public ::testing::Test {
@@ -240,4 +246,52 @@ TEST_F(DExtraEndpoints, UnsupportedFamilyDoesNotReservePort)
 		<< "A rejected link should leave the first outgoing port available.";
 	pool->release(handler);
 }
+}
+
+TEST_F(DExtraIPv6, RetrySelectsFamilyAndKeepsPorts)
+{
+	CUDPReaderWriter remote("127.0.0.1", "::1", 0U);
+	CUDPReaderWriter probe("127.0.0.1", "::1", 0U);
+	ASSERT_TRUE(remote.open()) << "The reflector should listen on both families.";
+	ASSERT_TRUE(probe.open()) << "The pool needs a free dual-stack port.";
+	const auto port = probe.getPort();
+	ASSERT_GT(port, 1U) << "The pool needs room for its base port.";
+	unsigned int localPort = 0U;
+	Callback callback;
+	probe.close();
+	pool.reset(new CDExtraProtocolHandlerPool(port - 1U, "127.0.0.1", "::1"));
+	CDExtraHandler::setDExtraProtocolHandlerPool(pool.get());
+	const CIPEndpoint peer(CIPAddress("::1"), remote.getPort());
+	CDExtraHandler::link(&callback, "F5ZEE  B", "XRF999 A", peer, localPort);
+	ASSERT_EQ(localPort, port) << "The outgoing socket should use the reserved port.";
+	unsigned char raw[520] = {};
+	CIPEndpoint sender;
+	// DExtra sends two copies of every link request.
+	auto expectRequest = [&](const CIPAddress& address) {
+		for (unsigned int copy = 0U; copy < 2U; ++copy) {
+			ASSERT_EQ(remote.read(raw, sizeof(raw), sender), 11) << "Both DExtra requests should reach the reflector.";
+			EXPECT_EQ(sender, CIPEndpoint(address, port)) << "Both copies must use the selected family and original port.";
+		}
+	};
+	ASSERT_NO_FATAL_FAILURE(expectRequest(CIPAddress("::1")));
+
+	CConnectData ack("F5ZEE  B", "XRF999 A", CT_ACK, sender);
+	const auto size = ack.getDExtraData(raw, sizeof(raw));
+	CConnectData reply;
+	ASSERT_TRUE(reply.setDExtraData(raw, size, peer, port)) << "The initial ACK should decode.";
+	CDExtraHandler::process(reply);
+	ASSERT_EQ(callback.links, 1U) << "The link must be established before simulating inactivity.";
+
+	callback.retryAddress = CIPAddress("127.0.0.1");
+	CDExtraHandler::clock(61000U);
+	ASSERT_NO_FATAL_FAILURE(expectRequest(callback.retryAddress));
+
+	callback.retryAddress = CIPAddress();
+	for (unsigned int attempt = 0U; attempt < 2U; ++attempt) {
+		CDExtraHandler::clock(2100U);
+		EXPECT_EQ(remote.read(raw, sizeof(raw), sender), 0) << "No route should suppress this retry.";
+	}
+	callback.retryAddress = CIPAddress("::1");
+	CDExtraHandler::clock(10000U);
+	ASSERT_NO_FATAL_FAILURE(expectRequest(callback.retryAddress));
 }

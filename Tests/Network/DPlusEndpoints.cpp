@@ -33,7 +33,13 @@ public:
 	bool process(CAMBEData&, DIRECTION, AUDIO_SOURCE) override { ++audio; return true; }
 	void linkUp(DSTAR_PROTOCOL, const std::string&) override { ++links; }
 	void linkRefused(DSTAR_PROTOCOL, const std::string&) override { ++refused; }
-	bool linkFailed(DSTAR_PROTOCOL, const std::string&, bool) override { return false; }
+	CIPAddress retryAddress;
+	CIPAddress getReconnectAddress(DSTAR_PROTOCOL protocol, const CIPAddress&) const override
+	{
+		EXPECT_EQ(protocol, DP_DPLUS) << "Reconnection must keep the original protocol.";
+		return retryAddress;
+	}
+	bool linkFailed(DSTAR_PROTOCOL, const std::string&, bool recoverable) override { return recoverable; }
 };
 
 class DPlusEndpoints : public ::testing::Test {
@@ -336,4 +342,48 @@ TEST_F(DPlusEndpoints, UnsupportedFamilyDoesNotReservePort)
 		<< "A rejected link should leave the first outgoing port available.";
 	pool->release(handler);
 }
+}
+
+TEST_F(DPlusIPv6, RetrySelectsFamilyAndKeepsPorts)
+{
+	CUDPReaderWriter remote("127.0.0.1", "::1", 0U);
+	CUDPReaderWriter probe("127.0.0.1", "::1", 0U);
+	ASSERT_TRUE(remote.open()) << "The reflector should listen on both families.";
+	ASSERT_TRUE(probe.open()) << "The pool needs a free dual-stack port.";
+	const auto port = probe.getPort();
+	ASSERT_GT(port, 1U) << "The pool needs room for its base port.";
+	unsigned int localPort = 0U;
+	Callback callback;
+	probe.close();
+	pool.reset(new CDPlusProtocolHandlerPool(port - 1U, "127.0.0.1", "::1"));
+	CDPlusHandler::setDPlusProtocolHandlerPool(pool.get());
+	const CIPEndpoint peer(CIPAddress("::1"), remote.getPort());
+	CDPlusHandler::link(&callback, "F5ZEE  B", "REF999 A", peer, localPort);
+	ASSERT_EQ(localPort, port) << "The outgoing socket should use the reserved port.";
+	unsigned char raw[520] = {};
+	CIPEndpoint sender;
+	ASSERT_EQ(remote.read(raw, sizeof(raw), sender), 5) << "The initial link request should reach the reflector.";
+	EXPECT_EQ(sender, CIPEndpoint(CIPAddress("::1"), port)) << "The initial request should use IPv6.";
+
+	CConnectData ack(CT_ACK, sender);
+	const auto size = ack.getDPlusData(raw, sizeof(raw));
+	CConnectData reply;
+	ASSERT_TRUE(reply.setDPlusData(raw, size, peer, port)) << "The initial ACK should decode.";
+	CDPlusHandler::process(reply);
+	ASSERT_EQ(callback.links, 1U) << "The link must be established before simulating inactivity.";
+
+	callback.retryAddress = CIPAddress("127.0.0.1");
+	CDPlusHandler::clock(61000U);
+	ASSERT_EQ(remote.read(raw, sizeof(raw), sender), 5) << "Inactivity should trigger a new link request.";
+	EXPECT_EQ(sender, CIPEndpoint(callback.retryAddress, port)) << "IPv4 fallback must preserve the pool port.";
+
+	callback.retryAddress = CIPAddress();
+	for (unsigned int attempt = 0U; attempt < 2U; ++attempt) {
+		CDPlusHandler::clock(2100U);
+		EXPECT_EQ(remote.read(raw, sizeof(raw), sender), 0) << "No route should suppress this retry.";
+	}
+	callback.retryAddress = CIPAddress("::1");
+	CDPlusHandler::clock(10000U);
+	ASSERT_EQ(remote.read(raw, sizeof(raw), sender), 5) << "Retries should resume when a route returns.";
+	EXPECT_EQ(sender, CIPEndpoint(callback.retryAddress, port)) << "The retry should use IPv6 again on the same port.";
 }

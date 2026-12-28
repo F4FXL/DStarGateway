@@ -1673,6 +1673,16 @@ void CRepeaterHandler::linkUp(DSTAR_PROTOCOL protocol, const std::string& callsi
 	}
 }
 
+CIPAddress CRepeaterHandler::getReconnectAddress(DSTAR_PROTOCOL protocol, const CIPAddress& current) const
+{
+	// Keep the original peer if the directory no longer describes this link.
+	std::unique_ptr<CGatewayData> gateway(m_cache->findGateway(m_linkGateway));
+	if (!gateway || gateway->getProtocol() != protocol)
+		return current;
+
+	return selectAddress(*gateway, protocol);
+}
+
 bool CRepeaterHandler::linkFailed(DSTAR_PROTOCOL protocol, const std::string& callsign, bool isRecoverable)
 {
 	// Is relink to another module required?
