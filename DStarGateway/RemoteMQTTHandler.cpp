@@ -80,7 +80,7 @@ std::string CRemoteMQTTHandler::repeaterInfo(const std::string& callsign) const
 	// G4KLX uses padded fields here, unlike the underscores in Callsigns.
 	std::ostringstream result;
 	result << "Repeater " << data->getCallsign() << ' '
-	       << reconnectToString(static_cast<RECONNECT>(data->getReconnect())) << ' ' << data->getReflector();
+	       << reconnectToDisplayString(static_cast<RECONNECT>(data->getReconnect())) << ' ' << data->getReflector();
 	for (unsigned int i = 0U; i < data->getLinkCount(); ++i) {
 		const auto* link = data->getLink(i);
 		const char* protocol = "unknown";
@@ -132,7 +132,7 @@ std::string CRemoteMQTTHandler::processCommand(const std::string& text)
 	if (command == "Link") {
 		for (const auto& mode : reconnectModes) {
 			if (option == mode.first) {
-				CLog::logInfo("MQTT: linking %s to %s (%s)", callsign.c_str(), reflector.c_str(), option.c_str());
+				CLog::logInfo("MQTT: linking %s to %s (%s)", callsign.c_str(), reflector.c_str(), reconnectToDisplayString(mode.second).c_str());
 				return link(callsign, mode.second, reflector) ? "ACK" : "NAK Invalid repeater callsign";
 			}
 		}

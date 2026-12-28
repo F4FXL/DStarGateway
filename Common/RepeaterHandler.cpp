@@ -3103,7 +3103,7 @@ void CRepeaterHandler::readAPRSFrame(CAPRSFrame& frame)
 
 void CRepeaterHandler::setReconnectTimer(RECONNECT reconnect)
 {
-	CLog::logDebug("Reconnect timer set to %s", reconnectToString(reconnect));
+	CLog::logDebug("Reconnect timer set to %s", reconnectToDisplayString(reconnect).c_str());
 	switch (reconnect) {
         case RECONNECT_5MINS:   m_linkReconnectTimer.start( 5U * 60U);  break;
         case RECONNECT_10MINS:  m_linkReconnectTimer.start(10U * 60U);  break;

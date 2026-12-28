@@ -95,9 +95,9 @@ void CRemoteHandler::process()
 				RECONNECT reconnect;
 				m_handler->readLink(callsign, reconnect, reflector);
 				if (reflector.empty())
-					CLog::logInfo("Remote control user requesting link \"%s\" to \"None\" with reconnect %s", callsign.c_str(), reconnectToString(reconnect));
+					CLog::logInfo("Remote control user requesting link \"%s\" to \"None\" with reconnect %s", callsign.c_str(), reconnectToDisplayString(reconnect).c_str());
 				else
-					CLog::logInfo("Remote control user requesting link \"%s\" to \"%s\" with reconnect %s", callsign.c_str(), reflector.c_str(), reconnectToString(reconnect));
+					CLog::logInfo("Remote control user requesting link \"%s\" to \"%s\" with reconnect %s", callsign.c_str(), reflector.c_str(), reconnectToDisplayString(reconnect).c_str());
 				if (link(callsign, reconnect, reflector))
 					m_handler->sendACK();
 				else
@@ -120,9 +120,9 @@ void CRemoteHandler::process()
 				RECONNECT reconnect;
 				m_handler->readLinkScr(callsign, reconnect, reflector);
 				if (reflector.empty())
-					CLog::logInfo("Remote control user requesting link \"%s\" to \"None\" with reconnect %s from localhost", callsign.c_str(), reconnectToString(reconnect));
+					CLog::logInfo("Remote control user requesting link \"%s\" to \"None\" with reconnect %s from localhost", callsign.c_str(), reconnectToDisplayString(reconnect).c_str());
 				else
-					CLog::logInfo("Remote control user requesting link \"%s\" to \"%s\" with reconnect %s from localhost", callsign.c_str(), reflector.c_str(), reconnectToString(reconnect));
+					CLog::logInfo("Remote control user requesting link \"%s\" to \"%s\" with reconnect %s from localhost", callsign.c_str(), reflector.c_str(), reconnectToDisplayString(reconnect).c_str());
 				if (!link(callsign, reconnect, reflector))
 					m_handler->sendNAK("Invalid repeater callsign");
 			}

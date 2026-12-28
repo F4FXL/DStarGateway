@@ -150,3 +150,16 @@ TEST(RemoteControl, LocalScriptIPv6)
 	EXPECT_EQ(receive(server, RPHT_NONE), RPHT_LINKSCR);
 }
 }
+
+// Link takes a single token, while the dashboard and logs expect the unit.
+TEST(RemoteControl, ReconnectFormatting)
+{
+	EXPECT_STREQ("10", reconnectToString(RECONNECT_10MINS));
+	EXPECT_EQ("10 minutes", reconnectToDisplayString(RECONNECT_10MINS));
+	EXPECT_STREQ("180", reconnectToString(RECONNECT_180MINS));
+	EXPECT_EQ("180 minutes", reconnectToDisplayString(RECONNECT_180MINS));
+
+	// Non-timed modes must never acquire a minutes suffix.
+	EXPECT_EQ("never", reconnectToDisplayString(RECONNECT_NEVER));
+	EXPECT_EQ("fixed", reconnectToDisplayString(RECONNECT_FIXED));
+}
