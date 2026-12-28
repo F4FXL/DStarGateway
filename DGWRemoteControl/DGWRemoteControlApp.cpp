@@ -27,7 +27,7 @@
 
 #include "DGWRemoteControlApp.h"
 #include "DGWRemoteControlConfig.h"
-#include "Version.h"
+#include "VersionInfo.h"
 #include "ProgramArgs.h"
 #include "DStarDefines.h"
 #include "SHA256.h"
@@ -48,7 +48,7 @@ int main(int argc, const char* argv[])
     RECONNECT reconnect = RECONNECT_NEVER;
 
     if(!getCLIParams(argc, argv, name, repeater, actionText, reconnect, user, reflector)) {
-		::fprintf(stderr, "\ndgwremotecontrol v%s : invalid command line usage:\n\n", LONG_VERSION.c_str());
+		::fprintf(stderr, "\ndgwremotecontrol v%s : invalid command line usage:\n\n", CVersionInfo::getLongVersion().c_str());
         ::fprintf(stderr, "\t\tdgwremotecontrol [-name <name>] <repeater> link <reconnect> <reflector>\n");
 		::fprintf(stderr, "\t\tdgwremotecontrol [-name <name>] <repeater> unlink\n");
 #ifdef USE_STARNET

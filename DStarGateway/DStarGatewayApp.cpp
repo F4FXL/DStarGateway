@@ -37,12 +37,10 @@
 #ifdef USE_MQTT
 #include "LogMQTTTarget.h"
 #endif
-#include "Version.h"
+#include "VersionInfo.h"
 #include "IRCDDBMultiClient.h"
 #include "IRCDDBClient.h"
 #include "Utils.h"
-#include "Version.h"
-#include "GitVersion.h"
 #include "RepeaterProtocolHandlerFactory.h"
 #include "Log.h"
 #include "LogFileTarget.h"
@@ -55,9 +53,6 @@
 #include "HostsFilesManager.h"
 
 CDStarGatewayApp * CDStarGatewayApp::g_app = nullptr;
-const std::string BANNER_1 = CStringUtils::string_format("%s Copyright (C) %s\n", FULL_PRODUCT_NAME.c_str(), VENDOR_NAME.c_str());
-const std::string BANNER_2 = "DStarGateway comes with ABSOLUTELY NO WARRANTY; see the LICENSE for details.\n";
-const std::string BANNER_3 = "This is free software, and you are welcome to distribute it under certain conditions that are discussed in the LICENSE file.\n\n";
 
 #ifdef UNIT_TESTS
 int fakemain(int argc, char *argv[])
@@ -81,6 +76,10 @@ int main(int argc, char *argv[])
 		printf("       %s --version\n", argv[0]);
 		return 1;
 	}
+
+	const std::string BANNER_1 = CStringUtils::string_format("%s Copyright (C) %s\n", CVersionInfo::getFullProductName().c_str(), CVersionInfo::getVendorName().c_str());
+	const std::string BANNER_2 = "DStarGateway comes with ABSOLUTELY NO WARRANTY; see the LICENSE for details.\n";
+	const std::string BANNER_3 = "This is free software, and you are welcome to distribute it under certain conditions that are discussed in the LICENSE file.\n\n";
 
 	std::cout << std::endl << BANNER_1 << BANNER_2 << BANNER_3;
 
@@ -331,7 +330,7 @@ bool CDStarGatewayApp::createThread()
 	CLog::logInfo("DD Mode enabled: %d", int(ddEnabled));
 
 	// Setup ircddb
-	auto ircddbVersionInfo = "linux_" + PRODUCT_NAME + "-" + VERSION;
+	auto ircddbVersionInfo = "linux_" + CVersionInfo::getProductName() + "-" + CVersionInfo::getLongVersion();
 	std::vector<CIRCDDB *> clients;
 	for(unsigned int i=0; i < m_config->getIrcDDBCount(); i++) {
 		CLog::logTrace("Adding Ircddb - CDStarGatewayApp::createThread - Ircddb  Idx %i - Thread ID %s", i, THREAD_ID_STR(std::this_thread::get_id()));

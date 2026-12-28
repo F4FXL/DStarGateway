@@ -27,7 +27,7 @@
 #include "Utils.h"
 #include "Defs.h"
 #include "Log.h"
-#include "Version.h"
+#include "VersionInfo.h"
 #include "APRSFormater.h"
 #include "APRSParser.h"
 
@@ -63,7 +63,7 @@ m_keepAliveTimer(1000U, APRS_KEEP_ALIVE_TIMEOUT),
 m_tries(0U),
 m_APRSReadCallbacks(),
 m_filter(filter),
-m_clientName(FULL_PRODUCT_NAME)
+m_clientName(CVersionInfo::getFullProductName())
 {
 	assert(!callsign.empty());
 	assert(!password.empty());
@@ -264,7 +264,7 @@ bool CAPRSISHandlerThread::connect()
 	std::stringstream connectString;
 	connectString 	<< "User " << m_username << "-" << m_ssid
 					<< " pass " << m_password
-					<< " vers " << (!m_clientName.empty() ? m_clientName : FULL_PRODUCT_NAME)
+					<< " vers " << (!m_clientName.empty() ? m_clientName : CVersionInfo::getFullProductName())
 					<< filter << "\r\n";
 	ret = m_socket.writeLine(connectString.str());
 	if (!ret) {
