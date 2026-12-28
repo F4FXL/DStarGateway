@@ -454,7 +454,7 @@ bool CIRCDDBClient::receiveUser(std::string& userCallsign, std::string& repeater
 		if (addresses.empty())
 			CLog::logInfo("%s USER: %s NOT FOUND", m_d->m_app->logPrefix(), userCallsign.c_str());
 		else
-			CLog::logInfo("%s USER: %s %s %s %s", m_d->m_app->logPrefix(), userCallsign.c_str(), repeaterCallsign.c_str(), gatewayCallsign.c_str(), addresses.toString().c_str());
+			CLog::logInfo("%s USER: %s %s %s %s [UPDATE %s]", m_d->m_app->logPrefix(), userCallsign.c_str(), repeaterCallsign.c_str(), gatewayCallsign.c_str(), addresses.toString().c_str(), timeStamp.c_str());
 	}
 	delete m;
 	return true;
