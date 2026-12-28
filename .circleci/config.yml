@@ -1,8 +1,8 @@
 version: 2.1
 
 jobs:
-  build-dstargateway:
-    parameters:
+  focal_build:
+    parameters: &build_parameters
       debug:
         type: integer
       gpsd:
@@ -10,8 +10,8 @@ jobs:
       mqtt:
         type: integer
     docker:
-      - image: cimg/base:stable
-    environment:
+      - image: cimg/base:stable-20.04
+    environment: &build_environment
       ENABLE_DEBUG: "<< parameters.debug >>"
       USE_GPSD: "<< parameters.gpsd >>"
       USE_MQTT: "<< parameters.mqtt >>"
@@ -30,7 +30,7 @@ jobs:
               python3 -m venv "$HOME/mqtt-tests"
               "$HOME/mqtt-tests/bin/python" -m pip install 'jsonschema==4.23.0'
             fi
-      - run:
+      - run: &build
           name: Build
           command: make all tests -j3
       - run:
@@ -39,14 +39,47 @@ jobs:
             if [ "$USE_MQTT" = 1 ]; then source "$HOME/mqtt-tests/bin/activate"; fi
             make run-tests
 
+  alpine_build:
+    parameters: *build_parameters
+    docker:
+      # Match the Alpine userland of Pi-Star OS.
+      - image: alpine:3.24
+    environment: *build_environment
+    steps:
+      - run:
+          name: Install checkout tools
+          shell: /bin/sh -e
+          command: apk add --no-cache bash ca-certificates git openssh-client-default tar gzip
+      - checkout
+      - run:
+          name: Install dependencies
+          shell: /bin/bash -eo pipefail
+          command: |
+            packages=(build-base linux-headers gtest-dev curl-dev boost-dev nlohmann-json)
+            if [ "$USE_GPSD" = 1 ]; then packages+=(gpsd-dev); fi
+            if [ "$USE_MQTT" = 1 ]; then packages+=(mosquitto-dev py3-jsonschema); fi
+            apk add --no-cache "${packages[@]}"
+      - run: *build
+      - run:
+          name: Run tests
+          command: make run-tests
+
 workflows:
   dstar-gateway-workflow:
     jobs:
-      - build-dstargateway: {name: build-debug, debug: 1, gpsd: 0, mqtt: 0}
-      - build-dstargateway: {name: build-debug-mqtt, debug: 1, gpsd: 0, mqtt: 1}
-      - build-dstargateway: {name: build-debug-gps, debug: 1, gpsd: 1, mqtt: 0}
-      - build-dstargateway: {name: build-debug-gps-mqtt, debug: 1, gpsd: 1, mqtt: 1}
-      - build-dstargateway: {name: build-release, debug: 0, gpsd: 0, mqtt: 0}
-      - build-dstargateway: {name: build-release-mqtt, debug: 0, gpsd: 0, mqtt: 1}
-      - build-dstargateway: {name: build-release-gps, debug: 0, gpsd: 1, mqtt: 0}
-      - build-dstargateway: {name: build-release-gps-mqtt, debug: 0, gpsd: 1, mqtt: 1}
+      - focal_build: {name: focal_build_debug, debug: 1, gpsd: 0, mqtt: 0}
+      - focal_build: {name: focal_build_debug_mqtt, debug: 1, gpsd: 0, mqtt: 1}
+      - focal_build: {name: focal_build_debug_gps, debug: 1, gpsd: 1, mqtt: 0}
+      - focal_build: {name: focal_build_debug_gps_mqtt, debug: 1, gpsd: 1, mqtt: 1}
+      - focal_build: {name: focal_build_release, debug: 0, gpsd: 0, mqtt: 0}
+      - focal_build: {name: focal_build_release_mqtt, debug: 0, gpsd: 0, mqtt: 1}
+      - focal_build: {name: focal_build_release_gps, debug: 0, gpsd: 1, mqtt: 0}
+      - focal_build: {name: focal_build_release_gps_mqtt, debug: 0, gpsd: 1, mqtt: 1}
+      - alpine_build: {name: alpine_build_debug, debug: 1, gpsd: 0, mqtt: 0}
+      - alpine_build: {name: alpine_build_debug_mqtt, debug: 1, gpsd: 0, mqtt: 1}
+      - alpine_build: {name: alpine_build_debug_gps, debug: 1, gpsd: 1, mqtt: 0}
+      - alpine_build: {name: alpine_build_debug_gps_mqtt, debug: 1, gpsd: 1, mqtt: 1}
+      - alpine_build: {name: alpine_build_release, debug: 0, gpsd: 0, mqtt: 0}
+      - alpine_build: {name: alpine_build_release_mqtt, debug: 0, gpsd: 0, mqtt: 1}
+      - alpine_build: {name: alpine_build_release_gps, debug: 0, gpsd: 1, mqtt: 0}
+      - alpine_build: {name: alpine_build_release_gps_mqtt, debug: 0, gpsd: 1, mqtt: 1}
