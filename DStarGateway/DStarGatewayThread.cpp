@@ -463,11 +463,6 @@ void* CDStarGatewayThread::Entry()
 
 	CLog::logInfo("Stopping the DStar Gateway thread");
 	CRepeaterHandler::stopDTG();
-	CDTGHandler::setWhiteList(nullptr);
-	CDTGHandler::setBlackList(nullptr);
-	CDExtraHandler::setWhiteList(nullptr);
-	CDPlusHandler::setWhiteList(nullptr);
-	CDCSHandler::setWhiteList(nullptr);
 	CHostsFilesManager::waitForUpdate();
 
 #ifdef USE_MQTT
