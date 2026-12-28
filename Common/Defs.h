@@ -128,6 +128,7 @@ enum G2_STATUS {
 	G2_XBAND,
 	G2_ECHO,
 	G2_VERSION,
+	G2_DTG,
 #ifdef USE_STARNET
 	G2_STARNET
 #endif

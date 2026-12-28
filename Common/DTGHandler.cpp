@@ -17,6 +17,8 @@
  */
 
 #include "DTGHandler.h"
+#include "AMBEData.h"
+#include "DStarDefines.h"
 #include "Log.h"
 #include "SHA256.h"
 
@@ -71,6 +73,48 @@ m_info(info),
 m_socket(address4, address6, 0U, 0U),
 m_selection(selection)
 {
+}
+
+bool CDTGHandler::isGroupCall(const std::string& yourCall)
+{
+	// Accept either alignment in the eight-byte URCALL field, never embedded spaces.
+	const auto first = yourCall.find_first_not_of(' ');
+	if (first == std::string::npos || yourCall.size() > LONG_CALLSIGN_LENGTH)
+		return false;
+
+	const auto last = yourCall.find_last_not_of(' ');
+	return yourCall.find_first_not_of("0123456789", first) > last;
+}
+
+void CDTGHandler::resetStream()
+{
+	m_txHeader.setId(0U);
+}
+
+bool CDTGHandler::writeHeader(const CHeaderData& header)
+{
+	if (!isLinked() || header.getId() == 0U || (header.getFlag1() & REPEATER_CONTROL_MASK) != 0U) {
+		resetStream();
+		return false;
+	}
+
+	// DTG repeats the original radio header in every VOICE packet.
+	m_txHeader = header;
+	return true;
+}
+
+bool CDTGHandler::writeAMBE(const CAMBEData& frame)
+{
+	if (!isLinked() || m_txHeader.getId() == 0U || m_txHeader.getId() != frame.getId())
+		return false;
+
+	CDTGPacket packet;
+	const bool sent = packet.setVoice(m_module, m_txHeader, frame) &&
+	                  m_socket.write(packet.getData(), packet.getLength(), m_server);
+	if (frame.isEnd())
+		resetStream();
+
+	return sent;
 }
 
 void CDTGHandler::start()
@@ -143,6 +187,7 @@ void CDTGHandler::retry()
 
 void CDTGHandler::stop()
 {
+	resetStream();
 	m_timer.stop();
 	m_poll.stop();
 	m_socket.close();
@@ -318,6 +363,7 @@ void CDTGHandler::disconnect()
 		return;
 	}
 
+	resetStream();
 	m_poll.stop();
 	m_state = DISCONNECTING;
 	m_disconnects = 0U;

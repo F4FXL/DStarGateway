@@ -254,9 +254,9 @@ sudo tcpdump -ni any 'udp port 40000 or udp port 9011'
 ### 3.7.3. DTG group calls
 
 **Under development in [#85](https://github.com/F4FXL/DStarGateway/issues/85).**
-Each configured DV module logs in to its DTG v1 server independently and
-sends station information and keepalives. Voice routing is still pending.
-The URCALL conventions below describe the intended on-air behaviour.
+Each configured DV module can transmit group calls to its DTG v1 server.
+Reception from DTG is still pending, including voice announcements and
+echo replies. The service codes below can already be sent.
 
 The gateway opens an outbound UDP session from an ephemeral port per module.
 It uses the gateway's address bindings and IP preference, and resolves the
@@ -283,9 +283,15 @@ password=replace-me
 dtg=1
 ```
 
-**To answer a group call, keep the talkgroup number in URCALL.** For example,
-use `208` for every over on TG 208. Switching back to `CQCQCQ` resumes normal
-reflector operation. Selecting a talkgroup leaves the reflector link in place.
+**Keep the talkgroup number in URCALL for every over.** For example, on
+F5ZEE-C set RPT1 to `F5ZEE  C`, RPT2 to `F5ZEE  G` and URCALL to `208`.
+Use digits only, with spaces allowed on either side. Selecting a talkgroup
+keeps the reflector connected. Switch back to `CQCQCQ` to use it again.
+
+The gateway selects the route at the start of each transmission. If the
+session is down, wait for login and press PTT again. Restricted callers
+cannot transmit to DTG. Group calls never fall back to G2 or to a reflector
+and are kept off incoming reflector and dongle links.
 
 | URCALL | Destination or action |
 | --- | --- |
@@ -302,9 +308,9 @@ The numeric service codes above follow [HamThings](https://hamthings.it/wiki.htm
 The server manages subscriptions. Individual DTG calls are outside the scope
 of this stage.
 
-On each module, local RF takes priority. When reflector and DTG transmissions
-overlap, the first incoming stream accepted keeps the module until it ends or
-times out. The gateway never bridges audio between DTG and reflector links.
+Planned receive behaviour gives local RF priority on each module. When
+reflector and DTG transmissions overlap, the first incoming stream accepted
+keeps the module until it ends or times out. The two networks remain separate.
 
 ## 3.8. Updating host files
 

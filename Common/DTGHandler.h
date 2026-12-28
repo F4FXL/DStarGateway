@@ -20,6 +20,7 @@
 
 #include "DTGNetwork.h"
 #include "DTGPacket.h"
+#include "HeaderData.h"
 #include "Timer.h"
 #include "UDPReaderWriter.h"
 #include <future>
@@ -31,6 +32,11 @@ class CDTGHandler {
 public:
 	CDTGHandler(const std::string& module, const TDTG& network, const TDTGInfo& info,
 	            const std::string& address4, const std::string& address6, IP_SELECTION selection);
+
+	static bool isGroupCall(const std::string& yourCall);
+	bool writeHeader(const CHeaderData& header);
+	bool writeAMBE(const CAMBEData& frame);
+	void resetStream();
 
 	void start();
 	void clock(unsigned int ms);
@@ -53,6 +59,7 @@ private:
 	const std::string m_module;
 	const TDTG m_network;
 	TDTGInfo m_info;
+	CHeaderData m_txHeader;
 	CUDPReaderWriter m_socket;
 	const IP_SELECTION m_selection;
 	CIPEndpoint m_server;
