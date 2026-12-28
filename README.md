@@ -411,6 +411,7 @@ local tools cannot reach that socket.
 
 # 7. Version History
 ## 7.1. Version 1.1
+- [**Improvement**] Add MQTT support! DStargateway can now be used as a drop in replacement inside PiStar, providing all added functionality like messaging, seamless NAT Traversal, dual stack. ([#78](https://github.com/F4FXL/DStarGateway/issues/78))
 - [**Improvement**] Restore dummy repeater support ([#83](https://github.com/F4FXL/DStarGateway/issues/83))
 - [**Improvement**] DstarGateway is now able to start by reading a PiStar configuration file. Yet, it keeps its own APRS configuration to preserve messaging. The ```Voice``` option is ignored for now. ([#80](https://github.com/F4FXL/DStarGateway/issues/80))
 - [**Bugfix**] Host files not periodically refreshed ([#82](https://github.com/F4FXL/DStarGateway/issues/82))
