@@ -28,7 +28,7 @@ name=dstar-gateway
 mqttLevel=none
 ```
 
-Set `enabled=true` even when importing a Pi-Star configuration. Use a hostname
+Use a hostname
 or an IPv4 or IPv6 address without brackets. The keepalive interval is in
 seconds (5 to 65535, or 0 to disable). For broker authentication, set
 `authenticate=true` and supply `username` and `password`. MQTT uses plain TCP.

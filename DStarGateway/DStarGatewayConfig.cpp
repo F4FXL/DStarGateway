@@ -264,7 +264,7 @@ bool CDStarGatewayConfig::loadAPRS(const CConfig & cfg)
 bool CDStarGatewayConfig::loadMQTT(const CConfig& cfg)
 {
 	m_mqtt = {};
-	if (!cfg.getValue("MQTT", "enabled", m_mqtt.enabled, false))
+	if (!cfg.getValue("MQTT", "enabled", m_mqtt.enabled, true))
 		return false;
 	if (!m_mqtt.enabled)
 		return true;
