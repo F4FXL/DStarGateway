@@ -48,8 +48,8 @@ network as the connection uses plain TCP. The broker client handles DNS
 address selection. The UDP preference `preferIPv6` applies only to UDP.
 
 ```bash
-dgwremotecontrol -name dashboard F4FXL__B link 10 DCS208_B
-dgwremotecontrol -name dashboard F4FXL__B unlink
+dgwremotecontrol -name hotspot F4FXL__B link 10 DCS208_B
+dgwremotecontrol -name hotspot F4FXL__B unlink
 ```
 
 The client subscribes to `<prefix>/response` before publishing a single
