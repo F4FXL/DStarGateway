@@ -88,6 +88,23 @@ bool CNetUtils::hasRoute(const CIPAddress& destination, const CIPAddress& localA
     return !ec;
 }
 
+CIPAddress CNetUtils::selectUDPAddress(const std::vector<CIPAddress>& addresses, unsigned char flags, const CIPAddress& local6)
+{
+    // Do not probe IPv6 when IPv4 is already the preferred usable candidate.
+    const auto address4 = selectAddress(addresses, flags & IPS_IPV4);
+    if (address4.isValid() && !(flags & IPS_PREFER_IPV6))
+        return address4;
+
+    if ((flags & IPS_IPV6) && local6.isIPv6()) {
+        for (const auto& address : addresses) {
+            if (address.isIPv6() && hasRoute(address, local6))
+                return address;
+        }
+    }
+
+    return address4;
+}
+
 unsigned char CNetUtils::bindFamilies(const CIPAddress& local4, const CIPAddress& local6)
 {
     unsigned char flags = IPS_NONE;

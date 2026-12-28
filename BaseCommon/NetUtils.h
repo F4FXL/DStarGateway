@@ -31,6 +31,8 @@ public:
     static bool isUsableDestination(const CIPAddress& address);
     // Check local UDP routing and source selection only. No datagram is sent.
     static bool hasRoute(const CIPAddress& destination, const CIPAddress& localAddress);
+    // For new UDP destinations only. Keep the directory and live streams independent of routing.
+    static CIPAddress selectUDPAddress(const std::vector<CIPAddress>& addresses, unsigned char flags, const CIPAddress& local6);
     static unsigned char bindFamilies(const CIPAddress& local4, const CIPAddress& local6);
     // Keep resolver order within each family. Return an invalid address if none is usable.
     static CIPAddress selectAddress(const std::vector<CIPAddress>& addresses, unsigned char flags);

@@ -51,6 +51,10 @@ TEST(NetUtils_hasRoute, IPv6Loopback)
     const CIPAddress loopback("::1");
     EXPECT_TRUE(CNetUtils::hasRoute(loopback, CIPAddress("::"))) << "IPv6 loopback needs no global address or default route.";
     EXPECT_TRUE(CNetUtils::hasRoute(loopback, loopback)) << "The route check should respect an explicit IPv6 source.";
+    const CIPAddress v4("127.0.0.1");
+    const std::vector<CIPAddress> candidates{CIPAddress("fe80::1"), v4, loopback};
+    EXPECT_EQ(loopback, CNetUtils::selectUDPAddress(candidates, IPS_DUAL_PREFER_IPV6, CIPAddress("::"))) << "Try later IPv6 candidates before falling back to IPv4.";
+    EXPECT_EQ(v4, CNetUtils::selectUDPAddress(candidates, IPS_DUAL, CIPAddress("::"))) << "A usable IPv6 route must not override IPv4 preference.";
     EXPECT_FALSE(CNetUtils::hasRoute(CIPAddress("fe80::1"), CIPAddress("::"))) << "A link-local destination needs an interface scope when bound to ::.";
 }
 
@@ -64,4 +68,14 @@ TEST(NetUtils_hasRoute, RejectInvalidEndpoints)
     EXPECT_FALSE(CNetUtils::hasRoute(CIPAddress("255.255.255.255"), any4)) << "Limited broadcast is not a gateway.";
     EXPECT_FALSE(CNetUtils::hasRoute(CIPAddress("127.0.0.1"), any6)) << "An IPv6 source cannot reach an IPv4 peer.";
     EXPECT_FALSE(CNetUtils::hasRoute(CIPAddress("::1"), any4)) << "An IPv4 source cannot reach an IPv6 peer.";
+}
+
+TEST(NetUtils_hasRoute, UDPFallbackHonoursOpenFamilies)
+{
+    const CIPAddress local6("::"), v4("127.0.0.1"), unscoped("fe80::1");
+    const std::vector<CIPAddress> candidates{unscoped, v4};
+    EXPECT_EQ(v4, CNetUtils::selectUDPAddress(candidates, IPS_DUAL_PREFER_IPV6, local6)) << "An unusable IPv6 route must not mask the IPv4 alternative.";
+    EXPECT_FALSE(CNetUtils::selectUDPAddress(candidates, IPS_IPV6, local6).isValid()) << "Fallback must not enable an IPv4 socket that is closed.";
+    EXPECT_FALSE(CNetUtils::selectUDPAddress({unscoped}, IPS_DUAL, local6).isValid()) << "An IPv6-only peer cannot be reached without a usable IPv6 route.";
+    EXPECT_EQ(unscoped, CNetUtils::selectAddress(candidates, IPS_DUAL_PREFER_IPV6)) << "Directory selection must remain independent of the current network.";
 }
