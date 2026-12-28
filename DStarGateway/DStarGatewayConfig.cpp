@@ -199,7 +199,12 @@ bool CDStarGatewayConfig::loadRemote(const CConfig & cfg)
 	ret = cfg.getValue(section, "port", m_remote.port, 1U, 65535U, 4242U) && ret;
 	ret = cfg.getValue(section, "password", m_remote.password, 0, 1024, "") && ret;
 
-	m_remote.enabled = m_remote.enabled && !m_remote.password.empty();
+	// A Pi-Star [Remote Commands] section can enable MQTT without a UDP password.
+	bool available = !m_remote.password.empty();
+#ifdef USE_MQTT
+	available = available || m_mqtt.enabled;
+#endif
+	m_remote.enabled = m_remote.enabled && available;
 
 	return ret;
 }

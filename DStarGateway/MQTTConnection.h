@@ -25,10 +25,11 @@
 #include <thread>
 
 struct mosquitto;
+struct mosquitto_message;
 
 class CMQTTConnection {
 public:
-	explicit CMQTTConnection(const TMQTT& config);
+	explicit CMQTTConnection(const TMQTT& config, bool remoteEnabled = false);
 	~CMQTTConnection();
 
 	void start();
@@ -36,6 +37,7 @@ public:
 	bool isConnected() const;
 	unsigned int session() const;
 	void flush();
+	bool readCommand(std::string& command);
 	// Queue a publication under the configured prefix. Success means queued, not delivered.
 	bool publish(const std::string& topic, std::string payload, bool retain = false);
 
@@ -48,17 +50,21 @@ private:
 
 	void run();
 	void sendPending(mosquitto* client, std::unique_lock<std::mutex>& lock);
+	static void onMessage(mosquitto*, void* context, const mosquitto_message* message);
+	static void onSubscribe(mosquitto*, void*, int, int count, const int* granted);
 	static void onPublish(mosquitto*, void* context, int mid);
 	static void onConnect(mosquitto*, void* context, int result);
 	static void onDisconnect(mosquitto*, void* context, int result);
 
 	const TMQTT m_config;
+	const bool m_remoteEnabled;
 	std::thread m_thread;
 	mutable std::mutex m_mutex;
 	std::condition_variable m_changed;
 	std::condition_variable m_drained;
 	unsigned int m_session = 0U;
 	std::deque<Publication> m_pending;
+	std::deque<std::string> m_commands;
 	unsigned int m_inFlight = 0U;
 	bool m_stopping = false;
 	bool m_connected = false;

@@ -397,8 +397,10 @@ set `address6` to a non-temporary local IPv6 address and restart the gateway.
 This also restricts other services using that setting. Update it if your
 provider changes the prefix.
 
-RemoteControl is disabled by default. When enabled, restrict its configured
-UDP port (default 4242) to trusted clients on both families.
+RemoteControl is disabled by default. `[Remote]` (alias `[Remote Commands]`)
+controls both UDP and MQTT. A blank password disables UDP only. **If Remote and
+MQTT are already enabled, upgrading enables [MQTT commands](docs/MQTT.md#16-remote-commands).**
+Restrict publish access to `<name>/command` on the broker before upgrading.
 [DGWRemoteControl](DGWRemoteControl/README.md) has its own address preference.
 [DGWTimeServer](DGWTimeServer/README.md) selects the G2 port from the destination.
 [DGWVoiceTransmit and DGWTextTransmit](DGWVoiceTransmit/README.md) always send to

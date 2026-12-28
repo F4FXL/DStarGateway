@@ -25,12 +25,15 @@
 #include <memory>
 #include <utility>
 
+static constexpr unsigned int MQTT_MAX_COMMANDS = 32U;
+static constexpr int MQTT_MAX_COMMAND_LENGTH = 128;
 static constexpr unsigned int MQTT_MAX_OUTSTANDING = 256U;
 static constexpr auto MQTT_CONNECT_TIMEOUT = std::chrono::seconds(10);
 static constexpr auto MQTT_RETRY_DELAY = std::chrono::seconds(5);
 
-CMQTTConnection::CMQTTConnection(const TMQTT& config) :
-m_config(config)
+CMQTTConnection::CMQTTConnection(const TMQTT& config, bool remoteEnabled) :
+m_config(config),
+m_remoteEnabled(remoteEnabled)
 {
 }
 
@@ -107,6 +110,41 @@ bool CMQTTConnection::publish(const std::string& topic, std::string payload, boo
 	return true;
 }
 
+bool CMQTTConnection::readCommand(std::string& command)
+{
+	if (!m_remoteEnabled)
+		return false;
+
+	std::lock_guard lock(m_mutex);
+	if (!m_connected || m_stopping || m_failed || m_commands.empty())
+		return false;
+
+	command = std::move(m_commands.front());
+	m_commands.pop_front();
+	return true;
+}
+
+void CMQTTConnection::onMessage(mosquitto*, void* context, const mosquitto_message* message)
+{
+	auto& self = *static_cast<CMQTTConnection*>(context);
+	// A retained snapshot delivered on subscription must never operate a repeater.
+	if (message->retain || message->payloadlen <= 0 || message->payloadlen > MQTT_MAX_COMMAND_LENGTH ||
+	    self.m_config.name + "/command" != message->topic)
+		return;
+
+	std::lock_guard lock(self.m_mutex);
+	if (self.m_connected && !self.m_failed && !self.m_stopping && self.m_commands.size() < MQTT_MAX_COMMANDS)
+		self.m_commands.emplace_back(static_cast<const char*>(message->payload), message->payloadlen);
+}
+
+void CMQTTConnection::onSubscribe(mosquitto*, void*, int, int count, const int* granted)
+{
+	if (count != 1 || granted[0] == 0x80)
+		CLog::logWarning("MQTT: broker rejected remote command subscription");
+	else
+		CLog::logInfo("MQTT: subscribed to remote commands");
+}
+
 void CMQTTConnection::sendPending(mosquitto* client, std::unique_lock<std::mutex>& lock)
 {
 	while (!m_stopping && !m_failed) {
@@ -154,6 +192,10 @@ void CMQTTConnection::run()
 			return;
 		}
 
+		if (m_remoteEnabled) {
+			mosquitto_message_callback_set(client.get(), onMessage);
+			mosquitto_subscribe_callback_set(client.get(), onSubscribe);
+		}
 		mosquitto_publish_callback_set(client.get(), onPublish);
 		mosquitto_connect_callback_set(client.get(), onConnect);
 		mosquitto_disconnect_callback_set(client.get(), onDisconnect);
@@ -188,12 +230,13 @@ void CMQTTConnection::run()
 		// The network loop has stopped. Never replay a previous session's backlog.
 		m_connected = false;
 		m_pending.clear();
+		m_commands.clear();
 		m_inFlight = 0U;
 		m_changed.wait_for(lock, MQTT_RETRY_DELAY, [this] { return m_stopping; });
 	}
 }
 
-void CMQTTConnection::onConnect(mosquitto*, void* context, int result)
+void CMQTTConnection::onConnect(mosquitto* client, void* context, int result)
 {
 	auto& self = *static_cast<CMQTTConnection*>(context);
 	{
@@ -204,9 +247,15 @@ void CMQTTConnection::onConnect(mosquitto*, void* context, int result)
 		self.m_failed = result != 0;
 	}
 	self.m_changed.notify_one();
-	if (result == 0)
+	if (result == 0) {
 		CLog::logInfo("MQTT: connected to %s:%u", self.m_config.address.c_str(), self.m_config.port);
-	else
+		if (self.m_remoteEnabled) {
+			const auto topic = self.m_config.name + "/command";
+			const int rc = mosquitto_subscribe(client, nullptr, topic.c_str(), 2);
+			if (rc != MOSQ_ERR_SUCCESS)
+				CLog::logWarning("MQTT: cannot subscribe to %s: %s", topic.c_str(), mosquitto_strerror(rc));
+		}
+	} else
 		CLog::logWarning("MQTT: broker rejected connection: %s", mosquitto_connack_string(result));
 }
 
@@ -216,6 +265,7 @@ void CMQTTConnection::onDisconnect(mosquitto*, void* context, int result)
 	{
 		std::lock_guard lock(self.m_mutex);
 		self.m_connected = false;
+		self.m_commands.clear();
 		self.m_failed = true;
 	}
 	self.m_changed.notify_one();

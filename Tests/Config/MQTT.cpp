@@ -87,6 +87,20 @@ TEST_F(GatewayMQTTConfig, LocalBrokerDefaults)
 	EXPECT_FALSE(remote.enabled) << "Enabling MQTT must not enable UDP remote control.";
 }
 
+TEST_F(GatewayMQTTConfig, GlobalRemoteSwitch)
+{
+	ASSERT_TRUE(load("[MQTT]\nenabled=true\n[Remote Commands]\nEnabled=1\n[Log]\nmqttLevel=none\n"))
+		<< "Pi-Star can enable remote commands without a UDP password.";
+	EXPECT_TRUE(remote.enabled) << "MQTT makes the global Remote switch available.";
+	EXPECT_TRUE(remote.password.empty()) << "The gateway must not invent a UDP password.";
+	ASSERT_TRUE(load("[MQTT]\nenabled=true\n[Remote]\nenabled=false\npassword=legacy\n"))
+		<< "Both transports can be configured with remote control disabled.";
+	EXPECT_FALSE(remote.enabled) << "The global switch must disable both command transports.";
+	ASSERT_TRUE(load("[MQTT]\nenabled=false\n[Remote]\nenabled=true\npassword=legacy\n"))
+		<< "The UDP service must not depend on MQTT.";
+	EXPECT_TRUE(remote.enabled) << "Legacy UDP-only configurations remain valid.";
+}
+
 TEST_F(GatewayMQTTConfig, IndependentSettings)
 {
 	ASSERT_TRUE(load("[MQTT]\nenabled=true\naddress=2001:db8:1234:5678:9abc:def0:1234:5678\nport=1884\n"
@@ -120,6 +134,16 @@ TEST_F(GatewayMQTTConfig, ValidateActiveSettings)
 	EXPECT_TRUE(mqtt.enabled) << "mqttLevel=none must not disable the client.";
 }
 #else
+TEST_F(GatewayMQTTConfig, OnlyUDPWithoutMQTT)
+{
+	ASSERT_TRUE(load("[MQTT]\nenabled=true\n[Remote Commands]\nEnabled=1\n"))
+		<< "A Pi-Star configuration should still load without MQTT support.";
+	EXPECT_FALSE(remote.enabled) << "Without MQTT or a UDP password no transport is available.";
+	ASSERT_TRUE(load("[MQTT]\nenabled=true\n[Remote]\nenabled=true\npassword=legacy\n"))
+		<< "The MQTT section must not interfere with UDP.";
+	EXPECT_TRUE(remote.enabled) << "A UDP password permits remote control in a non-MQTT build.";
+}
+
 TEST_F(GatewayMQTTConfig, IgnoreMQTTWhenNotCompiled)
 {
 	ASSERT_TRUE(load("[MQTT]\nenabled=true\nport=invalid\n[Log]\nmqttLevel=invalid\nfileLevel=debug\n"))

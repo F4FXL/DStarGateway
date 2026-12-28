@@ -59,6 +59,7 @@
 #include "HostsFileDownloader.h"
 #ifdef USE_MQTT
 #include "MQTTEvents.h"
+#include "RemoteMQTTHandler.h"
 #include <memory>
 #endif
 
@@ -324,13 +325,17 @@ void* CDStarGatewayThread::Entry()
 	CCCSHandler::setHost(m_ccsHost);
 #endif
 
-	if (m_remoteEnabled && !m_remotePassword.empty() && m_remotePort > 0U) {
-		m_remote = new CRemoteHandler(m_remotePassword, m_remotePort, m_gatewayAddress, m_gatewayAddress6);
-		bool res = m_remote->open();
-		if (!res) {
-			delete m_remote;
-			m_remote = NULL;
-		}
+	if (m_remoteEnabled) {
+#ifdef USE_MQTT
+		if (m_mqtt != nullptr)
+			m_remote = new CRemoteMQTTHandler(*m_mqtt);
+		else
+#endif
+			m_remote = new CRemoteHandler();
+
+		// A failed UDP bind must not prevent MQTT commands.
+		if (!m_remotePassword.empty() && !m_remote->openUDP(m_remotePassword, m_remotePort, m_gatewayAddress, m_gatewayAddress6))
+			CLog::logWarning("Remote control: cannot open UDP port %u", m_remotePort);
 	}
 
 #ifdef USE_MQTT

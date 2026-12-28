@@ -6,6 +6,7 @@
   - [1.3. Logs](#13-logs)
   - [1.4. Connection and recovery](#14-connection-and-recovery)
   - [1.5. Testing](#15-testing)
+  - [1.6. Remote commands](#16-remote-commands)
 
 # 1. DStarGateway MQTT
 
@@ -52,6 +53,7 @@ mosquitto_sub -h 127.0.0.1 -q 2 -v -t 'dstar-gateway/json/F4FXL/B'
 | `<name>/json` | Latest `link` event across all DV modules | Yes |
 | `<name>/json/<callsign>/<module>` | Latest `link` state of one DV module | Yes |
 | `<name>/log` | One plain text log entry | No |
+| `<name>/response` | Plain text reply to a remote command | No |
 
 The shared topic follows G4KLX. DStarGateway adds a topic per DV module so
 a dashboard can recover all module states when it subscribes. A subscriber to
@@ -197,3 +199,88 @@ simulated broker on loopback. Python reads the raw publications from a
 temporary Google Test XML report and validates them against `schema.json`.
 No external broker is needed. The full MQTT test suite also runs this check.
 Run `make clean` before switching build options.
+
+## 1.6. Remote commands
+
+The global switch is `enabled` in `[Remote]` (Pi-Star alias
+`[Remote Commands]`). Use only one spelling. **Upgrading a gateway with
+both Remote and MQTT enabled also enables MQTT commands.** Review the
+broker permissions before starting the new version.
+
+| Remote enabled | MQTT compiled and enabled | UDP password set | Command transports |
+| --- | --- | --- | --- |
+| No | Either | Either | None |
+| Yes | Yes | Yes | MQTT and UDP |
+| Yes | Yes | No | MQTT only |
+| Yes | No | Yes | UDP only |
+| Yes | No | No | None |
+
+For example, the following settings enable MQTT commands without opening
+the UDP control port. Edit the existing sections in your configuration.
+
+```ini
+[MQTT]
+enabled=true
+
+[Remote]
+enabled=true
+password=
+```
+
+Set a non-empty UDP password to use both transports. The UDP password
+does not authenticate MQTT commands. UDP remains available during a broker
+outage. A failed UDP bind does not disable MQTT. Setting `mqttLevel=none`
+leaves commands enabled. Disabling Remote leaves MQTT logs and dashboard
+events available.
+
+**Restrict write access to `<name>/command` on the broker before enabling
+commands.** Anyone who can publish there can operate all DV modules. Use a
+trusted network and separate prefixes for gateways. The gateway subscribes
+at QoS 2 on every connection. It ignores retained messages replayed on
+subscription. Never publish commands with retain. A broker can forward a
+live publication without the retain flag, even when storing a retained copy.
+
+Commands and responses use the G4KLX text format. Subscribe to the response
+topic first. In another terminal, publish one command at a time. Responses
+are shared and carry no request ID.
+
+```bash
+mosquitto_sub -h 127.0.0.1 -q 2 -t 'dstar-gateway/response' -v
+```
+
+```bash
+mosquitto_pub -h 127.0.0.1 -q 2 -t 'dstar-gateway/command' -m 'Callsigns'
+```
+
+| Example payload | Result |
+| --- | --- |
+| `Callsigns` | Lists DV modules, e.g. `Callsigns R:F4FXL__B R:F4FXL__C` |
+| `Repeater F4FXL__B` | Returns the configured reconnect mode, startup reflector and current links |
+| `Link F4FXL__B 10 DCS208_B` | Requests DCS208 B with a 10-minute reconnect timer |
+| `Unlink F4FXL__B DCS DCS208_B` | Requests disconnection of the specified DCS link |
+
+Commands are case-sensitive. Replace each space in an eight-character
+callsign with an underscore. The second argument of `Link` accepts `never`,
+`fixed`, or a duration in minutes (5, 10, 15, 20, 25, 30, 60, 90, 120, 180).
+An explicitly blank destination (`________`) clears the current link.
+The second argument of `Unlink` accepts `DExtra`, `D-Plus` or `DCS`.
+
+`ACK` means the gateway passed the request to the repeater. Check the
+[link event](#122-reflector-links) or query `Repeater` for the outcome.
+An invalid command or unknown module returns `NAK` followed by a reason.
+
+A `Repeater` reply preserves spaces in callsigns. For example, module B
+configured with `never` and no startup reflector can have a live DCS link.
+
+```text
+Repeater F4FXL  B never  DCS208 B DCS 1 outgoing 0
+```
+
+Each link adds its callsign, protocol, linked flag, direction and dongle
+flag. The configured reconnect mode can differ from a temporary timer set
+by `Link`.
+
+The gateway processes one command per main loop iteration. It drops empty
+payloads, messages over 128 bytes and requests beyond the 32-entry queue.
+A disconnect clears pending commands. If no response arrives, check the
+current state before retrying.

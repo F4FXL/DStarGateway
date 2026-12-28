@@ -20,6 +20,9 @@
 #include "../../DStarGateway/MQTTConnection.h"
 #include "../../DStarGateway/LogMQTTTarget.h"
 #include "../../DStarGateway/MQTTEvents.h"
+#include "../../DStarGateway/RemoteMQTTHandler.h"
+#include "DummyRepeaterProtocolHandler.h"
+#include "RepeaterHandler.h"
 #include <nlohmann/json.hpp>
 #include <gtest/gtest.h>
 #include <arpa/inet.h>
@@ -136,6 +139,107 @@ protected:
 		EXPECT_EQ(expected, data.at("link")) << "Check the dashboard fields on " << suffix;
 	}
 };
+
+TEST_F(MQTTConnectionTest, RemoteSubscriptionAndRetainedCommands)
+{
+	CMQTTConnection client(config, true);
+	client.start();
+	ASSERT_NO_FATAL_FAILURE(connectClient(client));
+
+	const timeval timeout{3, 0};
+	ASSERT_EQ(0, setsockopt(peer, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)))
+		<< "A missing SUBSCRIBE must not block the test.";
+	const std::string topic = config.name + "/command";
+	std::string packet(7U + topic.size(), '\0');
+	ASSERT_EQ(static_cast<ssize_t>(packet.size()), recv(peer, packet.data(), packet.size(), MSG_WAITALL))
+		<< "Remote control should subscribe on connection.";
+	EXPECT_EQ(0x82, static_cast<unsigned char>(packet[0])) << "Expected SUBSCRIBE.";
+	EXPECT_EQ(topic, packet.substr(6U, topic.size())) << "Subscribe only to the configured command topic.";
+	EXPECT_EQ(2, packet.back()) << "Request QoS 2.";
+
+	std::string response{"\x90\x03", 2};
+	response += packet.substr(2U, 2U);
+	response += '\x02';
+	auto append = [&response](const std::string& name, const std::string& text, bool retained) {
+		response += retained ? '\x31' : '\x30';
+		response += static_cast<char>(2U + name.size() + text.size());
+		response += '\0';
+		response += static_cast<char>(name.size());
+		response += name + text;
+	};
+	append(topic, "Link F4FXL__B fixed DCS208_B", true);
+	append("other/command", "Callsigns", false);
+	append(topic, "Repeater F4FXL__B", false);
+	ASSERT_EQ(static_cast<ssize_t>(response.size()), send(peer, response.data(), response.size(), MSG_NOSIGNAL))
+		<< "Send a retained command, another gateway's topic and one live request.";
+	std::string command;
+	for (int i = 0; i < 300 && !client.readCommand(command); ++i)
+		std::this_thread::sleep_for(std::chrono::milliseconds(10));
+	EXPECT_EQ("Repeater F4FXL__B", command) << "Only live commands on the exact topic should reach the gateway.";
+	EXPECT_FALSE(client.readCommand(command)) << "A command should be consumed only once.";
+}
+
+TEST_F(MQTTConnectionTest, RemoteDisabledByDefault)
+{
+	CMQTTConnection client(config);
+	client.start();
+	ASSERT_NO_FATAL_FAILURE(connectClient(client));
+	ASSERT_TRUE(client.publish("response", "ACK")) << "The transport should accept a response.";
+	std::string payload;
+	ASSERT_NO_FATAL_FAILURE(readPublication("response", false, payload));
+	EXPECT_EQ("ACK", payload) << "Without opt-in no SUBSCRIBE should precede the non-retained PUBLISH.";
+}
+
+class MQTTCommandsTest : public ::testing::Test {
+protected:
+	TMQTT settings{};
+	CMQTTConnection client{settings, true};
+	CRemoteMQTTHandler remote{client};
+	CDummyRepeaterProtocolHandler controller;
+
+	void SetUp() override
+	{
+		CRepeaterHandler::initialise(2U);
+		for (const auto* band : {"B", "C"})
+			CRepeaterHandler::add("F4FXL", band, "127.0.0.1", 20011U, HW_DUMMY,
+				"", false, RECONNECT_NEVER, false, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+				"", "", "", &controller, 0U, 0U, 0U);
+	}
+
+	void TearDown() override { CRepeaterHandler::finalise(); }
+};
+
+TEST_F(MQTTCommandsTest, NoAnonymousUDP)
+{
+	EXPECT_FALSE(remote.openUDP("", 4242U, "127.0.0.1", ""))
+		<< "A global enable without a password must never open UDP.";
+	remote.process();
+	EXPECT_EQ("Callsigns R:F4FXL__B R:F4FXL__C", remote.processCommand("Callsigns"))
+		<< "An unavailable UDP listener must not prevent MQTT commands.";
+}
+
+TEST_F(MQTTCommandsTest, RemoteTextFormat)
+{
+	EXPECT_EQ("Callsigns R:F4FXL__B R:F4FXL__C", remote.processCommand("Callsigns"))
+		<< "List both DV modules with underscores in place of spaces.";
+	EXPECT_EQ("Repeater F4FXL  C never ", remote.processCommand("Repeater F4FXL__C"))
+		<< "The detail response preserves D-Star padding and the empty startup reflector.";
+	EXPECT_EQ("ACK", remote.processCommand("Link F4FXL__B never ________"))
+		<< "Eight underscores explicitly request an empty D-Star destination.";
+	EXPECT_EQ("ACK", remote.processCommand("Unlink F4FXL__B DCS DCS208_B"))
+		<< "ACK confirms dispatch, even if the module is already unlinked.";
+}
+
+TEST_F(MQTTCommandsTest, RejectMalformedCommands)
+{
+	for (const std::string request : {"", "Unknown", "Callsigns extra", "Repeater", "Repeater F4FXL__D",
+	     "Repeater F4FXL__Bx", "Link F4FXL__B 7 DCS208_B", "Link F4FXL__B never",
+	     "Link F4FXL__B never DCS208_Bx", "Unlink F4FXL__B unknown DCS208_B"}) {
+		EXPECT_EQ(0U, remote.processCommand(request).find("NAK ")) << "Reject malformed request: " << request;
+	}
+	EXPECT_EQ(0U, remote.processCommand(std::string("Callsigns\0x", 11U)).find("NAK "))
+		<< "Embedded NUL must not turn a binary message into a valid command.";
+}
 
 TEST_F(MQTTConnectionTest, Disabled)
 {

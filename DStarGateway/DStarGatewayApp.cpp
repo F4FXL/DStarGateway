@@ -199,13 +199,6 @@ bool CDStarGatewayApp::createThread()
 	m_config->getPaths(paths);
 	m_thread = new CDStarGatewayThread(log.logDir, paths.dataDir, "");
 
-#ifdef USE_MQTT
-	TMQTT mqtt{};
-	m_config->getMQTT(mqtt);
-	if (mqtt.enabled)
-		m_mqtt = std::make_unique<CMQTTConnection>(mqtt);
-#endif
-
 	// Setup the gateway
 	TGateway gatewayConfig;
 	m_config->getGateway(gatewayConfig);
@@ -402,8 +395,15 @@ bool CDStarGatewayApp::createThread()
 	// Setup Remote
 	TRemote remoteConfig;
 	m_config->getRemote(remoteConfig);
-	CLog::logInfo("Remote enabled: %d, port %u", int(remoteConfig.enabled), remoteConfig.port);
+	CLog::logInfo("Remote control enabled: %d", int(remoteConfig.enabled));
 	m_thread->setRemote(remoteConfig.enabled, remoteConfig.password, remoteConfig.port);
+
+#ifdef USE_MQTT
+	TMQTT mqtt{};
+	m_config->getMQTT(mqtt);
+	if (mqtt.enabled)
+		m_mqtt = std::make_unique<CMQTTConnection>(mqtt, remoteConfig.enabled);
+#endif
 
 	// Get final things ready
 	m_thread->setIcomRepeaterHandler(repeaterProtocolFactory.getIcomProtocolHandler());
