@@ -2,8 +2,8 @@ SRCS = $(wildcard *.cpp)
 OBJS = $(SRCS:.cpp=.o)
 DEPS = $(SRCS:.cpp=.d)
 
-dgwremotecontrol: ../VersionInfo/GitVersion.h $(OBJS) ../DStarBase/DStarBase.a ../BaseCommon/BaseCommon.a
-	$(CC) $(CPPFLAGS) -o dgwremotecontrol $(OBJS) ../DStarBase/DStarBase.a ../BaseCommon/BaseCommon.a $(LDFLAGS) $(MQTT_LIBS)
+dgwremotecontrol: ../VersionInfo/VersionInfo.a $(OBJS) ../DStarBase/DStarBase.a ../BaseCommon/BaseCommon.a
+	$(CC) $(CPPFLAGS) -o dgwremotecontrol $(OBJS) ../VersionInfo/VersionInfo.a ../DStarBase/DStarBase.a ../BaseCommon/BaseCommon.a $(LDFLAGS) $(MQTT_LIBS)
 
 %.o : %.cpp
 	$(CC) -I../Common -I../BaseCommon  -I../DStarBase -I../VersionInfo -DCFG_DIR='"$(CFG_DIR)"' $(CPPFLAGS) -MMD -MD -c $< -o $@
@@ -23,4 +23,4 @@ install: dgwremotecontrol
 
 ../BaseCommon/BaseCommon.a:
 ../DStarBase/DStarBase.a:
-../VersionInfo/GitVersion.h:
+../VersionInfo/VersionInfo.a:

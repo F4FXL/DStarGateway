@@ -1,26 +1,38 @@
-GitVersion.h : FORCE 
-ifneq ("$(wildcard ../.git/index)","")
-	@echo "#pragma once" > /tmp/$@
-	@echo "#include <string>" >> /tmp/$@
-	@echo "const std::string gitversion(\"$(shell git rev-parse --short HEAD)\");" >> /tmp/$@
-	@echo "const std::string gitBranch(\"$(shell git branch --show-current)\");" >> /tmp/$@
-else
-	@echo "#pragma once" > /tmp/$@
-	@echo "#include <string>" >> /tmp/$@
-	@echo "const std::string gitversion(\"0000000\");" >> /tmp/$@
-	@echo "const std::string gitBranch(\"UNKNOWN BRANCH\");" >> /tmp/$@
-endif
-	@cmp -s /tmp/$@ $@; \
-	RETVAL=$$?; \
-	if [ $$RETVAL -ne 0 ]; then \
-		echo "Git version has changed"; \
-		cp -f /tmp/$@ $@; \
+SRCS = $(wildcard *.cpp)
+OBJS = $(SRCS:.cpp=.o)
+DEPS = $(SRCS:.cpp=.d)
+
+VersionInfo.a: $(OBJS)
+	$(AR) rcs $@ $(OBJS)
+
+VersionInfo.o: GitVersion.h
+
+%.o: %.cpp
+	$(CC) $(CPPFLAGS) -MMD -MP -c $< -o $@
+
+-include $(DEPS)
+
+# Only replace the header when the revision or branch changes.
+GitVersion.h: FORCE
+	@set -e; \
+	revision=0000000; branch='UNKNOWN BRANCH'; \
+	if test -e ../.git; then \
+		revision=$$(git rev-parse --short HEAD); \
+		branch=$$(git branch --show-current | sed 's/"/\\"/g'); \
 	fi; \
-	rm /tmp/$@;
+	tmp=$$(mktemp "$@.XXXXXX"); \
+	trap 'rm -f "$$tmp"' EXIT; \
+	printf '%s\n' '#pragma once' '#include <string>' \
+		"const std::string gitversion(\"$$revision\");" \
+		"const std::string gitBranch(\"$$branch\");" > "$$tmp"; \
+	if ! cmp -s "$$tmp" "$@"; then \
+		echo "Git version has changed"; \
+		mv -f "$$tmp" "$@"; \
+	fi
 
 .PHONY: clean
 clean:
-	$(RM) *.o *.d GitVersion.h
+	$(RM) *.o *.d VersionInfo.a GitVersion.h
 
 .PHONY: FORCE
 FORCE:
