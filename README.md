@@ -22,6 +22,7 @@
   - [3.7. Configuring](#37-configuring)
     - [3.7.1. Dual stack](#371-dual-stack)
     - [3.7.2. Verify the running gateway](#372-verify-the-running-gateway)
+    - [3.7.3. DTG group calls](#373-dtg-group-calls)
   - [3.8. Updating host files](#38-updating-host-files)
 - [4. Dashboard](#4-dashboard)
 - [5. Contributing](#5-contributing)
@@ -249,6 +250,55 @@ To check the family used during a G2 call, capture traffic on both ports.
 ```sh
 sudo tcpdump -ni any 'udp port 40000 or udp port 9011'
 ```
+
+### 3.7.3. DTG group calls
+
+**Under development in [#85](https://github.com/F4FXL/DStarGateway/issues/85).**
+This branch can read the configuration and encode and decode DTG v1 packets.
+Server login and voice routing are still pending. The following conventions
+describe the intended on-air behaviour.
+
+DTG is disabled by default. Configure up to four networks using `[DTG_1]` to
+`[DTG_4]` (or `[DTG 1]` to `[DTG 4]`). Each enabled network needs a unique
+name of 1–7 characters, a hostname or IP address and a password. The default
+UDP port is 30071. Set `dtg` in an existing repeater section to the number of
+an enabled network, or use `0` to disable DTG on that module.
+
+```ini
+[DTG_1]
+enabled=true
+name=HAMTHNG
+address=dtg.example.net
+port=30071
+password=replace-me
+
+[Repeater_1]
+# Keep the other repeater settings.
+dtg=1
+```
+
+**To answer a group call, keep the talkgroup number in URCALL.** For example,
+use `208` for every over on TG 208. Switching back to `CQCQCQ` resumes normal
+reflector operation. Selecting a talkgroup leaves the reflector link in place.
+
+| URCALL | Destination or action |
+| --- | --- |
+| Numeric talkgroup | Send to the configured DTG server |
+| `4000` | Clear dynamic talkgroups and keep static subscriptions |
+| `4010` / `4011` | Announce static / dynamic talkgroups |
+| `9990` | Network echo test |
+| `CQCQCQ` | Use the current reflector link, if any |
+| `U` in position 8 | Unlink the reflector |
+| `E` in position 8 | Local echo test, if enabled |
+| Station callsign | G2 callsign routing via ircDDB |
+
+The numeric service codes above follow [HamThings](https://hamthings.it/wiki.html).
+The server manages subscriptions. Individual DTG calls are outside the scope
+of this stage.
+
+On each module, local RF takes priority. When reflector and DTG transmissions
+overlap, the first incoming stream accepted keeps the module until it ends or
+times out. The gateway never bridges audio between DTG and reflector links.
 
 ## 3.8. Updating host files
 
