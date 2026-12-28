@@ -305,8 +305,11 @@ bool CDStarGatewayConfig::loadLog(const CConfig & cfg)
 	ret = CLogConfig::getLevel(cfg, "log", "displayLevel", m_log.displayLevel) && ret;
 #ifdef USE_MQTT
 	m_log.mqttLevel = LOG_NONE;
-	if (m_mqtt.enabled)
-		ret = CLogConfig::getLevel(cfg, "log", "mqttLevel", m_log.mqttLevel) && ret;
+	if (m_mqtt.enabled) {
+		// Keep legacy configurations quiet while retaining Pi-Star's default with [MQTT].
+		const auto defaultLevel = cfg.hasSection("MQTT") ? LOG_INFO : LOG_NONE;
+		ret = CLogConfig::getLevel(cfg, "log", "mqttLevel", m_log.mqttLevel, defaultLevel) && ret;
+	}
 #endif
 
 	ret = cfg.getValue("log", "logIRCDDBTraffic", m_log.logIRCDDBTraffic, false) && ret;

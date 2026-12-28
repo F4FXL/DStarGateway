@@ -23,7 +23,7 @@
 
 #include <unordered_map>
 
-bool CLogConfig::getLevel(const CConfig& cfg, const std::string& section, const std::string& key, LOG_SEVERITY& level)
+bool CLogConfig::getLevel(const CConfig& cfg, const std::string& section, const std::string& key, LOG_SEVERITY& level, LOG_SEVERITY defaultLevel)
 {
     // Pi-Star distinguishes Message (2) from Info (3). Both map to LOG_INFO.
     static const std::unordered_map<std::string, LOG_SEVERITY> levels = {
@@ -37,8 +37,12 @@ bool CLogConfig::getLevel(const CConfig& cfg, const std::string& section, const 
     };
 
     std::string value;
-    if (!cfg.getValue(section, key, value, 0U, 2048U, "info"))
+    if (!cfg.getValue(section, key, value, 0U, 2048U, ""))
         return false;
+    if (value.empty()) {
+        level = defaultLevel;
+        return true;
+    }
 
     const auto it = levels.find(CUtils::ToLower(value));
     if (it == levels.end()) {

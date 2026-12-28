@@ -64,14 +64,25 @@ protected:
 };
 
 #ifdef USE_MQTT
-TEST_F(GatewayMQTTConfig, RequireExplicitDeActivation)
+TEST_F(GatewayMQTTConfig, RequireExplicitDeactivation)
 {
 	ASSERT_TRUE(load("[Log]\nfileLevel=debug\n")) << "Existing configurations should work without an MQTT section.";
 	EXPECT_TRUE(mqtt.enabled) << "An absent MQTT section should enable the client.";
 	EXPECT_EQ(LOG_NONE, logging.mqttLevel) << "The default configuration should publish no logs to MQTT.";
 
 	ASSERT_TRUE(load("[MQTT]\nenabled=false\nPort=invalid\n[Log]\nMQTTLevel=invalid\n")) << "Inactive MQTT settings should not prevent startup.";
-	EXPECT_FALSE(mqtt.enabled) << "An MQTT section with enabled=false should not enable the client";
+	EXPECT_FALSE(mqtt.enabled) << "Explicit deactivation must disable the client.";
+	EXPECT_EQ(LOG_NONE, logging.mqttLevel) << "Disabled MQTT must ignore its log level.";
+}
+
+TEST_F(GatewayMQTTConfig, LogDefaultsAndOverrides)
+{
+	ASSERT_TRUE(load("[Log]\nmqttLevel=debug\n")) << "A log level can be set without an MQTT section.";
+	EXPECT_EQ(LOG_DEBUG, logging.mqttLevel) << "An explicit threshold overrides the legacy default.";
+
+	ASSERT_TRUE(load("[MQTT]\nAddress=\n[Log]\nmqttLevel=\n")) << "Pi-Star can omit Enabled and leave the threshold empty.";
+	EXPECT_TRUE(mqtt.enabled) << "An omitted Enabled key should keep MQTT active.";
+	EXPECT_EQ(LOG_INFO, logging.mqttLevel) << "An empty threshold should use the Pi-Star default.";
 }
 
 TEST_F(GatewayMQTTConfig, LocalBrokerDefaults)

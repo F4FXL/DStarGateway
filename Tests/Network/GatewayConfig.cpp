@@ -235,11 +235,19 @@ TEST_F(GatewayNetwork, KeepLegacySectionNames)
 	EXPECT_EQ(4343U, remote.port);
 }
 
-TEST_F(GatewayNetwork, RemoteCommandsStillRequiresPassword)
+TEST_F(GatewayNetwork, RemoteCommandsWithoutUDPPassword)
 {
 	ASSERT_TRUE(load("[Remote Commands]\nEnabled=1\nPort=4343\n"));
 	EXPECT_EQ(4343U, remote.port);
-	EXPECT_FALSE(remote.enabled) << "An alias must not bypass the password requirement.";
+	EXPECT_TRUE(remote.password.empty()) << "The global switch must not supply a UDP password.";
+#ifdef USE_MQTT
+	EXPECT_TRUE(remote.enabled) << "The default MQTT transport is available without a UDP password.";
+#else
+	EXPECT_FALSE(remote.enabled) << "A UDP-only build needs a password.";
+#endif
+
+	ASSERT_TRUE(load("[MQTT]\nEnabled=0\n[Remote Commands]\nEnabled=1\n"));
+	EXPECT_FALSE(remote.enabled) << "Without MQTT or a UDP password no transport is available.";
 }
 
 TEST_F(GatewayNetwork, RejectConflictingSectionAliases)

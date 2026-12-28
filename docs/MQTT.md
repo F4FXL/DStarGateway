@@ -12,7 +12,9 @@
 
 [Build with MQTT support](../README.md#3503-build-with-mqtt-support), then
 edit the existing sections in your [configuration](../DStarGateway/example.cfg).
-MQTT is disabled by default. This example connects to a local broker and
+MQTT builds connect by default even if the configuration omits `[MQTT]`.
+Set `enabled=false` in `[MQTT]` to disable the connection.
+This example connects to a local broker and
 publishes dashboard events without sending log lines to the broker.
 
 ```ini
@@ -128,8 +130,9 @@ are `dcs`, `dextra`, `dplus` and `loopback`. For example, a refusal looks like t
 
 ## 1.3. Logs
 
-Set `mqttLevel=info` (the default) in `[Log]` to receive informational messages
-and above. Console and file thresholds are independent. Setting `mqttLevel`
+An omitted or empty `[Log]` setting `mqttLevel` defaults to `info` when the
+configuration contains `[MQTT]` and to `none` otherwise. An explicit level
+applies in either case while MQTT is enabled. Console and file thresholds are independent. Setting `mqttLevel`
 to `none` or `0` leaves JSON events enabled.
 
 ```bash

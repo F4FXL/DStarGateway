@@ -142,7 +142,8 @@ Run `make clean` when switching build options. Use the same options for the
 build, tests and installation. You can combine `USE_MQTT=1` with `USE_GPSD=1`
 and `ENABLE_DEBUG=1`. CircleCI builds and tests all eight combinations.
 
-Set `enabled=true` in `[MQTT]` to connect to the broker. See the
+MQTT builds connect by default, even without an `[MQTT]` section.
+Set `enabled=false` in `[MQTT]` to disable the connection. See the
 [MQTT guide](docs/MQTT.md) for configuration, topics and message examples.
 
 ## 3.6. Installing
@@ -398,8 +399,9 @@ This also restricts other services using that setting. Update it if your
 provider changes the prefix.
 
 RemoteControl is disabled by default. `[Remote]` (alias `[Remote Commands]`)
-controls both UDP and MQTT. A blank password disables UDP only. **If Remote and
-MQTT are already enabled, upgrading enables [MQTT commands](docs/MQTT.md#16-remote-commands).**
+controls both UDP and MQTT. A blank password disables UDP only. **If Remote is
+enabled, upgrading to an MQTT build enables [MQTT commands](docs/MQTT.md#16-remote-commands)
+unless you explicitly disable MQTT.**
 Restrict publish access to `<name>/command` on the broker before upgrading.
 [DGWRemoteControl](DGWRemoteControl/README.md) has its own address preference.
 [DGWTimeServer](DGWTimeServer/README.md) selects the G2 port from the destination.
