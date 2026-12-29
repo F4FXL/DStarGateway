@@ -162,6 +162,7 @@ private:
 
 	void readIcomPackets();
 	void sendGwyPackets();
+	void clearPendingPacket();
 	bool sendAck(uint16_t seqNo);
 
 	void sendSingleReply(const CHeaderData& header);

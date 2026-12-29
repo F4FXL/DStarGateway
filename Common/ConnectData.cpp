@@ -114,9 +114,8 @@ CConnectData::~CConnectData()
 
 bool CConnectData::setDExtraData(const unsigned char* data, unsigned int length, const CIPEndpoint& sender, unsigned int myPort)
 {
-	assert(data != NULL);
-	assert(length >= 11U);
-	assert(sender.getPort() > 0U);
+	if (data == nullptr || sender.getPort() == 0U || (length != 11U && length != 14U))
+		return false;
 
 	m_repeater = std::string((const char*)data, LONG_CALLSIGN_LENGTH);
 	m_repeater[LONG_CALLSIGN_LENGTH - 1] = data[LONG_CALLSIGN_LENGTH];
@@ -158,9 +157,8 @@ bool CConnectData::setDExtraData(const unsigned char* data, unsigned int length,
 
 bool CConnectData::setDCSData(const unsigned char* data, unsigned int length, const CIPEndpoint& sender, unsigned int myPort)
 {
-	assert(data != NULL);
-	assert(length >= 11U);
-	assert(sender.getPort() > 0U);
+	if (data == nullptr || sender.getPort() == 0U || (length != 14U && length != 19U && length != 519U))
+		return false;
 
 	m_repeater = std::string((const char*)data, LONG_CALLSIGN_LENGTH);
 	m_repeater[LONG_CALLSIGN_LENGTH - 1] = data[LONG_CALLSIGN_LENGTH];
@@ -204,9 +202,8 @@ bool CConnectData::setDCSData(const unsigned char* data, unsigned int length, co
 
 bool CConnectData::setCCSData(const unsigned char* data, unsigned int length, const CIPEndpoint& sender, unsigned int myPort)
 {
-	assert(data != NULL);
-	assert(length >= 14U);
-	assert(sender.getPort() > 0U);
+	if (data == nullptr || sender.getPort() == 0U || length != 14U)
+		return false;
 
 	m_repeater = std::string((const char*)data, LONG_CALLSIGN_LENGTH);
 	m_repeater[LONG_CALLSIGN_LENGTH - 1] = data[LONG_CALLSIGN_LENGTH];
@@ -230,9 +227,8 @@ bool CConnectData::setCCSData(const unsigned char* data, unsigned int length, co
 
 bool CConnectData::setDPlusData(const unsigned char* data, unsigned int length, const CIPEndpoint& sender, unsigned int myPort)
 {
-	assert(data != NULL);
-	assert(length >= 5U);
-	assert(sender.getPort() > 0U);
+	if (data == nullptr || sender.getPort() == 0U || length < 5U)
+		return false;
 
 	switch (length) {
 		case 5U:
@@ -243,6 +239,8 @@ bool CConnectData::setDPlusData(const unsigned char* data, unsigned int length, 
 				case 0x00:
 					m_type = CT_UNLINK;
 					break;
+				default:
+					return false;
 			}
 			break;
 
@@ -274,8 +272,11 @@ bool CConnectData::setDPlusData(const unsigned char* data, unsigned int length, 
 
 unsigned int CConnectData::getDExtraData(unsigned char *data, unsigned int length) const
 {
-	assert(data != NULL);
-	assert(length >= 11U);
+	const unsigned int size = (m_type == CT_ACK || m_type == CT_NAK) ? 14U : 11U;
+	if (data == nullptr || length < size || m_repeater.size() < LONG_CALLSIGN_LENGTH)
+		return 0U;
+	if (m_type != CT_UNLINK && m_reflector.size() < LONG_CALLSIGN_LENGTH)
+		return 0U;
 
 	::memset(data, ' ', LONG_CALLSIGN_LENGTH);
 
@@ -319,8 +320,12 @@ unsigned int CConnectData::getDExtraData(unsigned char *data, unsigned int lengt
 
 unsigned int CConnectData::getDCSData(unsigned char *data, unsigned int length) const
 {
-	assert(data != NULL);
-	assert(length >= 519U);
+	const unsigned int size = (m_type == CT_LINK1 || m_type == CT_LINK2) ? 519U :
+	                          m_type == CT_UNLINK ? 19U : 14U;
+	if (data == nullptr || length < size || m_repeater.size() < LONG_CALLSIGN_LENGTH)
+		return 0U;
+	if (m_type != CT_UNLINK && m_type != CT_NAK && m_reflector.size() < LONG_CALLSIGN_LENGTH)
+		return 0U;
 
 	::memset(data, ' ', LONG_CALLSIGN_LENGTH);
 
@@ -338,19 +343,19 @@ unsigned int CConnectData::getDCSData(unsigned char *data, unsigned int length) 
 				for (unsigned int i = 0U; i < m_reflector.size() && i < (LONG_CALLSIGN_LENGTH - 1U); i++)
 					data[i + 11U] = m_reflector.at(i);
 
-				char shtml[512];
+				char shtml[501]; // 500 bytes of HTML plus the local terminator.
 				switch (m_gatewayType) {
 					case GT_HOTSPOT:
-						snprintf(shtml, 512, HTML, "hotspot.jpg", "HOTSPOT", CVersionInfo::getVersion().c_str());
+						snprintf(shtml, sizeof(shtml), HTML, "hotspot.jpg", "HOTSPOT", CVersionInfo::getVersion().c_str());
 						break;
 					case GT_DONGLE:
-						snprintf(shtml, 512, HTML, "dongle.jpg", "DONGLE", CVersionInfo::getVersion().c_str());
+						snprintf(shtml, sizeof(shtml), HTML, "dongle.jpg", "DONGLE", CVersionInfo::getVersion().c_str());
 						break;
 					case GT_SMARTGROUP:
-						snprintf(shtml, 512, HTML, "hf.jpg", "Smart Group", CVersionInfo::getVersion().c_str());
+						snprintf(shtml, sizeof(shtml), HTML, "hf.jpg", "Smart Group", CVersionInfo::getVersion().c_str());
 						break;
 					default:
-						snprintf(shtml, 512, HTML, "hf.jpg", "REPEATER", CVersionInfo::getVersion().c_str());
+						snprintf(shtml, sizeof(shtml), HTML, "hf.jpg", "REPEATER", CVersionInfo::getVersion().c_str());
 						break;
 				}
 				std::string html(shtml);
@@ -392,10 +397,14 @@ unsigned int CConnectData::getDCSData(unsigned char *data, unsigned int length) 
 
 unsigned int CConnectData::getCCSData(unsigned char *data, unsigned int length) const
 {
-	assert(data != NULL);
-	assert(length >= 39U);
+	if (m_type != CT_LINK1 && m_type != CT_LINK2 && m_type != CT_UNLINK)
+		return 0U;
 
-	::memset(data, ' ', 39U);
+	const unsigned int size = m_type == CT_UNLINK ? 19U : 39U;
+	if (data == nullptr || length < size || m_repeater.size() < LONG_CALLSIGN_LENGTH)
+		return 0U;
+
+	::memset(data, ' ', size);
 
 	for (unsigned int i = 0U; i < m_repeater.size() && i < (LONG_CALLSIGN_LENGTH - 1U); i++)
 		data[i] = m_repeater.at(i);
@@ -408,7 +417,7 @@ unsigned int CConnectData::getCCSData(unsigned char *data, unsigned int length) 
 				data[9U]  = 0x41U;
 				data[10U] = '@';
 
-				for (unsigned int i = 0U; i < m_locator.size(); i++)
+				for (unsigned int i = 0U; i < m_locator.size() && i < 6U; i++)
 					data[11U + i] = m_locator.at(i);
 
 				data[17U] = 0x20U;
@@ -432,8 +441,10 @@ unsigned int CConnectData::getCCSData(unsigned char *data, unsigned int length) 
 
 unsigned int CConnectData::getDPlusData(unsigned char *data, unsigned int length) const
 {
-	assert(data != NULL);
-	assert(length >= 28U);
+	const unsigned int size = m_type == CT_LINK2 ? 28U :
+	                          (m_type == CT_ACK || m_type == CT_NAK) ? 8U : 5U;
+	if (data == nullptr || length < size)
+		return 0U;
 
 	switch (m_type) {
 		case CT_LINK1:
@@ -456,7 +467,7 @@ unsigned int CConnectData::getDPlusData(unsigned char *data, unsigned int length
 				std::string callsign = m_repeater;
 				CUtils::Trim(callsign);
 
-				for (unsigned int i = 0U; i < callsign.size(); i++)
+				for (unsigned int i = 0U; i < callsign.size() && i < 16U; i++)
 					data[i + 4U] = callsign.at(i);
 
 				data[20U] = 'D';

@@ -147,6 +147,8 @@ TEST_P(Icom, Voice)
 	EXPECT_EQ(remote, received->getDestination()) << "Headers must retain the controller endpoint.";
 	ASSERT_EQ(58, receive()) << "The single-module reply should start with a header.";
 	EXPECT_EQ(0x1235, packet[4] * 256 + packet[5]) << "Only the configured controller can set the initial sequence.";
+	ASSERT_EQ(58, receive()) << "Retry the header until the controller acknowledges it.";
+	EXPECT_EQ(0x1235, packet[4] * 256 + packet[5]) << "A retry must keep the original sequence number.";
 	const unsigned char ack[] = {'D','S','T','R',0x12,0x35,0x72,0,0,0};
 	ASSERT_TRUE(controller.write(ack, 10, local)) << "Acknowledge the reply header.";
 	ASSERT_EQ(29, receive()) << "The ACK should release the queued AMBE reply.";

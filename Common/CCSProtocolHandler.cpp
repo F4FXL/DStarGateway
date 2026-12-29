@@ -56,7 +56,9 @@ unsigned int CCCSProtocolHandler::getPort() const
 bool CCCSProtocolHandler::writeData(const CAMBEData& data)
 {
 	unsigned char buffer[100U];
-	unsigned int length = data.getCCSData(buffer, 100U);
+	const unsigned int length = data.getCCSData(buffer, sizeof(buffer));
+	if (length == 0U)
+		return false;
 
 #if defined(DUMP_TX)
 	CUtils::dump("Sending Data", buffer, length);
@@ -68,7 +70,9 @@ bool CCCSProtocolHandler::writeData(const CAMBEData& data)
 bool CCCSProtocolHandler::writePoll(const CPollData& poll)
 {
 	unsigned char buffer[30U];
-	unsigned int length = poll.getCCSData(buffer, 30U);
+	const unsigned int length = poll.getCCSData(buffer, sizeof(buffer));
+	if (length == 0U)
+		return false;
 
 #if defined(DUMP_TX)
 	CUtils::dump("Sending Poll", buffer, length);
@@ -80,7 +84,9 @@ bool CCCSProtocolHandler::writePoll(const CPollData& poll)
 bool CCCSProtocolHandler::writeHeard(const CHeardData& heard)
 {
 	unsigned char buffer[100U];
-	unsigned int length = heard.getCCSData(buffer, 100U);
+	const unsigned int length = heard.getCCSData(buffer, sizeof(buffer));
+	if (length == 0U)
+		return false;
 
 #if defined(DUMP_TX)
 	CUtils::dump("Sending Heard", buffer, length);
@@ -92,7 +98,9 @@ bool CCCSProtocolHandler::writeHeard(const CHeardData& heard)
 bool CCCSProtocolHandler::writeConnect(const CConnectData& connect)
 {
 	unsigned char buffer[40U];
-	unsigned int length = connect.getCCSData(buffer, 40U);
+	const unsigned int length = connect.getCCSData(buffer, sizeof(buffer));
+	if (length == 0U)
+		return false;
 
 #if defined(DUMP_TX)
 	CUtils::dump("Sending Connect", buffer, length);
@@ -104,7 +112,9 @@ bool CCCSProtocolHandler::writeConnect(const CConnectData& connect)
 bool CCCSProtocolHandler::writeMisc(const CCCSData& data)
 {
 	unsigned char buffer[140U];
-	unsigned int length = data.getCCSData(buffer, 140U);
+	const unsigned int length = data.getCCSData(buffer, sizeof(buffer));
+	if (length == 0U)
+		return false;
 
 #if defined(DUMP_TX)
 	CUtils::dump("Sending Misc", buffer, length);
@@ -132,6 +142,9 @@ bool CCCSProtocolHandler::readPackets()
 	int length = m_socket.read(m_buffer, BUFFER_LENGTH, m_sender);
 	if (length <= 0)
 		return false;
+
+	if (m_sender.getPort() == 0U)
+		return true;
 
 	m_length = length;
 

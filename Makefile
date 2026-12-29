@@ -27,7 +27,7 @@ export CPPFLAGS=-g -rdynamic -DBOOST_STACKTRACE_USE_ADDR2LINE -DDEBUG_DSTARGW -n
 export LDFLAGS=-ldl -no-pie -fno-pie
 else
 # or, you can choose this for a much smaller executable without debugging help
-export CPPFLAGS=-W -O3 -Wall -Wshadow -Wformat-security -Werror -std=c++17
+export CPPFLAGS=-W -O3 -Wall -Wshadow -Wformat-security -Werror -std=c++17 -DNDEBUG
 endif
 
 export CC=g++
