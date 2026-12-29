@@ -270,7 +270,10 @@ DTG is disabled by default. Configure up to four networks using `[DTG_1]` to
 `[DTG_4]` (or `[DTG 1]` to `[DTG 4]`). Each enabled network needs a unique
 name of 1–7 characters, a hostname or IP address and a password. The default
 UDP port is 30071. Set `dtg` in an existing repeater section to the number of
-an enabled network, or use `0` to disable DTG on that module.
+a configured network, or use `0` to disable DTG on that module.
+If the selected network is disabled, the module starts without DTG and
+keeps its reflector settings. You can re-enable the network without editing
+the repeater section. A reference to a missing section remains an error.
 
 ```ini
 [DTG_1]
