@@ -89,7 +89,6 @@ public:
 	static void setRestrictList(CCallsignList* list);
 
 	void setDTG(const TDTG& network, GATEWAY_TYPE type, const std::string& version);
-	static void stopDTG();
 	static void startup();
 
 	static bool getRepeater(unsigned int n, std::string& callsign, LINK_STATUS& linkStatus, std::string& linkCallsign);
@@ -189,7 +188,7 @@ private:
 	static CCallsignList*   m_restrictList;
 
 	// Repeater info
-	std::unique_ptr<CDTGHandler> m_dtg;
+	CDTGHandler*              m_dtg; // Owned by CDTGHandler until finalise().
 	unsigned int              m_index;
 	std::string                  m_rptCallsign;
 	std::string                  m_gwyCallsign;

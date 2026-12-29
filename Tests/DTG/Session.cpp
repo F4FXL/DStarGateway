@@ -35,6 +35,7 @@ protected:
 	TDTG network{"TEST", "127.0.0.1", 0U, "HamThingsTest"};
 	TDTGInfo info;
 	CDTGProtocolHandlerPool pool{"127.0.0.1", "", IPS_DUAL_PREFER_IPV6};
+	CDTGProtocolHandlerPool dual{"127.0.0.1", "::1", IPS_DUAL_PREFER_IPV6};
 
 	void SetUp() override
 	{
@@ -46,7 +47,7 @@ protected:
 
 	void TearDown() override
 	{
-		CDTGHandler::setDTGProtocolHandlerPool(nullptr);
+		CDTGHandler::finalise();
 	}
 
 	std::string read(CUDPReaderWriter& socket)
@@ -64,11 +65,11 @@ protected:
 
 	void login(CDTGHandler& session)
 	{
-		session.start();
+		CDTGHandler::startup();
 		ASSERT_EQ("DTG\x01" "F5ZEE  C\x01" "DStarGateway    ", read(server));
 		const CIPEndpoint source = peer;
 		send("DTG\x02" "F5ZEE  C\x00\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x0c\x0d\x0e\x0f"s);
-		session.clock(1U);
+		CDTGHandler::clock(1U);
 		// Independent HMAC-SHA256 vectors for nonce 00..0f, 'F5ZEE  C' and 'DTG1'.
 		const std::string mac = network.password.size() > 64U ?
 			"\x33\x9f\x35\xc8\xc1\xff\x0e\xbf\x91\x0e\x83\x9d\x67\xb4\x33\xbc"
@@ -79,7 +80,7 @@ protected:
 		ASSERT_EQ(source, peer) << "The UDP endpoint must remain stable throughout login.";
 		ASSERT_FALSE(session.isLinked()) << "AUTH alone must not establish the session.";
 		send("DTG\x04" "F5ZEE  C");
-		session.clock(1U);
+		CDTGHandler::clock(1U);
 		ASSERT_TRUE(session.isLinked()) << "A valid ACK completes login.";
 		const auto station = read(server);
 		ASSERT_EQ(244U, station.size()) << "Send station information immediately after ACK.";
@@ -89,30 +90,30 @@ protected:
 
 TEST_F(DTGSession, LoginPollAndTimeout)
 {
-	CDTGHandler session(module, network, info);
+	CDTGHandler& session = *CDTGHandler::add(module, network, info, nullptr);
 	ASSERT_NO_FATAL_FAILURE(login(session));
 	session.setWatchdog("mmdvm-test");
 	ASSERT_EQ("mmdvm-test", read(server).substr(56U, 10U)) << "Publish the first controller poll.";
 	session.setWatchdog("mmdvm-test");
 	EXPECT_TRUE(read(server).empty()) << "An unchanged watchdog must not repeat INFO.";
-	session.clock(4999U);
+	CDTGHandler::clock(4999U);
 	EXPECT_TRUE(read(server).empty()) << "No early POLL.";
-	session.clock(1U);
+	CDTGHandler::clock(1U);
 	EXPECT_EQ("DTG\x06" "F5ZEE  C", read(server));
 	send("DTG\x06" "F5ZEE  C");
-	session.clock(1U);
-	session.clock(29999U);
+	CDTGHandler::clock(1U);
+	CDTGHandler::clock(29999U);
 	EXPECT_TRUE(session.isLinked()) << "A valid reply renews the 30 second timeout.";
 	EXPECT_EQ("DTG\x06" "F5ZEE  C", read(server));
-	session.clock(1U);
+	CDTGHandler::clock(1U);
 	EXPECT_FALSE(session.isLinked()) << "Outgoing polls cannot keep a silent server alive.";
 	EXPECT_EQ("DTG\x01", read(server).substr(0U, 4U)) << "Restart login after 30 seconds of silence.";
 }
 
 TEST_F(DTGSession, CheckEndpointModuleAndState)
 {
-	CDTGHandler session(module, network, info);
-	session.start();
+	CDTGHandler& session = *CDTGHandler::add(module, network, info, nullptr);
+	CDTGHandler::startup();
 	ASSERT_FALSE(read(server).empty());
 	CUDPReaderWriter other("127.0.0.1", 0U);
 	ASSERT_TRUE(other.open());
@@ -120,31 +121,31 @@ TEST_F(DTGSession, CheckEndpointModuleAndState)
 	ASSERT_TRUE(other.write(reinterpret_cast<const unsigned char*>(challenge.data()), challenge.size(), peer));
 	send("DTG\x02" "F5ZEE  B0123456789abcdef");
 	send("DTG\x04" "F5ZEE  C");
-	session.clock(1U);
+	CDTGHandler::clock(1U);
 	EXPECT_FALSE(session.isLinked()) << "Ignore an unsolicited ACK before authentication.";
 	EXPECT_TRUE(read(server).empty()) << "Ignore challenges for other modules and from other source ports.";
 }
 
 TEST_F(DTGSession, RefusalAndBackoff)
 {
-	CDTGHandler session(module, network, info);
+	CDTGHandler::add(module, network, info, nullptr);
 	for (unsigned char reason : {1U, 2U, 4U}) {
-		session.start();
+		CDTGHandler::startup();
 		ASSERT_FALSE(read(server).empty());
 		send("DTG\x05" "F5ZEE  C" + std::string(1U, reason));
-		session.clock(1U);
-		session.clock(61000U);
+		CDTGHandler::clock(1U);
+		CDTGHandler::clock(61000U);
 		EXPECT_TRUE(read(server).empty()) << "Registration, password and version failures require intervention.";
 	}
 
-	session.start();
+	CDTGHandler::startup();
 	ASSERT_FALSE(read(server).empty());
 	send("DTG\x05" "F5ZEE  C\x05");
-	session.clock(1U);
+	CDTGHandler::clock(1U);
 	for (unsigned int seconds : {1U, 2U, 4U, 8U, 16U, 32U, 60U, 60U}) {
-		session.clock(seconds * 1000U - 1U);
+		CDTGHandler::clock(seconds * 1000U - 1U);
 		EXPECT_TRUE(read(server).empty()) << "Wait for the complete retry interval.";
-		session.clock(1U);
+		CDTGHandler::clock(1U);
 		EXPECT_EQ("DTG\x01", read(server).substr(0U, 4U)) << "Retry after " << seconds << " seconds.";
 	}
 }
@@ -152,64 +153,99 @@ TEST_F(DTGSession, RefusalAndBackoff)
 TEST_F(DTGSession, SessionExpiredAndServerDisconnect)
 {
 	network.password.assign(80U, 'X');
-	CDTGHandler session(module, network, info);
+	CDTGHandler& session = *CDTGHandler::add(module, network, info, nullptr);
 	ASSERT_NO_FATAL_FAILURE(login(session));
 	send("DTG\x05" "F5ZEE  C\x03");
-	session.clock(1U);
+	CDTGHandler::clock(1U);
 	EXPECT_FALSE(session.isLinked());
 	EXPECT_EQ("DTG\x01", read(server).substr(0U, 4U)) << "NAK 3 requires immediate reauthentication.";
 	send("DTG\x07" "F5ZEE  C");
-	session.clock(1U);
+	CDTGHandler::clock(1U);
 	EXPECT_EQ("DTG\x08" "F5ZEE  C", read(server)) << "Acknowledge the server's disconnect.";
-	session.clock(60000U);
+	CDTGHandler::clock(60000U);
 	EXPECT_TRUE(read(server).empty()) << "Respect a server-initiated shutdown.";
 }
 
 TEST_F(DTGSession, GracefulShutdown)
 {
-	CDTGHandler session(module, network, info);
+	CDTGHandler& session = *CDTGHandler::add(module, network, info, nullptr);
 	ASSERT_NO_FATAL_FAILURE(login(session));
 	session.disconnect();
 	ASSERT_EQ("DTG\x07" "F5ZEE  C", read(server));
-	session.clock(1000U);
+	CDTGHandler::clock(1000U);
 	EXPECT_EQ("DTG\x07" "F5ZEE  C", read(server)) << "Retry after one second.";
 	send("DTG\x08" "F5ZEE  C");
-	session.clock(1U);
+	CDTGHandler::clock(1U);
 	EXPECT_FALSE(session.isDisconnecting()) << "Stop retrying as soon as the server acknowledges.";
-	session.clock(5000U);
+	CDTGHandler::clock(5000U);
 	EXPECT_TRUE(read(server).empty());
 
 	ASSERT_NO_FATAL_FAILURE(login(session));
 	session.disconnect();
 	for (unsigned int i = 0U; i < 4U; ++i) {
 		EXPECT_EQ("DTG\x07" "F5ZEE  C", read(server)) << "Initial disconnect plus three retries.";
-		session.clock(1000U);
+		CDTGHandler::clock(1000U);
 	}
 	EXPECT_FALSE(session.isDisconnecting()) << "An unreachable server must not block shutdown.";
 	EXPECT_TRUE(read(server).empty());
 }
 
+TEST_F(DTGSession, CollectiveStartupAndClock)
+{
+	CDTGHandler::add(module, network, info, nullptr);
+	CDTGHandler::add("F5ZEE  B", network, info, nullptr);
+	EXPECT_TRUE(read(server).empty()) << "Registration must not open a session before gateway startup.";
+	CDTGHandler::startup();
+	const std::string first = read(server);
+	const std::string second = read(server);
+	ASSERT_EQ("DTG\x01" "F5ZEE  C", first.substr(0U, 12U));
+	ASSERT_EQ("DTG\x01" "F5ZEE  B", second.substr(0U, 12U));
+	CDTGHandler::clock(999U);
+	EXPECT_TRUE(read(server).empty()) << "Each module must advance exactly once per gateway tick.";
+	CDTGHandler::clock(1U);
+	EXPECT_EQ(first, read(server)) << "Retry the first unanswered login.";
+	EXPECT_EQ(second, read(server)) << "Retry the second module independently.";
+	CDTGHandler::unlink();
+	CDTGHandler::clock(60000U);
+	EXPECT_TRUE(read(server).empty()) << "Pending logins must stop without sending DISCONNECT or retrying.";
+}
+
+TEST_F(DTGSession, FinaliseReleasesSessions)
+{
+	CDTGHandler::add(module, network, info, nullptr);
+	CDTGHandler::startup();
+	ASSERT_FALSE(read(server).empty());
+	const auto port = peer.getPort();
+	CDTGHandler::finalise();
+	CUDPReaderWriter probe("127.0.0.1", port);
+	EXPECT_TRUE(probe.open()) << "Finalise must release the transport while its pool is still alive.";
+	CDTGHandler::setDTGProtocolHandlerPool(&pool);
+	CDTGHandler::startup();
+	CDTGHandler::clock(60000U);
+	EXPECT_TRUE(read(server).empty()) << "No previous module may survive a gateway restart.";
+}
+
 TEST_F(DTGSession, IndependentModules)
 {
-	CDTGHandler first(module, network, info);
-	CDTGHandler second("F5ZEE  B", network, info);
+	CDTGHandler& first = *CDTGHandler::add(module, network, info, nullptr);
 	ASSERT_NO_FATAL_FAILURE(login(first));
 	const auto firstPort = peer.getPort();
-	second.start();
+	CDTGHandler::add("F5ZEE  B", network, info, nullptr);
+	CDTGHandler::startup();
 	ASSERT_EQ("DTG\x01" "F5ZEE  B", read(server).substr(0U, 12U));
 	EXPECT_NE(firstPort, peer.getPort()) << "Each module needs its own UDP port.";
 	send("DTG\x05" "F5ZEE  B\x02");
-	second.clock(1U);
+	CDTGHandler::clock(1U);
 	EXPECT_TRUE(first.isLinked()) << "A refusal on B must not affect C.";
 }
 
 TEST_F(DTGSession, ResolveLocalhostWithoutBlocking)
 {
 	network.address = "localhost";
-	CDTGHandler session(module, network, info);
-	session.start();
+	CDTGHandler::add(module, network, info, nullptr);
+	CDTGHandler::startup();
 	for (unsigned int i = 0U; i < 200U; ++i) {
-		session.clock(0U);
+		CDTGHandler::clock(0U);
 		if (read(server).substr(0U, 4U) == "DTG\x01")
 			return;
 		std::this_thread::sleep_for(std::chrono::milliseconds(5));
@@ -224,10 +260,9 @@ TEST_F(DTGSession, IPv6Login)
 		GTEST_SKIP() << "IPv6 loopback is unavailable.";
 	network.address = "::1";
 	network.port = ipv6.getPort();
-	CDTGProtocolHandlerPool dual("127.0.0.1", "::1", IPS_DUAL_PREFER_IPV6);
 	CDTGHandler::setDTGProtocolHandlerPool(&dual);
-	CDTGHandler session(module, network, info);
-	session.start();
+	CDTGHandler::add(module, network, info, nullptr);
+	CDTGHandler::startup();
 	EXPECT_EQ("DTG\x01" "F5ZEE  C", read(ipv6).substr(0U, 12U)) << "Use the IPv6 server endpoint.";
 	EXPECT_TRUE(peer.getAddress().isIPv6());
 }

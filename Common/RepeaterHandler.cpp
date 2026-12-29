@@ -22,8 +22,6 @@
 
 #include "RepeaterHandler.h"
 #include "DTGHandler.h"
-#include <chrono>
-#include <thread>
 #include "G2Destination.h"
 #include "DExtraHandler.h"
 #include "NetUtils.h"
@@ -75,6 +73,7 @@ CCallsignList*            CRepeaterHandler::m_restrictList = NULL;
 
 CRepeaterHandler::CRepeaterHandler(const std::string& callsign, const std::string& band, const CIPEndpoint& endpoint, HW_TYPE hwType, const std::string& reflector, bool atStartup, RECONNECT reconnect, bool dratsEnabled, double frequency, double offset, double range, double latitude, double longitude, double agl, const std::string& description1, const std::string& description2, const std::string& url, IRepeaterProtocolHandler* handler, unsigned char band1, unsigned char band2, unsigned char band3) :
 
+m_dtg(nullptr),
 m_index(0x00U),
 m_rptCallsign(),
 m_gwyCallsign(),
@@ -418,37 +417,7 @@ void CRepeaterHandler::setDTG(const TDTG& network, GATEWAY_TYPE type, const std:
 	info.description1 = m_description1;
 	info.description2 = m_description2;
 	info.url = m_url;
-	m_dtg = std::make_unique<CDTGHandler>(m_rptCallsign, network, info);
-	m_dtg->setDestination(*this);
-}
-
-void CRepeaterHandler::stopDTG()
-{
-	// Shut down all modules in parallel, only waiting for outstanding replies.
-	std::vector<CDTGHandler*> pending;
-	for (unsigned int i = 0U; i < m_maxRepeaters; ++i) {
-		if (m_repeaters[i] != nullptr && m_repeaters[i]->m_dtg) {
-			auto* session = m_repeaters[i]->m_dtg.get();
-			session->disconnect();
-			if (session->isDisconnecting())
-				pending.push_back(session);
-		}
-	}
-
-	auto last = std::chrono::steady_clock::now();
-	while (!pending.empty()) {
-		std::this_thread::sleep_for(std::chrono::milliseconds(10));
-		const auto now = std::chrono::steady_clock::now();
-		const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(now - last).count();
-		last = now;
-		for (auto it = pending.begin(); it != pending.end(); ) {
-			(*it)->clock(ms);
-			if ((*it)->isDisconnecting())
-				++it;
-			else
-				it = pending.erase(it);
-		}
-	}
+	m_dtg = CDTGHandler::add(m_rptCallsign, network, info, this);
 }
 
 void CRepeaterHandler::startup()
@@ -1482,9 +1451,6 @@ void CRepeaterHandler::resolveRepeaterInt(const std::string& repeater, bool foun
 
 void CRepeaterHandler::clockInt(unsigned int ms)
 {
-	if (m_dtg)
-		m_dtg->clock(ms);
-
 	m_infoAudio->clock(ms);
 #ifdef USE_ANNOUNCE
 	m_msgAudio->clock(ms);
@@ -2537,9 +2503,6 @@ void CRepeaterHandler::sendToIncoming(const CAMBEData& data)
 
 void CRepeaterHandler::startupInt()
 {
-	if (m_dtg)
-		m_dtg->start();
-
 	// Report our existence to ircDDB
 	if (m_irc != NULL) {
 		std::string callsign = m_rptCallsign;

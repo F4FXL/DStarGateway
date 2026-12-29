@@ -27,6 +27,8 @@
 #include <chrono>
 #include <cstdint>
 #include <exception>
+#include <thread>
+#include <utility>
 
 namespace {
 using Digest = std::array<unsigned char, SHA256_DIGEST_SIZE>;
@@ -65,14 +67,16 @@ Digest authenticate(const std::string& password, const std::array<unsigned char,
 }
 }
 
+std::vector<std::unique_ptr<CDTGHandler>> CDTGHandler::m_sessions;
 CDTGProtocolHandlerPool* CDTGHandler::m_pool = nullptr;
 const CCallsignList* CDTGHandler::m_whiteList = nullptr;
 const CCallsignList* CDTGHandler::m_blackList = nullptr;
 
-CDTGHandler::CDTGHandler(const std::string& module, const TDTG& network, const TDTGInfo& info) :
+CDTGHandler::CDTGHandler(const std::string& module, const TDTG& network, const TDTGInfo& info, IRepeaterCallback* destination) :
 m_module(module),
 m_network(network),
 m_info(info),
+m_destination(destination),
 m_protocol(nullptr)
 {
 }
@@ -80,6 +84,49 @@ m_protocol(nullptr)
 CDTGHandler::~CDTGHandler()
 {
 	releaseProtocol();
+}
+
+CDTGHandler* CDTGHandler::add(const std::string& module, const TDTG& network, const TDTGInfo& info, IRepeaterCallback* destination)
+{
+	// Modules are configured before the gateway thread installs the UDP pool.
+	std::unique_ptr<CDTGHandler> session(new CDTGHandler(module, network, info, destination));
+	m_sessions.push_back(std::move(session));
+	return m_sessions.back().get();
+}
+
+void CDTGHandler::startup()
+{
+	for (const auto& session : m_sessions)
+		session->start();
+}
+
+void CDTGHandler::clock(unsigned int ms)
+{
+	for (const auto& session : m_sessions)
+		session->clockInt(ms);
+}
+
+void CDTGHandler::unlink()
+{
+	// Send all disconnects before waiting for any reply. The main loop has stopped.
+	for (const auto& session : m_sessions)
+		session->disconnect();
+
+	auto last = std::chrono::steady_clock::now();
+	while (std::any_of(m_sessions.begin(), m_sessions.end(),
+	                   [](const auto& session) { return session->isDisconnecting(); })) {
+		std::this_thread::sleep_for(std::chrono::milliseconds(10));
+		const auto now = std::chrono::steady_clock::now();
+		clock(std::chrono::duration_cast<std::chrono::milliseconds>(now - last).count());
+		last = now;
+	}
+}
+
+void CDTGHandler::finalise()
+{
+	// Session destructors return their transports to the pool.
+	m_sessions.clear();
+	m_pool = nullptr;
 }
 
 void CDTGHandler::setDTGProtocolHandlerPool(CDTGProtocolHandlerPool* pool)
@@ -384,7 +431,7 @@ void CDTGHandler::endVoice()
 	m_rxStream = 0U;
 }
 
-void CDTGHandler::clock(unsigned int ms)
+void CDTGHandler::clockInt(unsigned int ms)
 {
 	if (m_state == STOPPED)
 		return;

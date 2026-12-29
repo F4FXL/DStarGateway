@@ -27,6 +27,7 @@
 #include "CallsignList.h"
 #include "RepeaterCallback.h"
 #include <future>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -34,8 +35,13 @@
 // One session per DV module, driven by the gateway thread.
 class CDTGHandler {
 public:
-	CDTGHandler(const std::string& module, const TDTG& network, const TDTGInfo& info);
 	~CDTGHandler();
+
+	static CDTGHandler* add(const std::string& module, const TDTG& network, const TDTGInfo& info, IRepeaterCallback* destination);
+	static void startup();
+	static void clock(unsigned int ms);
+	static void unlink();
+	static void finalise();
 
 	static void setDTGProtocolHandlerPool(CDTGProtocolHandlerPool* pool);
 
@@ -45,11 +51,8 @@ public:
 	bool writeHeader(const CHeaderData& header);
 	bool writeAMBE(const CAMBEData& frame);
 	void resetStream();
-	void setDestination(IRepeaterCallback& destination) { m_destination = &destination; }
 	void endVoice();
 
-	void start();
-	void clock(unsigned int ms);
 	void disconnect();
 	void setWatchdog(const std::string& text);
 	bool isLinked() const { return m_state == LINKED; }
@@ -58,6 +61,9 @@ public:
 private:
 	enum State { STOPPED, RESOLVING, CONNECTING, AUTHENTICATING, LINKED, RETRY, DISCONNECTING };
 
+	CDTGHandler(const std::string& module, const TDTG& network, const TDTGInfo& info, IRepeaterCallback* destination);
+	void start();
+	void clockInt(unsigned int ms);
 	void resolve();
 	void connect(const std::vector<CIPAddress>& addresses);
 	void releaseProtocol();
@@ -68,6 +74,7 @@ private:
 	void sendControl(DTG_PACKET_TYPE type);
 	void sendInfo();
 
+	static std::vector<std::unique_ptr<CDTGHandler>> m_sessions;
 	static CDTGProtocolHandlerPool* m_pool;
 	static const CCallsignList* m_whiteList;
 	static const CCallsignList* m_blackList;
@@ -76,7 +83,7 @@ private:
 	const TDTG m_network;
 	TDTGInfo m_info;
 	CHeaderData m_txHeader;
-	IRepeaterCallback* m_destination = nullptr;
+	IRepeaterCallback* const m_destination;
 	unsigned int m_rxStream = 0U;
 	CHeaderData m_rxHeader;
 	unsigned int m_rxSeq = 0U;

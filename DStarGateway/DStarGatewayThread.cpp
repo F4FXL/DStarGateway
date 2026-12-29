@@ -228,11 +228,12 @@ void* CDStarGatewayThread::Entry()
 	CRepeaterHandler::setIPSelection(DP_G2, selection(m_g2HandlerPool));
 
 	// Wait here until we have the essentials to run
-	while (!m_killed && (m_dextraPool == NULL || m_dplusPool == NULL || m_dcsPool == NULL || (m_icomRepeaterHandler == NULL && m_hbRepeaterHandler == NULL && m_dummyRepeaterHandler == NULL) || m_gatewayCallsign.empty()))
+	while (!m_killed && (m_dextraPool == nullptr || m_dplusPool == nullptr || m_dcsPool == nullptr || (m_icomRepeaterHandler == nullptr && m_hbRepeaterHandler == nullptr && m_dummyRepeaterHandler == nullptr) || m_gatewayCallsign.empty()))
 		::std::this_thread::sleep_for(std::chrono::milliseconds(500UL));		// 1/2 sec
 
-	if (m_killed)
-		return NULL;
+	if (m_killed) {
+		return nullptr;
+	}
 
 	m_stopped = false;
 
@@ -250,7 +251,6 @@ void* CDStarGatewayThread::Entry()
 		}
 	}
 
-	// The pool outlives the module sessions destroyed by CRepeaterHandler::finalise().
 	m_dtgPool = new CDTGProtocolHandlerPool(m_gatewayAddress, m_gatewayAddress6, m_preferIPv6 ? IPS_DUAL_PREFER_IPV6 : IPS_DUAL_PREFER_IPV4);
 	CDTGHandler::setDTGProtocolHandlerPool(m_dtgPool);
 
@@ -355,6 +355,7 @@ void* CDStarGatewayThread::Entry()
 		events->process();
 	}
 #endif
+	CDTGHandler::startup();
 	CRepeaterHandler::startup();
 
 #ifdef USE_CALLSIGN_SERVER
@@ -404,6 +405,7 @@ void* CDStarGatewayThread::Entry()
 			timePoint = std::chrono::steady_clock::now();
 
 			CHostsFilesManager::clock(ms);
+			CDTGHandler::clock(ms);
 			CRepeaterHandler::clock(ms);
 #ifdef USE_MQTT
 			if (events)
@@ -467,7 +469,7 @@ void* CDStarGatewayThread::Entry()
 #endif
 
 	CLog::logInfo("Stopping the DStar Gateway thread");
-	CRepeaterHandler::stopDTG();
+	CDTGHandler::unlink();
 	CHostsFilesManager::waitForUpdate();
 
 #ifdef USE_MQTT
@@ -547,7 +549,7 @@ void* CDStarGatewayThread::Entry()
 	CHeaderData::finalise();
 	CG2Handler::finalise();
 	CRepeaterHandler::finalise();
-	CDTGHandler::setDTGProtocolHandlerPool(nullptr);
+	CDTGHandler::finalise();
 	delete m_dtgPool;
 	m_dtgPool = nullptr;
 #ifdef USE_STARNET

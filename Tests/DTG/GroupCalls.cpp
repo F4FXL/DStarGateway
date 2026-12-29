@@ -82,6 +82,7 @@ protected:
 		const TDTG network{"TEST", "127.0.0.1", server.getPort(), "TestPassword"};
 		CDTGHandler::setDTGProtocolHandlerPool(&dtgPool);
 		repeater->setDTG(network, GT_REPEATER, "test");
+		CDTGHandler::startup();
 		CRepeaterHandler::startup();
 		ASSERT_EQ(29, server.read(buffer, sizeof(buffer), client)) << "Expect CONNECT for module C.";
 	}
@@ -92,7 +93,7 @@ protected:
 		CDTGHandler::setBlackList(nullptr);
 		CDExtraHandler::finalise();
 		CRepeaterHandler::finalise();
-		CDTGHandler::setDTGProtocolHandlerPool(nullptr);
+		CDTGHandler::finalise();
 		CRepeaterHandler::setLocalAddress("0.0.0.0");
 	}
 
@@ -101,10 +102,10 @@ protected:
 		const unsigned char challenge[] = "DTG\x02" "F5ZEE  C0123456789abcdef";
 		const unsigned char ack[] = "DTG\x04" "F5ZEE  C";
 		ASSERT_TRUE(server.write(challenge, sizeof(challenge) - 1U, client));
-		CRepeaterHandler::clock(1U);
+		CDTGHandler::clock(1U);
 		ASSERT_EQ(44, server.read(buffer, sizeof(buffer), client)) << "Expect AUTH before ACK.";
 		ASSERT_TRUE(server.write(ack, sizeof(ack) - 1U, client));
-		CRepeaterHandler::clock(1U);
+		CDTGHandler::clock(1U);
 		ASSERT_EQ(244, server.read(buffer, sizeof(buffer), client)) << "Drain INFO before checking voice packets.";
 	}
 
@@ -147,7 +148,7 @@ protected:
 		CDTGPacket packet;
 		ASSERT_TRUE(packet.setVoice(module, h, data));
 		ASSERT_TRUE(server.write(packet.getData(), packet.getLength(), client));
-		CRepeaterHandler::clock(1U);
+		CDTGHandler::clock(1U);
 	}
 
 	void checkVoice(const std::string& your, unsigned int seq, bool end)
@@ -279,7 +280,7 @@ TEST_F(DTGGroupCalls, ReloginDuringTransmission)
 	ASSERT_NO_FATAL_FAILURE(checkVoice("208     ", 0U, false));
 	const unsigned char expired[] = "DTG\x05" "F5ZEE  C\x03";
 	ASSERT_TRUE(server.write(expired, sizeof(expired) - 1U, client));
-	CRepeaterHandler::clock(1U);
+	CDTGHandler::clock(1U);
 	ASSERT_EQ(29, server.read(buffer, sizeof(buffer), client)) << "The master requested a new login.";
 	ASSERT_NO_FATAL_FAILURE(login());
 	frame(1U, true);
@@ -380,9 +381,9 @@ TEST_F(DTGGroupCalls, LostEndAndDisconnect)
 {
 	ASSERT_NO_FATAL_FAILURE(login());
 	voice(10U, 20U);
-	CRepeaterHandler::clock(1999U);
+	CDTGHandler::clock(1999U);
 	ASSERT_EQ(1U, controller.frames.size());
-	CRepeaterHandler::clock(1U);
+	CDTGHandler::clock(1U);
 	ASSERT_EQ(2U, controller.frames.size()) << "Close a silent DTG stream after two seconds.";
 	EXPECT_TRUE(controller.frames.back().isEnd());
 	EXPECT_EQ(0U, controller.frames.back().getSeq()) << "Roll over after frame 20.";
@@ -392,9 +393,30 @@ TEST_F(DTGGroupCalls, LostEndAndDisconnect)
 	ASSERT_EQ(2U, controller.headers.size()) << "Timeout must allow another DTG stream.";
 	const unsigned char bye[] = "DTG\x07" "F5ZEE  C";
 	ASSERT_TRUE(server.write(bye, sizeof(bye) - 1U, client));
-	CRepeaterHandler::clock(1U);
+	CDTGHandler::clock(1U);
 	ASSERT_EQ(4U, controller.frames.size());
 	EXPECT_TRUE(controller.frames.back().isEnd()) << "Disconnect must close the RF stream immediately.";
+}
+
+TEST_F(DTGGroupCalls, CollectiveShutdownClosesVoice)
+{
+	ASSERT_NO_FATAL_FAILURE(login());
+	voice(10U, 8U);
+	ASSERT_EQ(1U, controller.frames.size());
+
+	// Queue the acknowledgement so unlink() can finish without a second thread.
+	const unsigned char ack[] = "DTG\x08" "F5ZEE  C";
+	ASSERT_TRUE(server.write(ack, sizeof(ack) - 1U, client));
+	CDTGHandler::unlink();
+	ASSERT_EQ(2U, controller.frames.size()) << "Finish incoming voice before destroying the repeater.";
+	EXPECT_TRUE(controller.frames.back().isEnd());
+	EXPECT_EQ(controller.frames.front().getId(), controller.frames.back().getId());
+	CIPEndpoint sender;
+	ASSERT_EQ(12, server.read(buffer, sizeof(buffer), sender));
+	EXPECT_EQ(client, sender);
+	EXPECT_EQ(DTG_DISCONNECT, buffer[3U]);
+	CDTGHandler::unlink();
+	EXPECT_EQ(0, server.read(buffer, sizeof(buffer), sender)) << "An acknowledged module must not disconnect twice.";
 }
 
 TEST_F(DTGGroupCalls, LocalRFHasPriority)
