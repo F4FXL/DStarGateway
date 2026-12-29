@@ -1,0 +1,26 @@
+#!/bin/sh
+# Copyright (c) 2026 by Geoffrey Merck F4FXL / KC3FRA
+# SPDX-License-Identifier: GPL-2.0-or-later
+set -e
+
+if [ "$1" = configure ]; then
+	addgroup --system --quiet dstar
+	adduser --system --quiet --ingroup dstar --no-create-home \
+		--home /nonexistent --shell /usr/sbin/nologin dstar
+
+	# Leave deleted conffiles, local overrides and the contents of writable directories alone.
+	for name in dstargateway dgwtimeserver dgwremotecontrol; do
+		file="/etc/dstargateway/$name.cfg"
+		if [ -f "$file" ] && [ ! -L "$file" ] && ! dpkg-statoverride --list "$file" >/dev/null; then
+			chgrp dstar "$file"
+		fi
+	done
+
+	for dir in /var/lib/dstargateway /var/log/dstargateway; do
+		if [ ! -L "$dir" ] && ! dpkg-statoverride --list "$dir" >/dev/null; then
+			install -d -o dstar -g dstar -m 0750 "$dir"
+		fi
+	done
+fi
+
+#DEBHELPER#

@@ -43,5 +43,10 @@ override_dh_auto_install:
 execute_after_dh_fixperms:
 	chmod 0640 $(package_config)/*.cfg
 
-# Do not install the unexpanded systemd templates from the source directory.
+# Leave both services disabled on first install. Only restart running units on upgrade.
+service_options = --no-enable --no-start --restart-after-upgrade
 override_dh_installsystemd:
+	dh_installsystemd $(service_options) dstargateway.service
+	dh_installsystemd $(service_options) --name=dgwtimeserver dgwtimeserver.service
+	find debian/dstargateway -path '*/systemd/system/*.service' -exec \
+		sed -i -e 's|/usr/local/bin/|/usr/bin/|g' -e 's|%CFG_DIR%|$(config_dir)|g' {} +

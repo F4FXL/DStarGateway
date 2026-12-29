@@ -18,7 +18,7 @@ Homepage: https://github.com/F4FXL/DStarGateway
 
 Package: dstargateway
 Architecture: any
-Depends: ${shlibs:Depends}, ${misc:Depends}
+Depends: ${shlibs:Depends}, ${misc:Depends}, adduser, bind9-host
 Recommends: ca-certificates
 Description: D-STAR gateway for amateur radio repeaters and hotspots
  DStarGateway connects D-STAR repeaters and hotspots to DExtra, DPlus
