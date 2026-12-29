@@ -232,13 +232,7 @@ void CIcomRepeaterProtocolHandler::readIcomPackets()
 			else
 				m_seqNo = seqNo;
 
-			// Free the ack queue
-			free(m_ackQueue);
-			m_ackQueue = NULL;
-
-			m_retryTimer.stop();
-			m_tries = 0U;
-
+			clearPendingPacket();
 			continue;
 		}
 
@@ -369,7 +363,6 @@ void CIcomRepeaterProtocolHandler::sendGwyPackets()
 			break;
 
 		default:
-			CLog::logError("Invalid type in the gateway queue");
 			break;
 	}
 
@@ -381,7 +374,19 @@ void CIcomRepeaterProtocolHandler::sendGwyPackets()
 
 		if (m_tries > 0U && (m_tries % 100U) == 0U)
 			CLog::logInfo("No reply from the RP2C after %u retries", m_tries);
+	} else {
+		// The RP2C never saw this packet. Reuse its sequence number for the next one.
+		CLog::logError("Dropping Icom packet of type %u after serialization failed", static_cast<unsigned int>(m_ackQueue->getType()));
+		clearPendingPacket();
 	}
+}
+
+void CIcomRepeaterProtocolHandler::clearPendingPacket()
+{
+	free(m_ackQueue);
+	m_ackQueue = NULL;
+	m_retryTimer.stop();
+	m_tries = 0U;
 }
 
 REPEATER_TYPE CIcomRepeaterProtocolHandler::read()
