@@ -30,7 +30,7 @@ public:
     static const std::string& getLongVersion() { return LONG_VERSION; }
     static const std::string& getFullProductName() { return FULL_PRODUCT_NAME; }
     static const std::string& getShortProductName() { return SHORT_PRODUCT_NAME; }
-    static const std::string getOptionalFeatures() { 
+    static const std::string getOptionalFeatures() {
         std::string optionalFeatures = "MQTT Support:";
 #ifdef USE_MQTT
             optionalFeatures += " yes";

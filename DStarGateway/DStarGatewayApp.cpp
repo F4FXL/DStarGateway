@@ -77,12 +77,17 @@ int main(int argc, char *argv[])
 		return 1;
 	}
 
-	const std::string BANNER_1 = CStringUtils::string_format("%s Copyright (C) %s\n", CVersionInfo::getFullProductName().c_str(), CVersionInfo::getVendorName().c_str());
-	const std::string BANNER_2 = CVersionInfo::getOptionalFeatures() + "\n";
-	const std::string BANNER_3 = "DStarGateway comes with ABSOLUTELY NO WARRANTY; see the LICENSE for details.\n";
-	const std::string BANNER_4 = "This is free software, and you are welcome to distribute it under certain conditions that are discussed in the LICENSE file.\n\n";
+	const std::string BANNER_1 = CStringUtils::string_format("%s Copyright (C) %s", CVersionInfo::getFullProductName().c_str(), CVersionInfo::getVendorName().c_str());
+	const std::string BANNER_2 = CVersionInfo::getOptionalFeatures();
+	const std::string BANNER_3 = "DStarGateway comes with ABSOLUTELY NO WARRANTY; see the LICENSE for details.";
+	const std::string BANNER_4 = "This is free software, and you are welcome to distribute it under certain conditions that are discussed in the LICENSE file.";
 
-	std::cout << std::endl << BANNER_1 << BANNER_2 << BANNER_3 << BANNER_4 << std::endl;
+	std::cout << std::endl
+			<< BANNER_1 << std::endl
+			<< BANNER_2 << std::endl
+			<< BANNER_3 << std::endl
+			<< BANNER_4 << std::endl
+			<< std::endl;
 
 	if ('-' == argv[1][0]) {
 		return 0;
