@@ -18,7 +18,6 @@
  *   Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
  */
 
-#include <cassert>
 #include <cstring>
 
 #include "DStarDefines.h"
@@ -80,8 +79,7 @@ bool CDDData::setHBRepeaterData(const unsigned char* data, unsigned int length, 
 
 unsigned int CDDData::getIcomRepeaterData(unsigned char *data, unsigned int length)
 {
-	assert(data != NULL);
-	if (length < 60U + m_length)
+	if (data == nullptr || length < 60U + m_length)
 		return 0U;
 
 	// This section is used when it's normal data (i.e. not an ack) for an Icom controller
@@ -126,8 +124,7 @@ unsigned int CDDData::getIcomRepeaterData(unsigned char *data, unsigned int leng
 
 unsigned int CDDData::getHBRepeaterData(unsigned char *data, unsigned int length)
 {
-	assert(data != NULL);
-	if (length < 44U + m_length)
+	if (data == nullptr || length < 44U + m_length)
 		return 0U;
 
 	data[0] = 'D';
@@ -137,7 +134,7 @@ unsigned int CDDData::getHBRepeaterData(unsigned char *data, unsigned int length
 
 	data[4] = 0x24U;
 
-	m_header.getData(data + 5U, RADIO_HEADER_LENGTH_BYTES, false);
+	m_header.getData(data + 5U, RADIO_HEADER_LENGTH_BYTES - 2U, false);
 
 	// Now copy the payload
 	::memcpy(data + 44U, m_frame, m_length);
@@ -267,8 +264,8 @@ unsigned int CDDData::getYourPort() const
 
 void CDDData::setEthernetFrame(const unsigned char *frame, unsigned int length)
 {
-	assert(frame != NULL);
-	assert(length > 0U);
+	if (frame == nullptr || length == 0U)
+		return;
 
 	m_length = length;
 	if (m_length > MAX_FRAME_LENGTH)
@@ -279,8 +276,8 @@ void CDDData::setEthernetFrame(const unsigned char *frame, unsigned int length)
 
 unsigned int CDDData::getEthernetFrame(unsigned char *frame, unsigned int length) const
 {
-	assert(frame != NULL);
-	assert(length > 0U);
+	if (frame == nullptr || length == 0U)
+		return 0U;
 
 	if (length > m_length)
 		length = m_length;
