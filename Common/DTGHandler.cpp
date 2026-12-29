@@ -75,6 +75,7 @@ const CCallsignList* CDTGHandler::m_blackList = nullptr;
 CDTGHandler::CDTGHandler(const std::string& module, const TDTG& network, const TDTGInfo& info, IRepeaterCallback* destination) :
 m_module(module),
 m_network(network),
+m_logPrefix("[" + network.name + "] DTG " + module),
 m_info(info),
 m_destination(destination),
 m_protocol(nullptr)
@@ -172,11 +173,13 @@ bool CDTGHandler::writeHeader(const CHeaderData& header)
 {
 	if (!isLinked() || header.getId() == 0U || (header.getFlag1() & REPEATER_CONTROL_MASK) != 0U) {
 		resetStream();
+		CLog::logWarning("%s: cannot route %s to %s", m_logPrefix.c_str(), header.getMyCall1().c_str(), header.getYourCall().c_str());
 		return false;
 	}
 
 	// DTG repeats the original radio header in every VOICE packet.
 	m_txHeader = header;
+	CLog::logInfo("%s: %s to %s", m_logPrefix.c_str(), header.getMyCall1().c_str(), header.getYourCall().c_str());
 	return true;
 }
 
@@ -216,7 +219,7 @@ void CDTGHandler::resolve()
 			m_lookup = std::async(std::launch::async, [host = m_network.address]() { return CIPAddress::resolve(host); });
 		m_state = RESOLVING;
 	} catch (const std::exception& e) {
-		CLog::logWarning("DTG %s: DNS lookup failed: %s", m_module.c_str(), e.what());
+		CLog::logWarning("%s: DNS lookup failed: %s", m_logPrefix.c_str(), e.what());
 		retry();
 	}
 }
@@ -224,26 +227,26 @@ void CDTGHandler::resolve()
 void CDTGHandler::connect(const std::vector<CIPAddress>& addresses)
 {
 	if (m_pool == nullptr) {
-		CLog::logError("DTG %s: protocol handler pool not configured", m_module.c_str());
+		CLog::logError("%s: protocol handler pool not configured", m_logPrefix.c_str());
 		stop();
 		return;
 	}
 
 	m_protocol = m_pool->getHandler(m_module, addresses, m_network.port);
 	if (m_protocol == nullptr) {
-		CLog::logWarning("DTG %s: no usable address for %s", m_module.c_str(), m_network.address.c_str());
+		CLog::logWarning("%s: no usable address for %s", m_logPrefix.c_str(), m_network.address.c_str());
 		retry();
 		return;
 	}
 
 	CDTGPacket packet;
 	if (!packet.setConnect(m_module, "DStarGateway")) {
-		CLog::logError("DTG: invalid module callsign '%s'", m_module.c_str());
+		CLog::logError("%s: invalid module callsign", m_logPrefix.c_str());
 		stop();
 		return;
 	}
 
-	CLog::logInfo("DTG %s: connecting to %s at %s", m_module.c_str(), m_network.name.c_str(), m_protocol->getServer().toString().c_str());
+	CLog::logInfo("%s: connecting to %s", m_logPrefix.c_str(), m_protocol->getServer().toString().c_str());
 	if (!m_protocol->write(packet)) {
 		retry();
 		return;
@@ -300,7 +303,7 @@ void CDTGHandler::process(const CDTGPacket& packet)
 	const auto type = packet.getType();
 	if (type == DTG_DISCONNECT) {
 		sendControl(DTG_DISC_ACK);
-		CLog::logInfo("DTG %s: disconnected by %s", m_module.c_str(), m_network.name.c_str());
+		CLog::logInfo("%s: disconnected by server", m_logPrefix.c_str());
 		stop();
 		return;
 	}
@@ -321,7 +324,7 @@ void CDTGHandler::process(const CDTGPacket& packet)
 		case 5U: message = "server busy"; break;
 		default: message = "login refused"; break;
 		}
-		CLog::logWarning("DTG %s: %s sent NAK %u (%s)", m_module.c_str(), m_network.name.c_str(),
+		CLog::logWarning("%s: server sent NAK %u (%s)", m_logPrefix.c_str(),
 			static_cast<unsigned int>(reason), message);
 		if (reason == 3U) {
 			stop();
@@ -354,7 +357,7 @@ void CDTGHandler::process(const CDTGPacket& packet)
 		m_delay = 1U;
 		m_timer.start(30U);
 		m_poll.start();
-		CLog::logInfo("DTG %s: connected to %s", m_module.c_str(), m_network.name.c_str());
+		CLog::logInfo("%s: connected to %s", m_logPrefix.c_str(), m_protocol->getServer().toString().c_str());
 		sendInfo();
 		return;
 	}
@@ -364,7 +367,7 @@ void CDTGHandler::process(const CDTGPacket& packet)
 		if (type == DTG_VOICE && m_destination != nullptr)
 			processVoice(packet);
 		else if (type == DTG_TEXT)
-			CLog::logInfo("DTG %s: %s", m_module.c_str(), packet.getText().c_str());
+			CLog::logInfo("%s: %s", m_logPrefix.c_str(), packet.getText().c_str());
 	}
 }
 
@@ -379,7 +382,7 @@ void CDTGHandler::processVoice(const CDTGPacket& packet)
 	const auto my = header.getMyCall1();
 	if ((m_whiteList != nullptr && !m_whiteList->isInList(my)) ||
 	    (m_blackList != nullptr && m_blackList->isInList(my))) {
-			CLog::logWarning("DTG %s: ignoring VOICE from %s (access denied)", m_module.c_str(), my.c_str());
+			CLog::logWarning("%s: ignoring VOICE from %s (access denied)", m_logPrefix.c_str(), my.c_str());
 			return;
 		}
 
@@ -396,7 +399,7 @@ void CDTGHandler::processVoice(const CDTGPacket& packet)
 			return;
 
 		m_rxStream = stream;
-		CLog::logInfo("DTG %s: %s to %s", m_module.c_str(), my.c_str(), m_rxHeader.getYourCall().c_str());
+		CLog::logInfo("%s: %s to %s", m_logPrefix.c_str(), my.c_str(), m_rxHeader.getYourCall().c_str());
 	} else if (stream != m_rxStream) {
 		return;
 	} else if (frame.getSeq() == 0U && !frame.isEnd()) {
@@ -441,7 +444,7 @@ void CDTGHandler::clockInt(unsigned int ms)
 			try {
 				connect(m_lookup.get());
 			} catch (const std::exception& e) {
-				CLog::logWarning("DTG %s: lookup failed: %s", m_module.c_str(), e.what());
+				CLog::logWarning("%s: lookup failed: %s", m_logPrefix.c_str(), e.what());
 				retry();
 			}
 		}
@@ -487,7 +490,7 @@ void CDTGHandler::clockInt(unsigned int ms)
 			return;
 		}
 		if (isLinked())
-			CLog::logWarning("DTG %s: %s timed out", m_module.c_str(), m_network.name.c_str());
+			CLog::logWarning("%s: server timed out", m_logPrefix.c_str());
 		else
 			m_delay = std::min(60U, m_delay * 2U);
 		stop();

@@ -702,10 +702,7 @@ void CRepeaterHandler::processRepeater(CHeaderData& header)
 		if (local || m_restricted)
 			return;
 
-		if (m_dtg->writeHeader(header))
-			CLog::logInfo("DTG %s: %s to %s", m_rptCallsign.c_str(), m_myCall1.c_str(), m_yourCall.c_str());
-		else
-			CLog::logWarning("DTG %s: cannot route %s to %s", m_rptCallsign.c_str(), m_myCall1.c_str(), m_yourCall.c_str());
+		m_dtg->writeHeader(header);
 		return;
 	}
 

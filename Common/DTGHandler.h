@@ -81,6 +81,7 @@ private:
 
 	const std::string m_module;
 	const TDTG m_network;
+	const std::string m_logPrefix;
 	TDTGInfo m_info;
 	CHeaderData m_txHeader;
 	IRepeaterCallback* const m_destination;
