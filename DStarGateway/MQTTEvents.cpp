@@ -106,11 +106,42 @@ void CMQTTEvents::onLinkEvent(const std::string& repeater, LinkEvent event,
 		}
 	}
 
-	const std::string topic = moduleTopic(repeater);
+	// An idle module must not overwrite another module's event on the shared topic.
+	publishLink(moduleTopic(repeater), link, event != LinkEvent::Idle);
+}
+
+void CMQTTEvents::onDTGEvent(const std::string& repeater, DTGEvent event, const std::string& network)
+{
+	if (repeater.empty())
+		return;
+
+	nlohmann::json link{{"timestamp", timestamp()}, {"repeater", repeater},
+	                    {"protocol", "dtg"}, {"reflector", network}};
+	switch (event) {
+	case DTGEvent::Startup:
+	case DTGEvent::Established:
+		link["action"] = "linking";
+		link["reason"] = event == DTGEvent::Startup ? "startup" : "established";
+		break;
+	case DTGEvent::Relinking:
+		link["action"] = "relinking";
+		break;
+	case DTGEvent::Refused:
+	case DTGEvent::Closed:
+		link["action"] = "failed";
+		link["reason"] = event == DTGEvent::Refused ? "refused" : "closed";
+		break;
+	}
+
+	// The same module can have a reflector and a DTG session at the same time.
+	publishLink(moduleTopic(repeater) + "/dtg", link, true);
+}
+
+void CMQTTEvents::publishLink(const std::string& topic, const nlohmann::json& link, bool shared)
+{
 	const auto payload = nlohmann::json{{"link", link}}.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
 	m_states[topic] = {payload, true};
-	// An idle module must not overwrite another module's event on the shared topic.
-	if (event != LinkEvent::Idle)
+	if (shared)
 		m_states["json"] = {payload, true};
 	m_dirty = true;
 	process();

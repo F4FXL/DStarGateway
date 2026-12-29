@@ -28,8 +28,16 @@ namespace {
 using namespace std::string_literals;
 const std::string module = "F5ZEE  C";
 
-class DTGSession : public ::testing::Test {
+class DTGSession : public ::testing::Test, public IDTGEvents {
+	void onDTGEvent(const std::string& repeater, DTGEvent event, const std::string& name) override
+	{
+		EXPECT_EQ(module, repeater) << "Report the module owning the session.";
+		EXPECT_EQ(network.name, name) << "Identify the configured network, not the server address.";
+		events.push_back(event);
+	}
+
 protected:
+	std::vector<DTGEvent> events;
 	CUDPReaderWriter server{"127.0.0.1", 0U};
 	CIPEndpoint peer;
 	TDTG network{"TEST", "127.0.0.1", 0U, "HamThingsTest"};
@@ -87,6 +95,29 @@ protected:
 		EXPECT_EQ("DTG\x09" "F5ZEE  CREPEATER    ", station.substr(0U, 24U));
 	}
 };
+
+TEST_F(DTGSession, ReportsSessionTransitions)
+{
+	CDTGHandler::setEvents(this);
+	CDTGHandler& session = *CDTGHandler::add(module, network, info, nullptr);
+	ASSERT_NO_FATAL_FAILURE(login(session));
+	std::vector<DTGEvent> expected{DTGEvent::Startup, DTGEvent::Established};
+	EXPECT_EQ(expected, events) << "Only an authenticated session is established.";
+
+	CDTGHandler::clock(30000U);
+	ASSERT_FALSE(read(server).empty()) << "The timeout should restart login.";
+	send("DTG\x05" "F5ZEE  C\x05");
+	CDTGHandler::clock(1U);
+	CDTGHandler::clock(1000U);
+	ASSERT_FALSE(read(server).empty()) << "Retry after a busy reply.";
+	expected.push_back(DTGEvent::Relinking);
+	EXPECT_EQ(expected, events) << "Do not repeat relinking on every attempt.";
+
+	send("DTG\x05" "F5ZEE  C\x02");
+	CDTGHandler::clock(1U);
+	expected.push_back(DTGEvent::Refused);
+	EXPECT_EQ(expected, events) << "A wrong password ends the retry sequence.";
+}
 
 TEST_F(DTGSession, LoginPollAndTimeout)
 {
@@ -152,6 +183,7 @@ TEST_F(DTGSession, RefusalAndBackoff)
 
 TEST_F(DTGSession, SessionExpiredAndServerDisconnect)
 {
+	CDTGHandler::setEvents(this);
 	network.password.assign(80U, 'X');
 	CDTGHandler& session = *CDTGHandler::add(module, network, info, nullptr);
 	ASSERT_NO_FATAL_FAILURE(login(session));
@@ -162,6 +194,9 @@ TEST_F(DTGSession, SessionExpiredAndServerDisconnect)
 	send("DTG\x07" "F5ZEE  C");
 	CDTGHandler::clock(1U);
 	EXPECT_EQ("DTG\x08" "F5ZEE  C", read(server)) << "Acknowledge the server's disconnect.";
+	const std::vector<DTGEvent> expected{DTGEvent::Startup, DTGEvent::Established,
+	                                    DTGEvent::Relinking, DTGEvent::Closed};
+	EXPECT_EQ(expected, events) << "An expired session retries, a server disconnect closes it.";
 	CDTGHandler::clock(60000U);
 	EXPECT_TRUE(read(server).empty()) << "Respect a server-initiated shutdown.";
 }

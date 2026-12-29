@@ -19,6 +19,7 @@
 #pragma once
 
 #include "DStarDefines.h"
+#include "DTGEvents.h"
 #include "DTGNetwork.h"
 #include "DTGPacket.h"
 #include "HeaderData.h"
@@ -45,6 +46,7 @@ public:
 
 	static void setDTGProtocolHandlerPool(CDTGProtocolHandlerPool* pool);
 
+	static void setEvents(IDTGEvents* events);
 	static void setWhiteList(const CCallsignList* list);
 	static void setBlackList(const CCallsignList* list);
 	static bool isGroupCall(const std::string& yourCall);
@@ -62,7 +64,8 @@ private:
 	enum State { STOPPED, RESOLVING, CONNECTING, AUTHENTICATING, LINKED, RETRY, DISCONNECTING };
 
 	CDTGHandler(const std::string& module, const TDTG& network, const TDTGInfo& info, IRepeaterCallback* destination);
-	void start();
+	void start(DTGEvent event);
+	void report(DTGEvent event);
 	void clockInt(unsigned int ms);
 	void resolve();
 	void connect(const std::vector<CIPAddress>& addresses);
@@ -76,6 +79,7 @@ private:
 
 	static std::vector<std::unique_ptr<CDTGHandler>> m_sessions;
 	static CDTGProtocolHandlerPool* m_pool;
+	static IDTGEvents* m_events;
 	static const CCallsignList* m_whiteList;
 	static const CCallsignList* m_blackList;
 
@@ -91,6 +95,7 @@ private:
 	CTimer m_rxTimer{1000U, NETWORK_TIMEOUT};
 	CDTGProtocolHandler* m_protocol;
 	std::future<std::vector<CIPAddress>> m_lookup;
+	bool m_relinking;
 	State m_state = STOPPED;
 	CTimer m_timer{1000U};
 	CTimer m_poll{1000U, 5U};

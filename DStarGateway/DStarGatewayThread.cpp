@@ -352,6 +352,7 @@ void* CDStarGatewayThread::Entry()
 	if (m_mqtt != nullptr) {
 		events = std::make_unique<CMQTTEvents>(*m_mqtt);
 		CRepeaterHandler::setLinkEvents(events.get());
+		CDTGHandler::setEvents(events.get());
 		events->process();
 	}
 #endif
@@ -474,6 +475,7 @@ void* CDStarGatewayThread::Entry()
 
 #ifdef USE_MQTT
 	CRepeaterHandler::setLinkEvents(nullptr);
+	CDTGHandler::setEvents(nullptr);
 	if (events)
 		events->stop();
 #endif

@@ -18,16 +18,19 @@
 #pragma once
 
 #ifdef USE_MQTT
+#include "DTGEvents.h"
 #include "LinkEvents.h"
 #include "MQTTConnection.h"
 #include <map>
+#include <nlohmann/json_fwd.hpp>
 
 // Owned and called by the gateway thread. The MQTT worker only handles transport.
-class CMQTTEvents : public ILinkEvents {
+class CMQTTEvents : public ILinkEvents, public IDTGEvents {
 public:
 	explicit CMQTTEvents(CMQTTConnection& connection);
 	virtual void onLinkEvent(const std::string& repeater, LinkEvent event,
 	                         LINK_STATUS status, const std::string& reflector) override;
+	virtual void onDTGEvent(const std::string& repeater, DTGEvent event, const std::string& network) override;
 	void process();
 	void stop();
 
@@ -42,6 +45,7 @@ private:
 	};
 	std::map<std::string, State> m_states;
 
+	void publishLink(const std::string& topic, const nlohmann::json& link, bool shared);
 	static std::string timestamp();
 	static std::string statusMessage(const std::string& message);
 	static std::string moduleTopic(const std::string& repeater);

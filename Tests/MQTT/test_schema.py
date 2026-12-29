@@ -56,7 +56,7 @@ class DashboardSchemaTest(unittest.TestCase):
             }})
 
     def test_links(self):
-        """Only linking and relinking carry a destination. Relinking omits reason."""
+        """For reflectors, only linking and relinking carry a destination."""
         for protocol, reason in product(
                 ("dcs", "dextra", "dplus", "loopback"),
                 ("startup", "user", "timer", "established", None)):
@@ -82,7 +82,13 @@ class DashboardSchemaTest(unittest.TestCase):
         status = dict(timestamp=TIMESTAMP, message="DStarGateway is starting")
         link = dict(timestamp=TIMESTAMP, repeater="F4FXL  B", action="linking",
                     reason="established", protocol="dcs", reflector="DCS208 B")
+        dtg = dict(link, protocol="dtg", reflector="HAMTHNG")
         invalid = [
+            {"link": dict(dtg, action="failed", reason="timer")},
+            {"link": dict(dtg, reason="user")},
+            {"link": dict(dtg, action="relinking", reason="startup")},
+            {"link": dict(dtg, reflector="")},
+            {"link": dict(link, action="failed", reason="closed")},
             {}, {"status": status, "link": link}, {"status": {"timestamp": TIMESTAMP}},
             {"status": dict(status, message="unknown")},
             {"status": dict(status, timestamp="2026-02-31T12:00:00.000Z")},

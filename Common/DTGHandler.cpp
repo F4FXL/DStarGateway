@@ -68,6 +68,7 @@ Digest authenticate(const std::string& password, const std::array<unsigned char,
 }
 
 std::vector<std::unique_ptr<CDTGHandler>> CDTGHandler::m_sessions;
+IDTGEvents* CDTGHandler::m_events = nullptr;
 CDTGProtocolHandlerPool* CDTGHandler::m_pool = nullptr;
 const CCallsignList* CDTGHandler::m_whiteList = nullptr;
 const CCallsignList* CDTGHandler::m_blackList = nullptr;
@@ -78,7 +79,8 @@ m_network(network),
 m_logPrefix("[" + network.name + "] DTG " + module),
 m_info(info),
 m_destination(destination),
-m_protocol(nullptr)
+m_protocol(nullptr),
+m_relinking(false)
 {
 }
 
@@ -98,7 +100,7 @@ CDTGHandler* CDTGHandler::add(const std::string& module, const TDTG& network, co
 void CDTGHandler::startup()
 {
 	for (const auto& session : m_sessions)
-		session->start();
+		session->start(DTGEvent::Startup);
 }
 
 void CDTGHandler::clock(unsigned int ms)
@@ -127,6 +129,7 @@ void CDTGHandler::finalise()
 {
 	// Session destructors return their transports to the pool.
 	m_sessions.clear();
+	m_events = nullptr;
 	m_pool = nullptr;
 }
 
@@ -141,6 +144,22 @@ void CDTGHandler::releaseProtocol()
 		m_pool->release(m_protocol);
 		m_protocol = nullptr;
 	}
+}
+
+void CDTGHandler::setEvents(IDTGEvents* events)
+{
+	m_events = events;
+}
+
+void CDTGHandler::report(DTGEvent event)
+{
+	// A backoff sequence is a single transition, even if several attempts fail.
+	if (event == DTGEvent::Relinking && m_relinking)
+		return;
+
+	m_relinking = event == DTGEvent::Relinking;
+	if (m_events != nullptr)
+		m_events->onDTGEvent(m_module, event, m_network.name);
 }
 
 void CDTGHandler::setWhiteList(const CCallsignList* list)
@@ -196,11 +215,12 @@ bool CDTGHandler::writeAMBE(const CAMBEData& frame)
 	return sent;
 }
 
-void CDTGHandler::start()
+void CDTGHandler::start(DTGEvent event)
 {
 	if (m_state != STOPPED)
 		return;
 
+	report(event);
 	m_delay = 1U;
 	resolve();
 }
@@ -258,6 +278,7 @@ void CDTGHandler::connect(const std::vector<CIPAddress>& addresses)
 
 void CDTGHandler::retry()
 {
+	report(DTGEvent::Relinking);
 	stop();
 	m_state = RETRY;
 	m_timer.start(m_delay);
@@ -303,6 +324,8 @@ void CDTGHandler::process(const CDTGPacket& packet)
 	const auto type = packet.getType();
 	if (type == DTG_DISCONNECT) {
 		sendControl(DTG_DISC_ACK);
+		if (!isDisconnecting())
+			report(DTGEvent::Closed);
 		CLog::logInfo("%s: disconnected by server", m_logPrefix.c_str());
 		stop();
 		return;
@@ -328,10 +351,11 @@ void CDTGHandler::process(const CDTGPacket& packet)
 			static_cast<unsigned int>(reason), message);
 		if (reason == 3U) {
 			stop();
-			start();
+			start(DTGEvent::Relinking);
 		} else if (reason == 5U) {
 			retry();
 		} else {
+			report(DTGEvent::Refused);
 			stop();
 		}
 		return;
@@ -359,6 +383,7 @@ void CDTGHandler::process(const CDTGPacket& packet)
 		m_poll.start();
 		CLog::logInfo("%s: connected to %s", m_logPrefix.c_str(), m_protocol->getServer().toString().c_str());
 		sendInfo();
+		report(DTGEvent::Established);
 		return;
 	}
 
@@ -493,6 +518,7 @@ void CDTGHandler::clockInt(unsigned int ms)
 			CLog::logWarning("%s: server timed out", m_logPrefix.c_str());
 		else
 			m_delay = std::min(60U, m_delay * 2U);
+		report(DTGEvent::Relinking);
 		stop();
 		resolve();
 	} else if (isLinked() && m_poll.hasExpired()) {
