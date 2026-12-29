@@ -175,14 +175,17 @@ TEST_P(Homebrew, RejectsInvalidLengths)
 {
 	std::memcpy(packet, "DSRP", 4U);
 	ASSERT_TRUE(controller.write(packet, 4U, local)) << "Send an incomplete prefix.";
-	for (auto type : {0x20U, 0x21U, 0x22U, 0x23U, 0x24U}) {
+	for (auto type : {0x0AU, 0x20U, 0x21U, 0x22U, 0x23U, 0x24U}) {
 		packet[4] = type;
 		ASSERT_TRUE(controller.write(packet, 5U, local)) << "Send only the packet type.";
 	}
 	ASSERT_TRUE(controller.write(packet, sizeof(packet), local)) << "Send an oversized DD frame.";
 	const unsigned char valid[] = "DSRP\x0A" "ok";
 	ASSERT_TRUE(controller.write(valid, sizeof(valid), local)) << "Queue a valid poll afterwards.";
-	EXPECT_EQ(next(), RT_POLL) << "Skip invalid datagrams and dispatch the next valid packet.";
+	ASSERT_EQ(next(), RT_POLL) << "Skip invalid datagrams and dispatch the next valid packet.";
+	std::unique_ptr<CPollData> poll(gateway.readPoll());
+	ASSERT_TRUE(poll) << "The next poll should decode.";
+	EXPECT_EQ("ok", poll->getData1()) << "A prefix without a poll payload must be skipped.";
 }
 
 INSTANTIATE_TEST_SUITE_P(Loopback, Homebrew, ::testing::Bool(),

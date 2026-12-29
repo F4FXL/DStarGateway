@@ -60,7 +60,9 @@ bool CDPlusProtocolHandler::supports(const CIPAddress& address) const
 bool CDPlusProtocolHandler::writeHeader(const CHeaderData& header)
 {
 	unsigned char buffer[60U];
-	unsigned int length = header.getDPlusData(buffer, 60U, true);
+	const unsigned int length = header.getDPlusData(buffer, sizeof(buffer), true);
+	if (length == 0U)
+		return false;
 
 #if defined(DUMP_TX)
 	CUtils::dump("Sending Header", buffer, length);
@@ -78,7 +80,9 @@ bool CDPlusProtocolHandler::writeHeader(const CHeaderData& header)
 bool CDPlusProtocolHandler::writeAMBE(const CAMBEData& data)
 {
 	unsigned char buffer[40U];
-	unsigned int length = data.getDPlusData(buffer, 40U);
+	const unsigned int length = data.getDPlusData(buffer, sizeof(buffer));
+	if (length == 0U)
+		return false;
 
 #if defined(DUMP_TX)
 	CUtils::dump("Sending Data", buffer, length);
@@ -90,7 +94,9 @@ bool CDPlusProtocolHandler::writeAMBE(const CAMBEData& data)
 bool CDPlusProtocolHandler::writePoll(const CPollData& poll)
 {
 	unsigned char buffer[10U];
-	unsigned int length = poll.getDPlusData(buffer, 10U);
+	const unsigned int length = poll.getDPlusData(buffer, sizeof(buffer));
+	if (length == 0U)
+		return false;
 
 #if defined(DUMP_TX)
 	CUtils::dump("Sending Poll", buffer, length);
@@ -102,7 +108,9 @@ bool CDPlusProtocolHandler::writePoll(const CPollData& poll)
 bool CDPlusProtocolHandler::writeConnect(const CConnectData& connect)
 {
 	unsigned char buffer[40U];
-	unsigned int length = connect.getDPlusData(buffer, 40U);
+	const unsigned int length = connect.getDPlusData(buffer, sizeof(buffer));
+	if (length == 0U)
+		return false;
 
 #if defined(DUMP_TX)
 	CUtils::dump("Sending Connect", buffer, length);

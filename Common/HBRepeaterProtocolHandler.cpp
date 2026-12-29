@@ -42,7 +42,9 @@ bool CHBRepeaterProtocolHandler::open()
 bool CHBRepeaterProtocolHandler::writeHeader(CHeaderData& header)
 {
 	unsigned char buffer[50U];
-	unsigned int length = header.getHBRepeaterData(buffer, 50U, true);
+	const unsigned int length = header.getHBRepeaterData(buffer, sizeof(buffer), true);
+	if (length == 0U)
+		return false;
 
 #if defined(DUMP_TX)
 	CUtils::dump("Sending Header", buffer, length);
@@ -55,7 +57,9 @@ bool CHBRepeaterProtocolHandler::writeHeader(CHeaderData& header)
 bool CHBRepeaterProtocolHandler::writeAMBE(CAMBEData& data)
 {
 	unsigned char buffer[30U];
-	unsigned int length = data.getHBRepeaterData(buffer, 30U);
+	const unsigned int length = data.getHBRepeaterData(buffer, sizeof(buffer));
+	if (length == 0U)
+		return false;
 
 #if defined(DUMP_TX)
 	CUtils::dump("Sending Data", buffer, length);
@@ -68,7 +72,7 @@ bool CHBRepeaterProtocolHandler::writeAMBE(CAMBEData& data)
 bool CHBRepeaterProtocolHandler::writeDD(CDDData& data)
 {
 	unsigned char buffer[CDDData::MAX_HB_LENGTH];
-	unsigned int length = data.getHBRepeaterData(buffer, sizeof(buffer));
+	const unsigned int length = data.getHBRepeaterData(buffer, sizeof(buffer));
 	if (length == 0U)
 		return false;
 
@@ -83,7 +87,9 @@ bool CHBRepeaterProtocolHandler::writeDD(CDDData& data)
 bool CHBRepeaterProtocolHandler::writeText(CTextData& text)
 {
 	unsigned char buffer[40U];
-	unsigned int length = text.getHBRepeaterData(buffer, 40U);
+	const unsigned int length = text.getHBRepeaterData(buffer, sizeof(buffer));
+	if (length == 0U)
+		return false;
 
 #if defined(DUMP_TX)
 	CUtils::dump("Sending Text", buffer, length);
@@ -96,7 +102,9 @@ bool CHBRepeaterProtocolHandler::writeText(CTextData& text)
 bool CHBRepeaterProtocolHandler::writeStatus(CStatusData& status)
 {
 	unsigned char buffer[30U];
-	unsigned int length = status.getHBRepeaterData(buffer, 30U);
+	const unsigned int length = status.getHBRepeaterData(buffer, sizeof(buffer));
+	if (length == 0U)
+		return false;
 
 #if defined(DUMP_TX)
 	CUtils::dump("Sending Status", buffer, length);
@@ -126,13 +134,16 @@ bool CHBRepeaterProtocolHandler::readPackets()
 		return false;
 
 	m_length = static_cast<unsigned int>(length);
-	if (m_length < 5U || m_length > CDDData::MAX_HB_LENGTH || ::memcmp(m_buffer, "DSRP", 4U) != 0)
+	if (m_sender.getPort() == 0U || m_length < 5U || m_length > CDDData::MAX_HB_LENGTH)
+		return true;
+	if (::memcmp(m_buffer, "DSRP", 4U) != 0)
 		return true;
 
 	// Check the minimum decoder sizes before dispatch. End frames can be longer.
 	switch (m_buffer[4]) {
 	case 0x0AU:
-		m_type = RT_POLL;
+		if (m_length > 5U)
+			m_type = RT_POLL;
 		break;
 	case 0x20U:
 	case 0x22U:

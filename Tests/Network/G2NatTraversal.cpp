@@ -82,6 +82,22 @@ protected:
     }
 };
 
+TEST_P(G2NatTraversal, IncompleteFramesDoNotSelectAPort)
+{
+    unsigned char raw[56U]{};
+    ASSERT_EQ(56U, header.getG2Data(raw, sizeof(raw), true)) << "Prepare a valid header.";
+    ASSERT_TRUE(other.write(raw, 55U, local)) << "Omit the last byte of the header.";
+    raw[14] = 0U; // Voice frame.
+    ASSERT_TRUE(other.write(raw, 26U, local)) << "Send less than the minimum voice length.";
+    ASSERT_EQ(GT_NONE, pool->read()) << "Neither incomplete datagram should reach the decoder.";
+
+    probe(mapped);
+    ASSERT_TRUE(pool->writeHeader(header)) << "The valid probe must remain the only mapping.";
+    expectHeader(mapped);
+    expectPacket(standard, 0);
+    expectPacket(other, 0);
+}
+
 TEST_P(G2NatTraversal, SendProbeToFamilyDefault)
 {
     ASSERT_TRUE(pool->traverseNat(host, !GetParam())) << "Use the resolved family even if preference is opposite.";

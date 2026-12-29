@@ -18,6 +18,8 @@
 
 #include "G2ProtocolHandler.h"
 #include "DCSProtocolHandler.h"
+#include "DExtraProtocolHandler.h"
+#include "CCSProtocolHandler.h"
 #include <gtest/gtest.h>
 #include <array>
 #include <memory>
@@ -144,6 +146,44 @@ TEST(FrameEndpoints, G2WireFormatAndSender)
 	std::unique_ptr<CAMBEData> receivedAudio(handler.readAMBE());
 	ASSERT_TRUE(receivedAudio) << "The G2 handler should return the decoded voice frame.";
 	checkFrame(*receivedAudio, peer6, 0U);
+}
+
+TEST(FrameEndpoints, G2ChecksCapacityBeforeCopy)
+{
+	CUDPReaderWriter socket;
+	CG2ProtocolHandler handler(&socket, peer6, 56U);
+	unsigned char raw[57U]{};
+	CHeaderData header;
+	ASSERT_EQ(56U, header.getG2Data(raw, sizeof(raw), true)) << "Build a complete G2 header.";
+	EXPECT_TRUE(handler.setBuffer(nullptr, 56)) << "Skip a missing source buffer.";
+	for (int length : {-1, 0, 3, 26, 55, 57}) {
+		EXPECT_TRUE(handler.setBuffer(raw, length)) << "Skip an invalid length of " << length;
+		EXPECT_EQ(GT_NONE, handler.getType()) << "Invalid data must not expose a frame.";
+	}
+	EXPECT_FALSE(handler.setBuffer(raw, 56)) << "An exact fit should stop the read loop.";
+	EXPECT_EQ(GT_HEADER, handler.getType()) << "A valid header remains readable after rejected input.";
+}
+
+TEST(FrameEndpoints, RejectFailedConnectSerialization)
+{
+	CUDPReaderWriter receiver("127.0.0.1", 0U);
+	ASSERT_TRUE(receiver.open()) << "Use a real UDP destination so a socket failure cannot mask an empty write.";
+	const CIPEndpoint target(CIPAddress("127.0.0.1"), receiver.getPort());
+	CDCSProtocolHandler dcs(0U, "127.0.0.1");
+	CDExtraProtocolHandler dextra(0U, "127.0.0.1");
+	CCCSProtocolHandler ccs(0U, "127.0.0.1");
+	ASSERT_TRUE(dcs.open() && dextra.open() && ccs.open()) << "Open the three sending sockets.";
+
+	CConnectData incomplete("F5ZEE", "XRF208 C", CT_LINK1, target);
+	EXPECT_FALSE(dcs.writeConnect(incomplete)) << "DCS requires a module letter.";
+	EXPECT_FALSE(dextra.writeConnect(incomplete)) << "DExtra must skip both copies on failure.";
+	EXPECT_FALSE(ccs.writeConnect(incomplete)) << "CCS must propagate the serialization failure.";
+
+	CConnectData valid("F5ZEE  B", "DCS208 C", CT_ACK, target);
+	ASSERT_TRUE(dcs.writeConnect(valid)) << "A later valid reply should still be sent.";
+	unsigned char raw[20U]{};
+	CIPEndpoint sender;
+	EXPECT_EQ(14, receiver.read(raw, sizeof(raw), sender)) << "The first datagram must be the valid ACK.";
 }
 
 TEST(FrameEndpoints, EmptyBindDoesNotEnableIPv4)

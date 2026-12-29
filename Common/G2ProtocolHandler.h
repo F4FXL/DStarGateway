@@ -53,6 +53,8 @@ public:
 
 	void markReceived() { m_received = true; m_inactivityTimer.start(); }
 	bool hasReceived() const { return m_received; }
+	static G2_TYPE getFrameType(const unsigned char* buffer, int length);
+	// Return true to skip an invalid datagram and continue reading.
 	bool setBuffer(unsigned char * buffer, int length);
 
 	void clock(unsigned int ms) { m_inactivityTimer.clock(ms); }
@@ -62,6 +64,7 @@ private:
 	CUDPReaderWriter * m_socket;
 	G2_TYPE          m_type;
 	unsigned char*   m_buffer;
+	const unsigned int m_bufferSize;
 	unsigned int     m_length;
 	CIPEndpoint m_address;
 	bool m_received{false};
