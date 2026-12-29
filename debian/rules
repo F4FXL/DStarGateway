@@ -1,0 +1,28 @@
+#!/usr/bin/make -f
+# Copyright (c) 2026 by Geoffrey Merck F4FXL / KC3FRA
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+include /usr/share/dpkg/buildflags.mk
+include /usr/share/dpkg/buildopts.mk
+
+# The upstream Makefiles use CPPFLAGS for both compilation and linking.
+build_options = USE_GPSD=1 USE_MQTT=1 CFG_DIR=/etc/dstargateway \
+	CPPFLAGS="$(CPPFLAGS) $(CXXFLAGS) -std=c++17 -DNDEBUG -DUSE_GPSD -DUSE_MQTT" \
+	LDFLAGS="$(LDFLAGS) -lcurl -pthread"
+
+%:
+	dh $@
+
+override_dh_auto_build:
+	dh_auto_build -- $(build_options) all
+
+override_dh_auto_test:
+ifeq (,$(filter nocheck,$(DEB_BUILD_OPTIONS)))
+	DSTARGW_TEST_DUALSTACK_HOST=localhost $(MAKE) $(DEB_BUILD_OPTION_PARALLEL:%=-j%) $(build_options) run-tests
+endif
+
+# The upstream install target creates users and enables services on the host.
+override_dh_auto_install:
+
+# Do not install the unexpanded systemd templates from the source directory.
+override_dh_installsystemd:

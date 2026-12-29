@@ -60,6 +60,7 @@ Quite a few classes are more or less copy/paste from each other some sanitizatio
 - Thomas A. Early N7TAE (Code taken from his [smart-group](https://github.com/n7tae/smart-group-server) software)
 - Geoffrey Merck F4FXL / KC3FRA [That's me !](https://github.com/F4FXL/)
 ## 2.3. Thanks
+- Karel Kadlec for the [original Debian packaging proposal](https://github.com/F4FXL/DStarGateway/pull/72)
 - Cyrille F1MHV / DF1CHB for the testing
 - Jonathan Naylor G4KLX for all the work ahead and the rock solid code base
 ## 2.4. Features

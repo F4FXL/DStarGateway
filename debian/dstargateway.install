@@ -1,0 +1,5 @@
+DStarGateway/dstargateway usr/bin
+DGWRemoteControl/dgwremotecontrol usr/bin
+DGWTextTransmit/dgwtexttransmit usr/bin
+DGWTimeServer/dgwtimeserver usr/bin
+DGWVoiceTransmit/dgwvoicetransmit usr/bin
