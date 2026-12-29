@@ -19,7 +19,6 @@
  */
 
 #include <cstring>
-#include <cassert>
 
 #include "StatusData.h"
 #include "DStarDefines.h"
@@ -44,8 +43,8 @@ CStatusData::~CStatusData()
 
 unsigned int CStatusData::getHBRepeaterData(unsigned char *data, unsigned int length) const
 {
-	assert(data != NULL);
-	assert(length >= 26U);
+	if (data == nullptr || length < 26U)
+		return 0U;
 
 	data[0] = 'D';
 	data[1] = 'S';
