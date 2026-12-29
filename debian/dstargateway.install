@@ -3,3 +3,5 @@ DGWRemoteControl/dgwremotecontrol usr/bin
 DGWTextTransmit/dgwtexttransmit usr/bin
 DGWTimeServer/dgwtimeserver usr/bin
 DGWVoiceTransmit/dgwvoicetransmit usr/bin
+Data/*.ambe usr/share/dstargateway
+Data/*.indx usr/share/dstargateway

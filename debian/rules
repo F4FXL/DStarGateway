@@ -5,8 +5,11 @@
 include /usr/share/dpkg/buildflags.mk
 include /usr/share/dpkg/buildopts.mk
 
+config_dir = /etc/dstargateway
+package_config = debian/dstargateway$(config_dir)
+
 # The upstream Makefiles use CPPFLAGS for both compilation and linking.
-build_options = USE_GPSD=1 USE_MQTT=1 CFG_DIR=/etc/dstargateway \
+build_options = USE_GPSD=1 USE_MQTT=1 CFG_DIR=$(config_dir) \
 	CPPFLAGS="$(CPPFLAGS) $(CXXFLAGS) -Wall -Wextra -Wshadow -std=c++17 -DNDEBUG -DUSE_GPSD -DUSE_MQTT" \
 	LDFLAGS="$(LDFLAGS) -lcurl -pthread"
 
@@ -23,6 +26,22 @@ endif
 
 # The upstream install target creates users and enables services on the host.
 override_dh_auto_install:
+	# Generate Debian conffiles from the upstream examples, leaving Pi-Star defaults intact.
+	sed -e 's|^data=.*|data=/usr/share/dstargateway/|' \
+	    -e 's|^downloadedHostsFiles=.*|downloadedHostsFiles=/var/lib/dstargateway/|' \
+	    -e 's|^customHostsfiles=.*|customHostsfiles=$(config_dir)/hostsfiles.d/|' \
+	    -e 's|^pidfile=.*|pidfile=/run/dstargateway/dstargateway.pid|' \
+	    -e '/^\[APRS\]/,/^\[/s|^positionSource=.*|positionSource=fixed|' \
+	    -e '/^\[MQTT\]/,/^\[/s|^enabled=.*|enabled=false|' \
+	    DStarGateway/example.cfg > $(package_config)/dstargateway.cfg
+	sed -e 's|^data=.*|data=/usr/share/dstargateway/|' \
+	    -e 's|^pidfile=.*|pidfile=/run/dstargateway/dgwtimeserver.pid|' \
+	    DGWTimeServer/example.cfg > $(package_config)/dgwtimeserver.cfg
+	install -m 0644 DGWRemoteControl/example.cfg $(package_config)/dgwremotecontrol.cfg
+
+# Configuration files may contain passwords.
+execute_after_dh_fixperms:
+	chmod 0640 $(package_config)/*.cfg
 
 # Do not install the unexpanded systemd templates from the source directory.
 override_dh_installsystemd:

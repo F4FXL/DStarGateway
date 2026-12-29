@@ -1,7 +1,7 @@
 Source: dstargateway
 Section: hamradio
 Priority: optional
-Maintainer: Geoffrey Merck <F4FXL@users.noreply.github.com>
+Maintainer: Geoffrey Merck <debian@f4fxl.org>
 Build-Depends: debhelper-compat (= 13),
                libboost-dev (>= 1.69),
                libcurl4-openssl-dev,
@@ -19,6 +19,7 @@ Homepage: https://github.com/F4FXL/DStarGateway
 Package: dstargateway
 Architecture: any
 Depends: ${shlibs:Depends}, ${misc:Depends}
+Recommends: ca-certificates
 Description: D-STAR gateway for amateur radio repeaters and hotspots
  DStarGateway connects D-STAR repeaters and hotspots to DExtra, DPlus
  and DCS reflectors and supports callsign routing through ircDDB and G2.
