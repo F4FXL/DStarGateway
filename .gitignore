@@ -62,3 +62,4 @@ DGWTimeServer/dgwtimeserver
 /debian/*.debhelper.log
 /debian/*.substvars
 /debian/files
+/debian/*.debhelper
