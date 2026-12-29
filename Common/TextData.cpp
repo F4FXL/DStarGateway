@@ -62,8 +62,9 @@ CTextData::~CTextData()
 
 unsigned int CTextData::getHBRepeaterData(unsigned char *data, unsigned int length) const
 {
-	assert(data != NULL);
-	assert(length >= 34U);
+	const unsigned int size = m_temporary ? 25U : 34U;
+	if (data == nullptr || length < size)
+		return 0U;
 
 	data[0] = 'D';
 	data[1] = 'S';

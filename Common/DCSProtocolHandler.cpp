@@ -58,7 +58,9 @@ bool CDCSProtocolHandler::supports(const CIPAddress& address) const
 bool CDCSProtocolHandler::writeData(const CAMBEData& data)
 {
 	unsigned char buffer[100U];
-	unsigned int length = data.getDCSData(buffer, 100U);
+	const unsigned int length = data.getDCSData(buffer, sizeof(buffer));
+	if (length == 0U)
+		return false;
 
 #if defined(DUMP_TX)
 	CUtils::dump("Sending Data", buffer, length);
@@ -70,7 +72,9 @@ bool CDCSProtocolHandler::writeData(const CAMBEData& data)
 bool CDCSProtocolHandler::writePoll(const CPollData& poll)
 {
 	unsigned char buffer[25U];
-	unsigned int length = poll.getDCSData(buffer, 25U);
+	const unsigned int length = poll.getDCSData(buffer, sizeof(buffer));
+	if (length == 0U)
+		return false;
 
 #if defined(DUMP_TX)
 	CUtils::dump("Sending Poll", buffer, length);
@@ -82,7 +86,9 @@ bool CDCSProtocolHandler::writePoll(const CPollData& poll)
 bool CDCSProtocolHandler::writeConnect(const CConnectData& connect)
 {
 	unsigned char buffer[520U];
-	unsigned int length = connect.getDCSData(buffer, 520U);
+	const unsigned int length = connect.getDCSData(buffer, sizeof(buffer));
+	if (length == 0U)
+		return false;
 
 #if defined(DUMP_TX)
 	CUtils::dump("Sending Connect", buffer, length);

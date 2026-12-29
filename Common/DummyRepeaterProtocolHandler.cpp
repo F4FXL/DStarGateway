@@ -1,6 +1,6 @@
 /*
  *   Copyright (C) 2013 by Jonathan Naylor G4KLX
- *   Copyright (C) 2021 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  * 
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -39,7 +39,9 @@ bool CDummyRepeaterProtocolHandler::open()
 bool CDummyRepeaterProtocolHandler::writeHeader(CHeaderData& header)
 {
 	unsigned char buffer[50U];
-	unsigned int length = header.getHBRepeaterData(buffer, 50U, true);
+	const unsigned int length = header.getHBRepeaterData(buffer, sizeof(buffer), true);
+	if (length == 0U)
+		return false;
 
 	CLog::logInfo("Sending Header to port: %u, id: %04X", header.getYourPort(), header.getId());
 
@@ -51,7 +53,9 @@ bool CDummyRepeaterProtocolHandler::writeHeader(CHeaderData& header)
 bool CDummyRepeaterProtocolHandler::writeAMBE(CAMBEData& data)
 {
 	unsigned char buffer[30U];
-	unsigned int length = data.getHBRepeaterData(buffer, 30U);
+	const unsigned int length = data.getHBRepeaterData(buffer, sizeof(buffer));
+	if (length == 0U)
+		return false;
 
 	CLog::logInfo("Sending AMBE to port: %u, seq: %02X, id: %04X", data.getYourPort(), data.getSeq(), data.getId());
 
@@ -62,8 +66,10 @@ bool CDummyRepeaterProtocolHandler::writeAMBE(CAMBEData& data)
 
 bool CDummyRepeaterProtocolHandler::writeDD(CDDData& data)
 {
-	unsigned char buffer[2000U];
-	unsigned int length = data.getHBRepeaterData(buffer, 2000U);
+	unsigned char buffer[CDDData::MAX_HB_LENGTH];
+	const unsigned int length = data.getHBRepeaterData(buffer, sizeof(buffer));
+	if (length == 0U)
+		return false;
 
 	CUtils::dump("DD Data", buffer, length);
 
@@ -73,7 +79,9 @@ bool CDummyRepeaterProtocolHandler::writeDD(CDDData& data)
 bool CDummyRepeaterProtocolHandler::writeText(CTextData& text)
 {
 	unsigned char buffer[40U];
-	unsigned int length = text.getHBRepeaterData(buffer, 40U);
+	const unsigned int length = text.getHBRepeaterData(buffer, sizeof(buffer));
+	if (length == 0U)
+		return false;
 
 	CUtils::dump("Sending Text", buffer, length);
 
@@ -83,7 +91,9 @@ bool CDummyRepeaterProtocolHandler::writeText(CTextData& text)
 bool CDummyRepeaterProtocolHandler::writeStatus(CStatusData& status)
 {
 	unsigned char buffer[30U];
-	unsigned int length = status.getHBRepeaterData(buffer, 30U);
+	const unsigned int length = status.getHBRepeaterData(buffer, sizeof(buffer));
+	if (length == 0U)
+		return false;
 
 	CUtils::dump("Sending Status", buffer, length);
 

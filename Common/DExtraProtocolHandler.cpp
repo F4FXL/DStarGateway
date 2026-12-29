@@ -59,7 +59,9 @@ bool CDExtraProtocolHandler::supports(const CIPAddress& address) const
 bool CDExtraProtocolHandler::writeHeader(const CHeaderData& header)
 {
 	unsigned char buffer[60U];
-	unsigned int length = header.getDExtraData(buffer, 60U, true);
+	const unsigned int length = header.getDExtraData(buffer, sizeof(buffer), true);
+	if (length == 0U)
+		return false;
 
 #if defined(DUMP_TX)
 	CUtils::dump("Sending Header", buffer, length);
@@ -77,7 +79,9 @@ bool CDExtraProtocolHandler::writeHeader(const CHeaderData& header)
 bool CDExtraProtocolHandler::writeAMBE(const CAMBEData& data)
 {
 	unsigned char buffer[40U];
-	unsigned int length = data.getDExtraData(buffer, 40U);
+	const unsigned int length = data.getDExtraData(buffer, sizeof(buffer));
+	if (length == 0U)
+		return false;
 
 #if defined(DUMP_TX)
 	CUtils::dump("Sending Data", buffer, length);
@@ -89,7 +93,9 @@ bool CDExtraProtocolHandler::writeAMBE(const CAMBEData& data)
 bool CDExtraProtocolHandler::writePoll(const CPollData& poll)
 {
 	unsigned char buffer[20U];
-	unsigned int length = poll.getDExtraData(buffer, 20U);
+	const unsigned int length = poll.getDExtraData(buffer, sizeof(buffer));
+	if (length == 0U)
+		return false;
 
 #if defined(DUMP_TX)
 	CUtils::dump("Sending Poll", buffer, length);
@@ -101,7 +107,9 @@ bool CDExtraProtocolHandler::writePoll(const CPollData& poll)
 bool CDExtraProtocolHandler::writeConnect(const CConnectData& connect)
 {
 	unsigned char buffer[20U];
-	unsigned int length = connect.getDExtraData(buffer, 20U);
+	const unsigned int length = connect.getDExtraData(buffer, sizeof(buffer));
+	if (length == 0U)
+		return false;
 
 #if defined(DUMP_TX)
 	CUtils::dump("Sending Connect", buffer, length);

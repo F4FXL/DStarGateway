@@ -18,7 +18,6 @@
  *   Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
  */
 
-#include <cassert>
 #include <cstring>
 
 #include "HeardData.h"
@@ -58,8 +57,8 @@ CHeardData::~CHeardData()
 
 bool CHeardData::setIcomRepeaterData(const unsigned char *data, unsigned int length, const CIPEndpoint& sender)
 {
-	assert(data != NULL);
-	assert(length >= 26U);
+	if (data == nullptr || sender.getPort() == 0U || length < 26U)
+		return false;
 
 	const char* text = reinterpret_cast<const char*>(data);
 	m_user.assign(text + 10U, ::strnlen(text + 10U, LONG_CALLSIGN_LENGTH));
@@ -71,8 +70,8 @@ bool CHeardData::setIcomRepeaterData(const unsigned char *data, unsigned int len
 
 unsigned int CHeardData::getCCSData(unsigned char *data, unsigned int length) const
 {
-	assert(data != NULL);
-	assert(length >= 100U);
+	if (data == nullptr || length < 100U)
+		return 0U;
 
 	::memset(data, 0x00U, 100U);
 
@@ -83,18 +82,18 @@ unsigned int CHeardData::getCCSData(unsigned char *data, unsigned int length) co
 
 	::memset(data + 7U, ' ', 36U);
 
-	for (unsigned int i = 0U; i < m_reflector.size(); i++)
+	for (unsigned int i = 0U; i < m_reflector.size() && i < LONG_CALLSIGN_LENGTH; i++)
 		data[i + 7U] = m_reflector.at(i);
 
-	for (unsigned int i = 0U; i < m_repeater.size(); i++)
+	for (unsigned int i = 0U; i < m_repeater.size() && i < LONG_CALLSIGN_LENGTH; i++)
 		data[i + 15U] = m_repeater.at(i);
 
 	::memcpy(data + 23U, "CQCQCQ  ",  LONG_CALLSIGN_LENGTH);
 
-	for (unsigned int i = 0U; i < m_user.size(); i++)
+	for (unsigned int i = 0U; i < m_user.size() && i < LONG_CALLSIGN_LENGTH; i++)
 		data[i + 31U] = m_user.at(i);
 
-	for (unsigned int i = 0U; i < m_ext.size(); i++)
+	for (unsigned int i = 0U; i < m_ext.size() && i < SHORT_CALLSIGN_LENGTH; i++)
 		data[i + 39U] = m_ext.at(i);
 
 	data[61U] = 0x01U;

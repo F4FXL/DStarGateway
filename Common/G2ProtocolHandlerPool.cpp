@@ -18,7 +18,6 @@
 
 #include <algorithm>
 #include <cassert>
-#include <cstring>
 #include "Log.h"
 #include "NetUtils.h"
 #include "G2ProtocolHandlerPool.h"
@@ -101,6 +100,9 @@ bool CG2ProtocolHandlerPool::readPackets()
     if (length <= 0)
         return false;
 
+    if (addr.getPort() == 0U)
+        return true;
+
     if (length == 1 && buffer[0] == 0U) {
         // Remember the mapped port without passing the probe to the DSVT decoder.
         getHandler(addr, Lookup::Incoming);
@@ -108,9 +110,7 @@ bool CG2ProtocolHandlerPool::readPackets()
     }
 
     // Only create a session once the entire header or voice frame is present.
-    if (length < 27 || std::memcmp(buffer, "DSVT", 4U) != 0)
-        return true;
-    if ((buffer[14] & 0x80U) != 0U && length < 56)
+    if (CG2ProtocolHandler::getFrameType(buffer, length) == GT_NONE)
         return true;
 
     m_current = getHandler(addr, Lookup::Incoming);
