@@ -7,7 +7,7 @@ include /usr/share/dpkg/buildopts.mk
 
 # The upstream Makefiles use CPPFLAGS for both compilation and linking.
 build_options = USE_GPSD=1 USE_MQTT=1 CFG_DIR=/etc/dstargateway \
-	CPPFLAGS="$(CPPFLAGS) $(CXXFLAGS) -std=c++17 -DNDEBUG -DUSE_GPSD -DUSE_MQTT" \
+	CPPFLAGS="$(CPPFLAGS) $(CXXFLAGS) -Wall -Wextra -Wshadow -std=c++17 -DNDEBUG -DUSE_GPSD -DUSE_MQTT" \
 	LDFLAGS="$(LDFLAGS) -lcurl -pthread"
 
 %:
