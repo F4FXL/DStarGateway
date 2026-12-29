@@ -10,15 +10,19 @@
     - [2.4.1. Features that where left out :](#241-features-that-where-left-out-)
     - [2.4.2. Additional Features compared to ircddbGateway:](#242-additional-features-compared-to-ircddbgateway)
 - [3. Building and installing](#3-building-and-installing)
-  - [3.1. Initial setup](#31-initial-setup)
-  - [3.2. Get latest stable version (recommended)](#32-get-latest-stable-version-recommended)
-  - [3.3. Get latest development version](#33-get-latest-development-version)
-  - [3.4. Prerequisites and dependencies](#34-prerequisites-and-dependencies)
-  - [3.5. Building](#35-building)
-      - [3.5.0.1. Build With GPSD Support](#3501-build-with-gpsd-support)
-      - [3.5.0.2. Debug Build](#3502-debug-build)
-      - [3.5.0.3. Build With MQTT Support](#3503-build-with-mqtt-support)
+  - [3.1. Prerequisites and dependencies](#31-prerequisites-and-dependencies)
+    - [3.1.1. Debian and Ubuntu](#311-debian-and-ubuntu)
+    - [3.1.2. Alpine Linux and Pi-Star OS](#312-alpine-linux-and-pi-star-os)
+  - [3.2. Getting the source code](#32-getting-the-source-code)
+  - [3.3. Selecting the source code version](#33-selecting-the-source-code-version)
+  - [3.4. Build options](#34-build-options)
+  - [3.5. Building and testing](#35-building-and-testing)
+    - [3.5.1. Building](#351-building)
+    - [3.5.2. Running tests](#352-running-tests)
   - [3.6. Installing](#36-installing)
+    - [3.6.1. Debian and Ubuntu with systemd](#361-debian-and-ubuntu-with-systemd)
+    - [3.6.2. Alpine Linux](#362-alpine-linux)
+    - [3.6.3. Pi-Star OS](#363-pi-star-os)
   - [3.7. Configuring](#37-configuring)
     - [3.7.1. Dual stack](#371-dual-stack)
     - [3.7.2. Verify the running gateway](#372-verify-the-running-gateway)
@@ -77,81 +81,240 @@ All the features found in ircddbGateway are supposed to be working. Except the o
 - Built-in download of hosts files
 
 # 3. Building and installing
-## 3.1. Initial setup
-Clone the repository (only required initally)
+
+For a first build, install the tools and required libraries for your distribution,
+choose a source version, then run `make` from the repository root. Add GPSD,
+MQTT or test packages only if you need them.
+
+## 3.1. Prerequisites and dependencies
+
+| Purpose | Requirements | When needed |
+| --- | --- | --- |
+| Get and build the source | Git, GNU Make and g++ with C++17 support | All builds from Git |
+| Networking | Boost 1.69 or newer for header-only Asio and System | All builds |
+| Download host files | libcurl | All builds |
+| Read JSON host files | nlohmann/json | All builds |
+| Read positions from GPSD | libgps | `USE_GPSD=1` |
+| Connect to an MQTT broker | libmosquitto | `USE_MQTT=1` |
+| Run C++ tests | GoogleTest and GoogleMock | Tests only |
+| Validate MQTT messages | Python 3 and jsonschema 4 or newer | MQTT tests only |
+
+The packages below include development headers. The supplied systemd service
+has a separate [DNS requirement](#361-debian-and-ubuntu-with-systemd).
+
+### 3.1.1. Debian and Ubuntu
+
+Install the build tools first, then the required libraries.
+
+```sh
+sudo apt update
+sudo apt install git build-essential
+sudo apt install libcurl4-openssl-dev libboost-dev nlohmann-json3-dev
 ```
+
+Run only the lines that match your optional features and tests.
+
+```sh
+sudo apt install libgps-dev          # GPSD
+sudo apt install libmosquitto-dev    # MQTT
+sudo apt install libgtest-dev libgmock-dev  # C++ tests
+sudo apt install python3-jsonschema  # MQTT tests
+```
+
+If your distribution ships jsonschema 3.x, use a virtual environment for
+the MQTT tests. Ubuntu 20.04 needs this for JSON Schema Draft 2020-12.
+Activate the environment in each shell where you run the tests.
+
+```sh
+sudo apt install python3-venv
+python3 -m venv "$HOME/mqtt-tests"
+. "$HOME/mqtt-tests/bin/activate"
+python -m pip install 'jsonschema==4.23.0'
+```
+
+### 3.1.2. Alpine Linux and Pi-Star OS
+
+Run the `apk` commands as root, or prefix them with `sudo` or `doas` as
+appropriate. The Alpine 3.24 CI build uses these package names.
+
+```sh
+apk add git ca-certificates build-base linux-headers
+apk add curl-dev boost-dev nlohmann-json
+```
+
+Install the optional packages you need.
+
+```sh
+apk add gpsd-dev        # GPSD
+apk add mosquitto-dev   # MQTT
+apk add gtest-dev       # C++ tests
+apk add py3-jsonschema  # MQTT tests
+```
+
+## 3.2. Getting the source code
+
+Clone the repository once, using your regular account.
+
+```sh
 git clone https://github.com/F4FXL/DStarGateway.git
 cd DStarGateway
 ```
-## 3.2. Get latest stable version (recommended)
-From inside the cloned repository run following commands to get the latest stable version
-```
-git pull -p
+
+## 3.3. Selecting the source code version
+
+Choose **one** of the following options. When changing versions in an
+existing checkout, save any local work first and run `make clean` before rebuilding.
+
+**Stable release (recommended for regular use)**
+
+```sh
 git fetch --tags
-latestTag=$(git describe --tags `git rev-list --tags --max-count=1`)
-git checkout $latestTag
+latestTag=$(git tag --list 'v[0-9]*' --sort=-version:refname | grep -E '^v[0-9]+([.][0-9]+)+$' | head -n 1)
+git checkout --detach "$latestTag"
 ```
-## 3.3. Get latest development version
-```
+
+This selects the highest numbered release tag. Follow the README from that tag. Older releases may have different dependencies
+and build options. In particular, v1.0 predates MQTT support.
+
+**Development version**
+
+```sh
 git checkout develop
+git pull --ff-only origin develop
 ```
 
-## 3.4. Prerequisites and dependencies
-Before first time building you need to install dependencies and prerequisites
-```
-sudo apt install build-essential libcurl4-openssl-dev libboost-dev bind9-host nlohmann-json3-dev 
-```
-Use Boost 1.69 or newer for header-only Boost.Asio and Boost.System.
+## 3.4. Build options
 
-If you are going to build with gpsd support, also install libgps-dev
-```bash
-sudo apt install libgps-dev
-```
+| Make variable | Default | Set to 1 to enable |
+| --- | --- | --- |
+| `USE_GPSD` | Off | GPSD position updates |
+| `USE_MQTT` | Off | MQTT support |
+| `ENABLE_DEBUG` | Off | Debug symbols, assertions and stack traces using libdl and addr2line |
 
-For MQTT builds, install `libmosquitto-dev`. Only the MQTT tests require
-`python3-jsonschema` (jsonschema 4 or later for JSON Schema Draft 2020-12).
-```bash
-sudo apt install libmosquitto-dev
-```
+<a id="3503-build-with-mqtt-support"></a>
 
-## 3.5. Building
-Regular building
-```
-make
-```
-#### 3.5.0.1. Build With GPSD Support
-```
-make USE_GPSD=1
-```
-#### 3.5.0.2. Debug Build
-```
-make ENABLE_DEBUG=1
-```
-Debug builds use libdl and addr2line for stack traces.
-#### 3.5.0.3. Build With MQTT Support
-
-MQTT is optional. The default build needs no Mosquitto development files.
-On Debian or Ubuntu, install the client library for an MQTT build.
-
-```bash
-sudo apt install libmosquitto-dev
-make clean
-make USE_MQTT=1
-```
-
-Run `make clean` when switching build options. Use the same options for the
-build, tests and installation. You can combine `USE_MQTT=1` with `USE_GPSD=1`
-and `ENABLE_DEBUG=1`. CircleCI builds and tests all eight combinations.
-
-MQTT builds connect by default, even without an `[MQTT]` section.
-Set `enabled=false` in `[MQTT]` to disable the connection. See the
+MQTT builds connect to the broker by default, even without an `[MQTT]`
+section. Set `enabled=false` in `[MQTT]` to disable the connection. See the
 [MQTT guide](docs/MQTT.md) for configuration, topics and message examples.
 
+## 3.5. Building and testing
+
+### 3.5.1. Building
+
+Choose one command. Each builds the gateway and the DGW utilities.
+
+```sh
+make                                      # Default release
+make USE_GPSD=1                           # GPSD
+make USE_MQTT=1                           # MQTT
+make USE_GPSD=1 USE_MQTT=1                # Both features
+make ENABLE_DEBUG=1 USE_GPSD=1 USE_MQTT=1 # Debug with both features
+```
+
+Run `make clean` before changing build options. Make does not automatically
+recompile every object when compiler flags change. Use the same options for
+the build, tests and installation.
+
+Check the binary you just built, even if an older version is installed.
+
+```sh
+./DStarGateway/dstargateway --version
+```
+
+The banner shows which features were compiled in. It does not check whether
+GPSD or the MQTT broker is running.
+
+### 3.5.2. Running tests
+
+`run-tests` builds and runs the tests. Choose the command matching your build.
+
+```sh
+make run-tests
+make USE_GPSD=1 USE_MQTT=1 run-tests
+```
+
+With `USE_MQTT=1`, this also checks the MQTT schema and events. To validate
+only the schema and examples without compiling any C++ code, run
+`make test-mqtt-schema` with the Python dependencies installed.
+
 ## 3.6. Installing
-The program is meant to run as a systemd service. All bits an pieces are provided.
+
+### 3.6.1. Debian and Ubuntu with systemd
+
+The supplied [gateway unit](debian/dstargateway.service) uses Bash and
+`host` to wait for DNS resolution of `google.com` before starting the gateway.
+The optional `newhostfiles` target uses `wget` to refresh the bundled TXT files.
+
+```sh
+sudo apt install bash bind9-host wget
 ```
-sudo make install newhostfiles
+
+Back up your configuration and local host files before upgrading. Choose
+the installation command matching your build.
+
+```sh
+sudo make install
 ```
+
+The installer creates the `dstar` account, installs the binaries under
+`/usr/local/bin` and copies data to `/usr/local/share/dstargateway.d/`.
+It enables both `dstargateway.service` and `dgwtimeserver.service` at boot.
+If you do not use the time server, disable it with
+`sudo systemctl disable dgwtimeserver.service`.
+
+To download fresh host files immediately, run `sudo make newhostfiles`.
+[Configure the gateway](#37-configuring) before starting it.
+
+```sh
+sudo systemctl restart dstargateway.service
+sudo systemctl status dstargateway.service
+```
+
+### 3.6.2. Alpine Linux
+
+The top-level `make install` target calls `systemctl`. On a standalone Alpine
+system using OpenRC, install the gateway manually. For an existing Pi-Star
+installation, skip to [Pi-Star OS](#363-pi-star-os).
+
+For a fresh installation, run the following as root from the repository root.
+The example uses a dedicated account and the default paths.
+
+```sh
+apk add coreutils
+addgroup -S dstar
+adduser -S -D -H -G dstar dstar
+mkdir -p /usr/local/bin /usr/local/etc /var/log/dstargateway
+mkdir -p /usr/local/share/dstargateway.d/hostsfiles.d
+install -m 755 DStarGateway/dstargateway /usr/local/bin/dstargateway
+install -m 640 -o root -g dstar DStarGateway/example.cfg /usr/local/etc/dstargateway.cfg
+cp Data/*.ambe Data/*.indx Data/*_Hosts.txt /usr/local/share/dstargateway.d/
+chown -R dstar:dstar /usr/local/share/dstargateway.d /var/log/dstargateway
+```
+
+[Edit the configuration](#37-configuring), then run the gateway as `dstar`
+to check it in the foreground.
+
+```sh
+su -s /bin/sh -c '/usr/local/bin/dstargateway /usr/local/etc/dstargateway.cfg' dstar
+```
+
+This installs the gateway only. The repository does not supply an OpenRC
+service script. For upgrades, stop the gateway and replace only the binary
+to preserve your configuration and host files.
+
+### 3.6.3. Pi-Star OS
+
+Keep the existing Pi-Star service, configuration and data directories.
+Build with `USE_MQTT=1` for dashboard integration. Check the executable path
+used by the service and back up that binary before replacing it. When the
+gateway is idle, stop it through Pi-Star, install the new
+`DStarGateway/dstargateway` at the same path and restart it through Pi-Star.
+Check the dashboard and the gateway log after restarting the system or simply restart the dstargateway service.
+```sh
+sudo cp DStarGateway/dstargateway /usr/bin/
+sudo rc-service dstargateway restart
+```
+
 ## 3.7. Configuring
 
 Edit `/usr/local/etc/dstargateway.cfg` if you installed with the default paths.
@@ -227,7 +390,7 @@ For example, G2 can use IPv6 while DExtra falls back to IPv4.
 
 ### 3.7.2. Verify the running gateway
 
-Restart the service when the gateway is idle. Check local listeners and
+On systemd, restart the service when the gateway is idle. Check local listeners and
 outgoing ircDDB connections separately.
 
 ```sh
@@ -391,7 +554,7 @@ The gateway looks up only A records for `ipv4` and AAAA records for `ipv6`.
 A TXT hostname can supply both families.
 
 To refresh the standard Pi-Star TXT files manually with the default paths,
-run these commands from the source directory when the gateway is idle.
+run these commands on a systemd installation from the source directory when the gateway is idle.
 
 ```sh
 sudo make newhostfiles
@@ -416,25 +579,12 @@ I Use [Git flow](https://danielkummer.github.io/git-flow-cheatsheet/) as my work
 - Compilation produces no warnings
 - Code formating rules are observed (these are very lousy though)
 ## 5.2. Continuous Integration
-I have added some basic CI using CircleCI [![F4FXL](https://circleci.com/gh/F4FXL/DStarGateway.svg?style=svg)](https://app.circleci.com/pipelines/github/F4FXL/DStarGateway?filter=all) I am trying to rewrite the code so that it can be put into some Behavior Driven Development scheme. This is a long haul task and I'll try do do it on the go while changing/adding stuff.
-The tests use Google Test and Google Mock. To run them locally on Debian or Ubuntu, use the same build options as for the binaries.
 
-```sh
-sudo apt install libgtest-dev libgmock-dev
-make run-tests
-```
-
-To check the [MQTT schema and examples](docs/MQTT.md#15-testing) without
-building the gateway, run
-
-```sh
-sudo apt install python3-jsonschema
-make test-mqtt-schema
-```
-
-If the distribution provides jsonschema 3.x, follow the
-[virtual environment instructions](docs/MQTT.md#15-testing).
-With MQTT enabled, `make USE_MQTT=1 run-tests` includes the schema tests.
+[CircleCI](https://app.circleci.com/pipelines/github/F4FXL/DStarGateway?filter=all)
+builds and tests all eight combinations of debug or release, GPSD and MQTT
+on both Ubuntu 20.04 and Alpine Linux 3.24. See the [CI configuration](.circleci/config.yml)
+and [local test instructions](#352-running-tests). The [MQTT guide](docs/MQTT.md#15-testing)
+describes the schema and event tests.
 
 # 6. Used ports
 
