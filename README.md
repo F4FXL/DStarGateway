@@ -82,7 +82,11 @@ All the features found in ircddbGateway are supposed to be working. Except the o
 
 # 3. Building and installing
 
-For a first build, install the tools and required libraries for your distribution,
+On Debian Trixie or Forky, see the [Debian package guide](docs/Debian.md)
+to install a CircleCI build or build your own `.deb`. The package uses
+`/etc/dstargateway/` and leaves both services disabled on first installation.
+
+For a manual build, install the tools and libraries for your distribution,
 choose a source version, then run `make` from the repository root. Add GPSD,
 MQTT or test packages only if you need them.
 
@@ -241,6 +245,9 @@ only the schema and examples without compiling any C++ code, run
 
 ### 3.6.1. Debian and Ubuntu with systemd
 
+These instructions cover a manual installation. If you installed the
+[Debian package](docs/Debian.md), skip this section.
+
 The supplied [gateway unit](debian/dstargateway.service) uses Bash and
 `host` to wait for DNS resolution of `google.com` before starting the gateway.
 The optional `newhostfiles` target uses `wget` to refresh the bundled TXT files.
@@ -317,7 +324,8 @@ sudo rc-service dstargateway restart
 
 ## 3.7. Configuring
 
-Edit `/usr/local/etc/dstargateway.cfg` if you installed with the default paths.
+Edit `/usr/local/etc/dstargateway.cfg` for a default manual installation
+or `/etc/dstargateway/dstargateway.cfg` for the Debian package.
 The [example configuration](DStarGateway/example.cfg) lists the available settings.
 Keep your callsign, repeater and network settings when upgrading. Installation
 preserves an existing configuration file, so new options may be missing.
@@ -482,8 +490,9 @@ Changing protocol replaces both addresses. Each JSON entry can provide
 The gateway looks up only A records for `ipv4` and AAAA records for `ipv6`.
 A TXT hostname can supply both families.
 
-To refresh the standard Pi-Star TXT files manually with the default paths,
-run these commands on a systemd installation from the source directory when the gateway is idle.
+If you used `make install` with the default paths on a systemd host, you can
+also refresh the standard Pi-Star TXT files from the source directory
+when the gateway is idle.
 
 ```sh
 sudo make newhostfiles
@@ -515,7 +524,8 @@ on both Ubuntu 26.04 LTS and Alpine Linux 3.24.
 Ubuntu jobs run on virtual machines for IPv6 loopback tests. Alpine and Debian jobs use Docker.
 Separate jobs build Debian packages for Trixie and Forky, run Lintian and
 test installation, upgrade, removal and purge in a fresh container of the
-same suite. The test jobs retain successful builds as artifacts.
+same suite. The test jobs retain successful builds as
+[Debian package artifacts](docs/Debian.md#choosing-a-package).
 See the [CI configuration](.circleci/config.yml)
 and [local test instructions](#352-running-tests). The [MQTT guide](docs/MQTT.md#15-testing)
 describes the schema and event tests.
