@@ -112,6 +112,32 @@ jobs:
             apt-get install -y --no-install-recommends build-essential lintian
             apt-get build-dep -y --no-install-recommends ./
       - run:
+          name: Set the Debian package version
+          environment:
+            PIPELINE_NUMBER: "<< pipeline.number >>"
+          command: |
+            if [ -n "${CIRCLE_TAG:-}" ]; then
+              # Project builds sort below Debian's first revision of the same release.
+              version="${CIRCLE_TAG#v}-1~dgw1"
+            else
+              case "${CIRCLE_BRANCH:-}" in
+                develop|feature/*|bugfix/*) ;;
+                *) exit 0 ;;
+              esac
+              [ "$(dpkg-parsechangelog -S Distribution)" = UNRELEASED ] || exit 0
+              current=$(dpkg-parsechangelog -S Version)
+              upstream=${current%-*}
+              target=${upstream%%~*}
+              version="${target}~pre${PIPELINE_NUMBER}+git${CIRCLE_SHA1:0:8}-${current##*-}"
+              dpkg --compare-versions "$version" gt "$current"
+              dpkg --compare-versions "$version" lt "$target-1~dgw1"
+            fi
+            dpkg --validate-version "$version"
+            # Only change the version in this job's disposable checkout.
+            sed -i "1s/([^)]*)/($version)/" debian/changelog
+            test "$(dpkg-parsechangelog -S Version)" = "$version"
+            echo "Debian package version: $version"
+      - run:
           name: Build Debian packages and run the upstream tests
           environment:
             DSTARGW_TEST_DUALSTACK_HOST: dualstack.test
@@ -189,34 +215,45 @@ jobs:
 workflows:
   dstar-gateway-workflow:
     jobs:
-      - resolute_build: {name: resolute_build_debug, debug: 1, gpsd: 0, mqtt: 0}
-      - resolute_build: {name: resolute_build_debug_mqtt, debug: 1, gpsd: 0, mqtt: 1}
-      - resolute_build: {name: resolute_build_debug_gps, debug: 1, gpsd: 1, mqtt: 0}
-      - resolute_build: {name: resolute_build_debug_gps_mqtt, debug: 1, gpsd: 1, mqtt: 1}
-      - resolute_build: {name: resolute_build_release, debug: 0, gpsd: 0, mqtt: 0}
-      - resolute_build: {name: resolute_build_release_mqtt, debug: 0, gpsd: 0, mqtt: 1}
-      - resolute_build: {name: resolute_build_release_gps, debug: 0, gpsd: 1, mqtt: 0}
-      - resolute_build: {name: resolute_build_release_gps_mqtt, debug: 0, gpsd: 1, mqtt: 1}
-      - alpine_build: {name: alpine_build_debug, debug: 1, gpsd: 0, mqtt: 0}
-      - alpine_build: {name: alpine_build_debug_mqtt, debug: 1, gpsd: 0, mqtt: 1}
-      - alpine_build: {name: alpine_build_debug_gps, debug: 1, gpsd: 1, mqtt: 0}
-      - alpine_build: {name: alpine_build_debug_gps_mqtt, debug: 1, gpsd: 1, mqtt: 1}
-      - alpine_build: {name: alpine_build_release, debug: 0, gpsd: 0, mqtt: 0}
-      - alpine_build: {name: alpine_build_release_mqtt, debug: 0, gpsd: 0, mqtt: 1}
-      - alpine_build: {name: alpine_build_release_gps, debug: 0, gpsd: 1, mqtt: 0}
-      - alpine_build: {name: alpine_build_release_gps_mqtt, debug: 0, gpsd: 1, mqtt: 1}
+      - resolute_build:
+          name: resolute_build_debug
+          debug: 1
+          gpsd: 0
+          mqtt: 0
+          filters: &build_filters
+            tags: &release_tags
+              only: /^v[0-9]+[.][0-9]+([.][0-9]+)?$/
+      - resolute_build: {name: resolute_build_debug_mqtt, debug: 1, gpsd: 0, mqtt: 1, filters: *build_filters}
+      - resolute_build: {name: resolute_build_debug_gps, debug: 1, gpsd: 1, mqtt: 0, filters: *build_filters}
+      - resolute_build: {name: resolute_build_debug_gps_mqtt, debug: 1, gpsd: 1, mqtt: 1, filters: *build_filters}
+      - resolute_build: {name: resolute_build_release, debug: 0, gpsd: 0, mqtt: 0, filters: *build_filters}
+      - resolute_build: {name: resolute_build_release_mqtt, debug: 0, gpsd: 0, mqtt: 1, filters: *build_filters}
+      - resolute_build: {name: resolute_build_release_gps, debug: 0, gpsd: 1, mqtt: 0, filters: *build_filters}
+      - resolute_build: {name: resolute_build_release_gps_mqtt, debug: 0, gpsd: 1, mqtt: 1, filters: *build_filters}
+      - alpine_build: {name: alpine_build_debug, debug: 1, gpsd: 0, mqtt: 0, filters: *build_filters}
+      - alpine_build: {name: alpine_build_debug_mqtt, debug: 1, gpsd: 0, mqtt: 1, filters: *build_filters}
+      - alpine_build: {name: alpine_build_debug_gps, debug: 1, gpsd: 1, mqtt: 0, filters: *build_filters}
+      - alpine_build: {name: alpine_build_debug_gps_mqtt, debug: 1, gpsd: 1, mqtt: 1, filters: *build_filters}
+      - alpine_build: {name: alpine_build_release, debug: 0, gpsd: 0, mqtt: 0, filters: *build_filters}
+      - alpine_build: {name: alpine_build_release_mqtt, debug: 0, gpsd: 0, mqtt: 1, filters: *build_filters}
+      - alpine_build: {name: alpine_build_release_gps, debug: 0, gpsd: 1, mqtt: 0, filters: *build_filters}
+      - alpine_build: {name: alpine_build_release_gps_mqtt, debug: 0, gpsd: 1, mqtt: 1, filters: *build_filters}
       - debian_build_package:
           name: trixie_build_package
+          filters: *build_filters
           suite: trixie
       - debian_test_package:
           name: trixie_test_package
+          filters: *build_filters
           suite: trixie
           requires: [trixie_build_package]
       - debian_build_package:
           name: forky_build_package
+          filters: *build_filters
           suite: forky
       - debian_test_package:
           name: forky_test_package
+          filters: *build_filters
           suite: forky
           requires: [forky_build_package]
       - publish_debian_packages:
@@ -225,7 +262,7 @@ workflows:
           filters:
             branches:
               only: develop
-          requires:
+          requires: &validated_packages
             - resolute_build_debug
             - resolute_build_debug_mqtt
             - resolute_build_debug_gps
@@ -246,3 +283,11 @@ workflows:
             - forky_build_package
             - trixie_test_package
             - forky_test_package
+      - publish_debian_packages:
+          name: publish_tagged_packages
+          context: dstargateway-develop
+          filters:
+            branches:
+              ignore: /.*/
+            tags: *release_tags
+          requires: *validated_packages

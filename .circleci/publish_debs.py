@@ -4,6 +4,7 @@
 
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 from urllib.error import HTTPError
@@ -49,16 +50,59 @@ def packages(root=Path("/tmp/packages")):
         files[f"dstargateway_{suite}_amd64.deb"] = package.read_bytes()
     if len(versions) != 1:
         raise ValueError("Debian package versions differ")
-    return files
+    return files, versions.pop()
+
+
+def check_tag(tag, sha):
+    # Peel annotated tags as well as accepting lightweight tags.
+    obj = github("GET", "git/ref/tags/" + tag)["object"]
+    while obj["type"] == "tag":
+        obj = github("GET", "git/tags/" + obj["sha"])["object"]
+    if obj["type"] != "commit" or obj["sha"] != sha:
+        raise RuntimeError("Release tag no longer points to the built commit")
+
+
+def publish_tag(tag, sha, files, version):
+    if version != tag[1:] + "-1~dgw1":
+        raise ValueError("Package version does not match the release tag")
+    check_tag(tag, sha)
+    release = lookup("releases/tags/" + tag)
+    if release:
+        names = {a["name"] for a in release["assets"] if a["state"] == "uploaded"}
+        if not release["prerelease"] and files.keys() <= names:
+            print("Already published", tag)
+            return
+        raise RuntimeError("Refusing to overwrite an existing GitHub release")
+
+    # Publish automatically once both uploads are complete. Never move a release tag.
+    draft = github("POST", "releases", dict(tag_name=tag, target_commitish=sha,
+                   name="DStarGateway " + tag, draft=True, generate_release_notes=True))
+    path = f"releases/{draft['id']}"
+    try:
+        for name, content in files.items():
+            asset = github("POST", path + "/assets?name=" + name, content)
+            if asset["state"] != "uploaded" or asset["size"] != len(content):
+                raise RuntimeError("Incomplete upload of " + name)
+        check_tag(tag, sha)
+    except Exception:
+        github("DELETE", path)
+        raise
+    github("PATCH", path, dict(draft=False, prerelease=False, make_latest="legacy"))
 
 
 def publish():
     env = os.environ
-    if (env["CIRCLE_BRANCH"] != "develop" or
-            env["CIRCLE_PROJECT_USERNAME"] + "/" + env["CIRCLE_PROJECT_REPONAME"] != REPO):
+    if env["CIRCLE_PROJECT_USERNAME"] + "/" + env["CIRCLE_PROJECT_REPONAME"] != REPO:
         return
     sha = env["CIRCLE_SHA1"]
-    files = packages()
+    tag = env.get("CIRCLE_TAG")
+    if tag:
+        if re.fullmatch(r"v[0-9]+[.][0-9]+([.][0-9]+)?", tag):
+            publish_tag(tag, sha, *packages())
+        return
+    if env.get("CIRCLE_BRANCH") != "develop":
+        return
+    files, _ = packages()
     if github("GET", "git/ref/heads/develop")["object"]["sha"] != sha:
         print("Skipping superseded develop build", sha)
         return

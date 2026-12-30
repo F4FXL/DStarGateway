@@ -9,12 +9,16 @@ grep '^VERSION_CODENAME=' /etc/os-release
 dpkg --print-architecture
 ```
 
-Download the latest validated `develop` build for
+For tagged versions, look for packages for your Debian release on the
+[GitHub releases page](https://github.com/F4FXL/DStarGateway/releases).
+These packages are built by the project. Older releases may only offer source code.
+
+For the latest validated `develop` build, choose
 [Debian Trixie (amd64)](https://github.com/F4FXL/DStarGateway/releases/download/develop-debs/dstargateway_trixie_amd64.deb)
-and [Debian Forky (amd64)](https://github.com/F4FXL/DStarGateway/releases/download/develop-debs/dstargateway_forky_amd64.deb).
+or [Debian Forky (amd64)](https://github.com/F4FXL/DStarGateway/releases/download/develop-debs/dstargateway_forky_amd64.deb).
 Check the [prerelease notes](https://github.com/F4FXL/DStarGateway/releases/tag/develop-debs)
-for the source commit. These links track development builds and can change
-even when the Debian version stays the same.
+for the source commit. The download links stay the same when the packages
+are updated.
 
 For a specific commit, open the [CircleCI pipeline](https://app.circleci.com/pipelines/github/F4FXL/DStarGateway?filter=all)
 and select the corresponding workflow. Open **Artifacts** in
@@ -88,15 +92,29 @@ The gateway manages [host file updates](../README.md#38-updating-host-files).
 To request an immediate refresh on a running gateway, use
 `sudo systemctl kill --kill-whom=main --signal=SIGUSR1 dstargateway.service`.
 
-Back up local changes before upgrading. Install the newer package with
-the same APT command. If the package version has not changed between
-commits, use `sudo apt install --reinstall ./dstargateway_*.deb` instead.
+Back up local changes before upgrading. Download the new package for your
+Debian release and run `sudo apt install ./dstargateway_*.deb` in a directory
+containing only that gateway package. GitHub downloads do not configure an
+APT repository. Use `--reinstall` only to reinstall the same version.
 Check any configuration prompts from dpkg. Schedule upgrades outside a
 QSO as running services may restart.
 
 `sudo apt remove dstargateway` keeps the configuration.
 `sudo apt purge dstargateway` also removes the packaged configuration files.
 Check for remaining local overrides, downloads and logs before reusing a station.
+
+## Package versions
+
+For `develop`, `feature/*` and `bugfix/*`, CircleCI versions both packages
+from the same pipeline number and the first eight characters of the Git
+commit. For example, `1.1~pre679+git64773758-1` sorts after the original
+`1.1~git20261229.ccb88468-1` snapshot and before `1.1-1`. Rerunning a job
+in the same pipeline keeps its version.
+
+On development branches, only the job's copy of an `UNRELEASED` entry changes.
+Local builds and release branches keep the checked-in version.
+When starting a new development cycle, set the top entry in
+`debian/changelog` to a snapshot of the next release, such as `1.2~git20270101-1`.
 
 ## Building locally
 
@@ -134,25 +152,3 @@ directly on a station. The chroot skips live systemd service checks.
 See [debian/README.tests](../debian/README.tests) for suite selection,
 the expected non-empty directory warning and optional VM tests.
 
-## Publishing from CircleCI
-
-Only the upstream `develop` branch updates the rolling `develop-debs`
-prerelease. Reserve this mutable tag for these two packages.
-
-Each Debian lifecycle test runs as soon as its own build succeeds.
-On `develop`, a separate `publish_debian_packages` job waits for all 20
-build and test jobs to succeed. It reads both packages from the workflow
-workspace and skips commits superseded on `develop`. Only this job uses
-the release context. If publication fails, rerun the failed job while
-the workspace is still available.
-
-Before merging, create the CircleCI context `dstargateway-develop` for
-this project. Restrict its use to
-`pipeline.git.branch == "develop" and not job.ssh.enabled`. Set `DGW_RELEASE_TOKEN` in this context to a fine-grained
-GitHub token restricted to this repository with **Contents: Read and write**.
-Keep the token out of project-wide variables and protect the branch.
-
-The first successful publication creates the tag and both download links.
-Subsequent updates stage both files before renaming them. GitHub updates
-each asset separately. If a job is interrupted during replacement, check
-the tag, release notes and both filenames before retrying.
