@@ -316,8 +316,8 @@ to preserve your configuration and host files.
 ### 3.6.3. Pi-Star OS
 
 These steps target **Pi-Star OS on Alpine Linux** with the existing
-[dstarclients OpenRC service](https://github.com/MW0MWZ/MMDVM_APK/tree/main/packages/community/dstarclients).
-Check that the service uses
+[dstarclients package](https://github.com/MW0MWZ/MMDVM_APK/tree/main/packages/community/dstarclients).
+Check that Pi-Star uses
 `/usr/bin/dstargateway`, `/etc/dstarclients/DStarGateway.ini` and
 `Data=/usr/share/dstarclients/` under `[Paths]`. For a custom layout or a
 legacy Raspberry Pi OS image, skip this target.
@@ -350,7 +350,6 @@ legacy Raspberry Pi OS image, skip this target.
    ip -6 addr show scope global
    ip -6 route show default
    nslookup ircv6.openquad.net
-   sudo rc-service dstargateway status
    ```
 
 4. Wait for radio traffic to stop, then install. Do not edit the dashboard
@@ -360,7 +359,7 @@ legacy Raspberry Pi OS image, skip this target.
    sudo make install-pistar
    ```
 
-   The target backs up the binary, configuration and affected audio files
+   The target backs up the binary and configuration
    under `/root/dstargateway.XXXXXX`. Save the printed directory name.
    It enables an existing `ircv6.openquad.net` entry or uses a disabled
    empty section or missing slot among the four ircDDB networks. Keep
@@ -372,15 +371,17 @@ legacy Raspberry Pi OS image, skip this target.
    including `Headers.log` and `Links.log`. It leaves the console and MQTT
    levels unchanged. No gateway log directory is required.
 
-   The installer updates the language files and configuration, atomically
-   replaces the executable and runs `rc-service dstargateway restart`.
-   This also starts a stopped gateway. Host files, time announcements and
-   OpenRC settings stay in place. If a gateway is running, its PID must
-   match `/run/dstargateway.pid` and it must be running the installed binary.
-   If installation or restart fails, the installer attempts to restore the
-   files. Check any remaining process before retrying.
+   The installer updates the configuration, then
+   atomically replaces the executable. If installation fails, it attempts
+   to restore the previous files. Pi-Star keeps its own voice announcements, time
+   announcements and host files.
 
-5. Check the version, dashboard, voice announcements and MQTT logs.
+5. Reboot Pi-Star when ready. Pi-Star MCP launches the gateway directly.
+   The installer leaves the running process alone, so it continues to use
+   the old executable until restarted. Do not start a second instance
+   through OpenRC.
+
+   Check the version, dashboard, voice announcements and MQTT logs.
    Look for separate IPv4 and IPv6 `TCP connected to` messages on the two
    QuadNet networks. Verify registration and make a G2 call in each direction.
    Allow outbound TCP 9007 and check UDP 9011 for IPv6 G2 and UDP 40000
@@ -388,12 +389,12 @@ legacy Raspberry Pi OS image, skip this target.
 
    ```sh
    /usr/bin/dstargateway --version
-   sudo rc-service dstargateway status
+   ps -o pid,ppid,user,args | grep -E '[p]istar-mcp|[d]stargateway'
    netstat -tn | grep ':9007'
    ```
 
    Recheck after a dashboard configuration change or a Pi-Star update.
-   Package upgrades can replace the binary and audio files.
+   Package upgrades can replace the binary.
 
 ## 3.7. Configuring
 
