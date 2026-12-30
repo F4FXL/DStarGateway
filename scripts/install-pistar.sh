@@ -32,7 +32,20 @@ fail() {
     fail "Expected an existing Pi-Star OS dstarclients installation"
 [ -x "$build" ] && "$build" --version | grep -q 'MQTT Support: yes' ||
     fail "Build DStarGateway/dstargateway with USE_MQTT=1 first"
-rc-service dstargateway status || fail "Start the existing gateway before upgrading"
+# A failed stop may leave a running gateway even when OpenRC reports crashed.
+# Never ask OpenRC to restart over an instance it cannot identify.
+pidfile=/run/dstargateway.pid
+gateway_pid() {
+    pidof dstargateway || :
+}
+check_gateway() {
+    [ -n "$1" ] && [ "$1" = "$(cat "$pidfile" 2>/dev/null)" ] &&
+        [ "/proc/$1/exe" -ef "$binary" ]
+}
+running=$(gateway_pid)
+if [ -n "$running" ] && ! check_gateway "$running"; then
+    fail "Check running dstargateway PID(s) $running against $pidfile and $binary before upgrading"
+fi
 
 backup=$(mktemp -d /root/dstargateway.XXXXXX)
 echo "Backup directory: $backup"
@@ -51,31 +64,51 @@ for source in Data/??_*.ambe Data/??_*.indx; do
     fi
 done
 
-# Recover the previous installation if copying or starting fails.
+# Stage both upgrades and restores on the same filesystem as the executable.
+stage=$(mktemp -d "${binary}.XXXXXX")
+# Keep the original inode so a failed restart can restore a still-running binary.
+ln "$binary" "$stage/original" || { rmdir "$stage"; exit 1; }
+restarting=false
 rollback() {
     trap - EXIT HUP INT TERM
     echo "Installation failed. Restoring from $backup" >&2
-    rc-service dstargateway stop || true
-    cp -p "$backup/dstargateway" "$binary"
+    if [ "$stage/original" -ef "$binary" ]; then
+        rm -f "$stage/original"
+    else
+        mv -f "$stage/original" "$binary"
+    fi
+    rm -f "$stage/dstargateway"
+    rmdir "$stage"
     cp -p "$backup/DStarGateway.ini" "$config"
     for file in "$backup"/audio/*; do
         [ ! -f "$file" ] || cp -p "$file" "$data/"
     done
     while read -r name; do rm -f "$data/$name"; done < "$backup/added"
-    rc-service dstargateway start
+    if [ "$restarting" = true ] && [ -n "$running" ]; then
+        if [ -z "$(gateway_pid)" ]; then
+            rc-service dstargateway restart
+        else
+            echo "Files restored. Check the running gateway before retrying." >&2
+        fi
+    fi
     exit 1
 }
 
-rc-service dstargateway stop
-trap rollback EXIT HUP INT TERM
-install -m 755 "$build" "$binary"
+trap rollback EXIT
+trap 'exit 1' HUP INT TERM
+install -m 755 "$build" "$stage/dstargateway"
 for source in Data/??_*.ambe Data/??_*.indx; do
     install -m 644 "$source" "$data/"
 done
 if ! cmp -s "$backup/new.ini" "$config"; then
     cat "$backup/new.ini" > "$config"
 fi
-rc-service dstargateway start
+mv -f "$stage/dstargateway" "$binary"
+restarting=true
+rc-service dstargateway restart
 sleep 2
 rc-service dstargateway status
+check_gateway "$(gateway_pid)" || fail "OpenRC did not start the installed gateway"
 trap - EXIT HUP INT TERM
+rm -f "$stage/original"
+rmdir "$stage"

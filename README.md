@@ -317,7 +317,7 @@ to preserve your configuration and host files.
 
 These steps target **Pi-Star OS on Alpine Linux** with the existing
 [dstarclients OpenRC service](https://github.com/MW0MWZ/MMDVM_APK/tree/main/packages/community/dstarclients).
-Check that D-Star is running and that the service uses
+Check that the service uses
 `/usr/bin/dstargateway`, `/etc/dstarclients/DStarGateway.ini` and
 `Data=/usr/share/dstarclients/` under `[Paths]`. For a custom layout or a
 legacy Raspberry Pi OS image, skip this target.
@@ -372,10 +372,13 @@ legacy Raspberry Pi OS image, skip this target.
    including `Headers.log` and `Links.log`. It leaves the console and MQTT
    levels unchanged. No gateway log directory is required.
 
-   OpenRC stops the gateway while the binary and gateway language files
-   are replaced. Host files, time announcements and service definitions
-   stay in place. If installation or the initial service check fails after
-   stopping, the script attempts to restore the previous installation.
+   The installer updates the language files and configuration, atomically
+   replaces the executable and runs `rc-service dstargateway restart`.
+   This also starts a stopped gateway. Host files, time announcements and
+   OpenRC settings stay in place. If a gateway is running, its PID must
+   match `/run/dstargateway.pid` and it must be running the installed binary.
+   If installation or restart fails, the installer attempts to restore the
+   files. Check any remaining process before retrying.
 
 5. Check the version, dashboard, voice announcements and MQTT logs.
    Look for separate IPv4 and IPv6 `TCP connected to` messages on the two
