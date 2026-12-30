@@ -1,0 +1,43 @@
+.\" Copyright (c) 2026 by Geoffrey Merck F4FXL / KC3FRA
+.\" SPDX-License-Identifier: GPL-2.0-or-later
+.TH DSTARGATEWAY 1 "December 2026" "DStarGateway"
+.SH NAME
+dstargateway \- connect D-STAR repeaters and hotspots to amateur radio networks
+.SH SYNOPSIS
+.B dstargateway
+.I config
+.br
+.B dstargateway \-\-version
+.SH DESCRIPTION
+.B dstargateway
+routes D-STAR calls via G2 and connects local modules to DExtra, DPlus
+and DCS reflectors.
+The configuration file sets the gateway callsign, repeater modules,
+network addresses and optional services.
+.PP
+The Debian package leaves the service disabled on installation.
+Configure the station before running
+.BR "systemctl enable \-\-now dstargateway.service" .
+.SH OPTIONS
+.TP
+.B \-\-version
+Print version information and exit.
+.SH SIGNALS
+.TP
+.B SIGUSR1
+Request a host file update.
+.SH FILES
+.TP
+.I /etc/dstargateway/dstargateway.cfg
+Configuration used by the Debian service.
+.TP
+.I /etc/dstargateway/hostsfiles.d/
+Local host file overrides.
+.TP
+.I /var/lib/dstargateway/
+Downloaded host files.
+.SH SEE ALSO
+.BR dgwremotecontrol (1),
+.BR dgwtexttransmit (1),
+.BR dgwtimeserver (1),
+.BR dgwvoicetransmit (1)

@@ -2,6 +2,8 @@
 # Copyright (c) 2026 by Geoffrey Merck F4FXL / KC3FRA
 # SPDX-License-Identifier: GPL-2.0-or-later
 
+export DEB_BUILD_MAINT_OPTIONS = hardening=+bindnow
+
 include /usr/share/dpkg/buildflags.mk
 include /usr/share/dpkg/buildopts.mk
 
@@ -48,5 +50,9 @@ service_options = --no-enable --no-start --restart-after-upgrade
 override_dh_installsystemd:
 	dh_installsystemd $(service_options) dstargateway.service
 	dh_installsystemd $(service_options) --name=dgwtimeserver dgwtimeserver.service
-	find debian/dstargateway -path '*/systemd/system/*.service' -exec \
-		sed -i -e 's|/usr/local/bin/|/usr/bin/|g' -e 's|%CFG_DIR%|$(config_dir)|g' {} +
+	for name in dstargateway dgwtimeserver; do \
+		sed -i -e 's|/usr/local/bin/|/usr/bin/|g' -e 's|%CFG_DIR%|$(config_dir)|g' \
+			-e "/^\\[Unit\\]/a Documentation=man:$$name(1)" \
+			debian/dstargateway/usr/lib/systemd/system/$$name.service \
+			|| exit 1; \
+	done

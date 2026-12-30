@@ -1,0 +1,5 @@
+# The gateway, time server and remote client may store credentials here.
+# postinst grants group access to dstar while respecting dpkg-statoverride.
+non-standard-file-perm 0640 != 0644 [etc/dstargateway/dstargateway.cfg]
+non-standard-file-perm 0640 != 0644 [etc/dstargateway/dgwtimeserver.cfg]
+non-standard-file-perm 0640 != 0644 [etc/dstargateway/dgwremotecontrol.cfg]

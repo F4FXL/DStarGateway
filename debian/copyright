@@ -5,6 +5,7 @@ Comment: The initial Debian packaging proposal was contributed by Karel
  Kadlec in https://github.com/F4FXL/DStarGateway/pull/72.
 
 Files: *.cpp *.h *.py *.cfg *.service *.md *.json Makefile */Makefile debian/*
+       .circleci/config.yml .gitignore Tests/HostsFilesManager/*/*.txt
 Copyright: 2006-2020 Jonathan Naylor G4KLX
            2010-2011 Michael Dirska DL1BFF
            2011 DV Developer Group DJ0ABR
