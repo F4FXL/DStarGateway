@@ -69,8 +69,12 @@ jobs:
       SUITE: "<< parameters.suite >>"
     steps:
       - run:
-          name: Enable IPV6
-          command: sysctl -w net.ipv6.conf.all.disable_ipv6=0
+          name: Check IPv6
+          command: |
+            cat /proc/sys/net/ipv6/conf/all/disable_ipv6
+            cat /proc/sys/net/ipv6/conf/lo/disable_ipv6
+            cat /proc/net/if_inet6
+            cat /etc/hosts
       - run:
           name: Install checkout tools
           command: |
