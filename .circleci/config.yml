@@ -68,7 +68,7 @@ jobs:
       DEBIAN_FRONTEND: noninteractive
       SUITE: "<< parameters.suite >>"
     steps:
-      -run:
+      - run:
           name: Enable IPV6
           command: sysctl -w net.ipv6.conf.all.disable_ipv6=0
       - run:
