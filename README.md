@@ -428,7 +428,8 @@ sudo tcpdump -ni any 'udp port 40000 or udp port 9011'
 
 ### 3.7.3. DTG group calls
 
-**Under development in [#85](https://github.com/F4FXL/DStarGateway/issues/85).**
+**Individual calls are currently not supported, still on the roadmap [#88](https://github.com/F4FXL/DStarGateway/issues/88).**
+
 Each configured DV module can send and receive group calls through its DTG v1
 server. The module also plays voice announcements and echo replies sent by
 the server. The network access lists in `[AccessControl]` apply to incoming
@@ -485,8 +486,8 @@ and are kept off incoming reflector and dongle links.
 | Station callsign | G2 callsign routing via ircDDB |
 
 The numeric service codes above follow [HamThings](https://hamthings.it/wiki.html).
-The server manages subscriptions. Individual DTG calls are outside the scope
-of this stage.
+The server manages subscriptions. Individual calls by callsign
+continue to use G2 via ircDDB.
 
 Local RF takes priority. DTG audio stays off reflector and dongle links.
 The gateway leaves overlapping network transmissions to the repeater
@@ -615,7 +616,7 @@ describes the schema and event tests.
 | G2 voice | UDP | 40000 | 9011 |
 | DTG (outgoing) | UDP | 30071 | 30071 |
 | ircDDB (outgoing) | TCP | 9007 | 9007 |
-| APRS-IS (outgoing) | TCP | 14580 | 14580  |
+| APRS-IS (outgoing) | TCP | 14580 by default | 14580 by default |
 
 These are the standard ports. Reflector pools can allocate additional local
 ports. G2 uses UDP 9011 on IPv6 for QuadNet compatibility, including on `::1`.
@@ -653,6 +654,7 @@ local tools cannot reach that socket.
 
 # 7. Version History
 ## 7.1. Version 1.1
+- [**Improvement**] Add optional [DTG group calls](#373-dtg-group-calls) on the HamThings network. ([#85](https://github.com/F4FXL/DStarGateway/issues/85))
 - [**Improvement**] Harden network parsing. Malformed packets will no longer crash the gateway easily. Thanks to @MW0MWZ ([#86](https://github.com/F4FXL/DStarGateway/issues/86))
 - [**Improvement**] Add MQTT support! DStargateway can now be used as a drop in replacement inside PiStar, providing all added functionality like messaging, seamless NAT Traversal, dual stack. ([#78](https://github.com/F4FXL/DStarGateway/issues/78))
 - [**Improvement**] Restore dummy repeater support ([#83](https://github.com/F4FXL/DStarGateway/issues/83))
