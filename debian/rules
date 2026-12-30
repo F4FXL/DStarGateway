@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 
 export DEB_BUILD_MAINT_OPTIONS = hardening=+bindnow
+export DSTARGW_TEST_DUALSTACK_HOST ?= localhost
 
 include /usr/share/dpkg/buildflags.mk
 include /usr/share/dpkg/buildopts.mk
@@ -23,7 +24,7 @@ override_dh_auto_build:
 
 override_dh_auto_test:
 ifeq (,$(filter nocheck,$(DEB_BUILD_OPTIONS)))
-	DSTARGW_TEST_DUALSTACK_HOST=localhost $(MAKE) $(DEB_BUILD_OPTION_PARALLEL:%=-j%) $(build_options) run-tests
+	$(MAKE) $(DEB_BUILD_OPTION_PARALLEL:%=-j%) $(build_options) run-tests
 endif
 
 # The upstream install target creates users and enables services on the host.

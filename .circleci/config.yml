@@ -102,7 +102,14 @@ jobs:
             apt-get build-dep -y --no-install-recommends ./
       - run:
           name: Build Debian packages and run the upstream tests
-          command: dpkg-buildpackage -us -uc -b -j3
+          environment:
+            DSTARGW_TEST_DUALSTACK_HOST: dualstack.test
+            RESOLV_MULTI: "on"
+          command: |
+            # The runner may only map localhost to IPv4. Test name resolution
+            # offline, even when the container has no IPv6 interface.
+            printf '127.0.0.1 %s\n::1 %s\n' "$DSTARGW_TEST_DUALSTACK_HOST" "$DSTARGW_TEST_DUALSTACK_HOST" >> /etc/hosts
+            dpkg-buildpackage -us -uc -b -j3
       - run:
           name: Check binary packages with Lintian
           command: lintian --allow-root --fail-on error -I ../dstargateway_*.changes
