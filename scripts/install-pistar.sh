@@ -67,4 +67,5 @@ mv -f "$stage/dstargateway" "$binary"
 trap - EXIT HUP INT TERM
 rm -f "$stage/original"
 rmdir "$stage"
-echo "Gateway installed. Reboot Pi-Star when ready to run the new binary."
+echo "Gateway installed. When the hotspot is idle, run this command to load the new binary."
+echo "sudo rc-service pistar-mcp restart"

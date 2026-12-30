@@ -376,10 +376,16 @@ legacy Raspberry Pi OS image, skip this target.
    to restore the previous files. Pi-Star keeps its own voice announcements, time
    announcements and host files.
 
-5. Reboot Pi-Star when ready. Pi-Star MCP launches the gateway directly.
-   The installer leaves the running process alone, so it continues to use
-   the old executable until restarted. Do not start a second instance
-   through OpenRC.
+5. Restart Pi-Star MCP when the hotspot is idle to load the new binary.
+   The installer leaves the running gateway alone. MCP also manages
+   MMDVM-Host and Mosquitto, so the restart may briefly interrupt them.
+
+   ```sh
+   sudo rc-service pistar-mcp restart
+   ```
+
+   Pi-Star MCP launches the gateway directly. Starting the separate
+   `dstargateway` service could launch a second instance.
 
    Check the version, dashboard, voice announcements and MQTT logs.
    Look for separate IPv4 and IPv6 `TCP connected to` messages on the two
