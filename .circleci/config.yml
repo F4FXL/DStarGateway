@@ -16,6 +16,13 @@ jobs:
       USE_GPSD: "<< parameters.gpsd >>"
       USE_MQTT: "<< parameters.mqtt >>"
     steps:
+      - run:
+          name: Check IPv6
+          command: |
+            cat /proc/sys/net/ipv6/conf/all/disable_ipv6
+            cat /proc/sys/net/ipv6/conf/lo/disable_ipv6
+            cat /proc/net/if_inet6
+            cat /etc/hosts
       - checkout
       - run:
           name: Install dependencies
@@ -39,6 +46,13 @@ jobs:
       - image: alpine:3.24
     environment: *build_environment
     steps:
+      - run:
+          name: Check IPv6
+          command: |
+            cat /proc/sys/net/ipv6/conf/all/disable_ipv6
+            cat /proc/sys/net/ipv6/conf/lo/disable_ipv6
+            cat /proc/net/if_inet6
+            cat /etc/hosts
       - run:
           name: Install checkout tools
           shell: /bin/sh -e
@@ -110,6 +124,13 @@ jobs:
     docker: *debian_image
     environment: *debian_environment
     steps:
+      - run:
+          name: Check IPv6
+          command: |
+            cat /proc/sys/net/ipv6/conf/all/disable_ipv6
+            cat /proc/sys/net/ipv6/conf/lo/disable_ipv6
+            cat /proc/net/if_inet6
+            cat /etc/hosts
       - attach_workspace:
           at: /tmp/packages
       - run:
