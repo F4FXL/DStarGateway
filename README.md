@@ -315,16 +315,78 @@ to preserve your configuration and host files.
 
 ### 3.6.3. Pi-Star OS
 
-Keep the existing Pi-Star service, configuration and data directories.
-Build with `USE_MQTT=1` for dashboard integration. Check the executable path
-used by the service and back up that binary before replacing it. When the
-gateway is idle, stop it through Pi-Star, install the new
-`DStarGateway/dstargateway` at the same path and restart it through Pi-Star.
-Check the dashboard and the gateway log after restarting the system or simply restart the dstargateway service.
-```sh
-sudo cp DStarGateway/dstargateway /usr/bin/
-sudo rc-service dstargateway restart
-```
+These steps target **Pi-Star OS on Alpine Linux** with the existing
+[dstarclients OpenRC service](https://github.com/MW0MWZ/MMDVM_APK/tree/main/packages/community/dstarclients).
+Check that D-Star is running and that the service uses
+`/usr/bin/dstargateway`, `/etc/dstarclients/DStarGateway.ini` and
+`Data=/usr/share/dstarclients/` under `[Paths]`. For a custom layout or a
+legacy Raspberry Pi OS image, skip this target.
+
+1. Install the build dependencies and get the source. If you already have
+   a checkout containing this target, skip the clone and enter that directory.
+
+   ```sh
+   sudo apk add git ca-certificates build-base linux-headers curl-dev boost-dev nlohmann-json mosquitto-dev gpsd-dev
+   git clone --branch develop https://github.com/F4FXL/DStarGateway.git
+   cd DStarGateway
+   ```
+
+2. Build just the gateway as your regular user. Keep MQTT for the dashboard
+   and GPSD for mobile operation. On boards with little RAM, build without
+   parallel jobs.
+
+   ```sh
+   make clean
+   make USE_MQTT=1 USE_GPSD=1 DStarGateway/dstargateway
+   ./DStarGateway/dstargateway --version
+   ```
+
+3. Check that the hotspot has a global IPv6 address, a working IPv6 route
+   and DNS resolution for `ircv6.openquad.net`. Dual mode and IPv6 preference
+   are the defaults. If overridden, review `IPMode` and `PreferIPv6` under
+   `[General]`. The installer requires dual mode and keeps your preference.
+
+   ```sh
+   ip -6 addr show scope global
+   ip -6 route show default
+   nslookup ircv6.openquad.net
+   sudo rc-service dstargateway status
+   ```
+
+4. Wait for radio traffic to stop, then install. Do not edit the dashboard
+   configuration during the upgrade.
+
+   ```sh
+   sudo make install-pistar
+   ```
+
+   The target backs up the binary, configuration and affected audio files
+   under `/root/dstargateway.XXXXXX`. Save the printed directory name.
+   It enables an existing `ircv6.openquad.net` entry or uses a disabled
+   empty section or missing slot among the four ircDDB networks. Keep
+   `ircv4.openquad.net` enabled for IPv4. If all slots are occupied, choose
+   one manually before retrying. Blank credentials use the gateway callsign
+   and an empty password.
+
+   OpenRC stops the gateway while the binary and gateway language files
+   are replaced. Host files, time announcements and service definitions
+   stay in place. If installation or the initial service check fails after
+   stopping, the script attempts to restore the previous installation.
+
+5. Check the version, dashboard, voice announcements and gateway log.
+   Look for separate IPv4 and IPv6 `TCP connected to` messages on the two
+   QuadNet networks. Verify registration and make a G2 call in each direction.
+   Allow outbound TCP 9007 and check UDP 9011 for IPv6 G2 and UDP 40000
+   for IPv4 G2. A running service alone does not confirm connectivity.
+
+   ```sh
+   /usr/bin/dstargateway --version
+   sudo rc-service dstargateway status
+   netstat -tn | grep ':9007'
+   ```
+
+   Recheck after a dashboard configuration change or a Pi-Star update.
+   Package upgrades can replace the binary and audio files.
 
 ## 3.7. Configuring
 
