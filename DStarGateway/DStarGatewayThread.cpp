@@ -148,23 +148,25 @@ CDStarGatewayThread::~CDStarGatewayThread()
 
 void* CDStarGatewayThread::Entry()
 {
-	// Truncate the old Links.log file
-	std::string fullName = m_logDir + "/" + LINKS_BASE_NAME + ".log";
-	if (!m_name.empty()) {
-		fullName += fullName + m_name;
-	}
-	CUtils::truncateFile(fullName);
-	CLog::logInfo("Truncating %s", fullName.c_str());
+	if (m_logEnabled) {
+		// Truncate the old Links.log file
+		std::string fullName = m_logDir + "/" + LINKS_BASE_NAME + ".log";
+		if (!m_name.empty()) {
+			fullName += fullName + m_name;
+		}
+		CUtils::truncateFile(fullName);
+		CLog::logInfo("Truncating %s", fullName.c_str());
 
 #ifdef USE_STARNET
-	// Truncate the old StarNet.log file
-	std::string fullName = m_logDir + "/" + STARNET_BASE_NAME + ".log";
-	if (!m_name.empty()) {
-		fullName += fullName + m_name;
-	}
-	CUtils::truncateFile(fullName);
-	CLog::logInfo("Truncating %s", fullName.c_str());
+		// Truncate the old StarNet.log file
+		fullName = m_logDir + "/" + STARNET_BASE_NAME + ".log";
+		if (!m_name.empty()) {
+			fullName += fullName + m_name;
+		}
+		CUtils::truncateFile(fullName);
+		CLog::logInfo("Truncating %s", fullName.c_str());
 #endif
+	}
 
 	std::string dextraAddress = m_dextraEnabled ? m_gatewayAddress : LOOPBACK_ADDRESS;
 	m_dextraPool = new CDExtraProtocolHandlerPool(DEXTRA_PORT, dextraAddress, m_dextraEnabled ? m_gatewayAddress6 : "");

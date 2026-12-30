@@ -10,19 +10,16 @@
     - [2.4.1. Features that where left out :](#241-features-that-where-left-out-)
     - [2.4.2. Additional Features compared to ircddbGateway:](#242-additional-features-compared-to-ircddbgateway)
 - [3. Building and installing](#3-building-and-installing)
-  - [3.1. Prerequisites and dependencies](#31-prerequisites-and-dependencies)
-    - [3.1.1. Debian and Ubuntu](#311-debian-and-ubuntu)
-    - [3.1.2. Alpine Linux and Pi-Star OS](#312-alpine-linux-and-pi-star-os)
-  - [3.2. Getting the source code](#32-getting-the-source-code)
-  - [3.3. Selecting the source code version](#33-selecting-the-source-code-version)
-  - [3.4. Build options](#34-build-options)
-  - [3.5. Building and testing](#35-building-and-testing)
-    - [3.5.1. Building](#351-building)
-    - [3.5.2. Running tests](#352-running-tests)
-  - [3.6. Installing](#36-installing)
-    - [3.6.1. Debian and Ubuntu with systemd](#361-debian-and-ubuntu-with-systemd)
-    - [3.6.2. Alpine Linux](#362-alpine-linux)
-    - [3.6.3. Pi-Star OS](#363-pi-star-os)
+  - [3.1. Debian packages](#31-debian-packages)
+  - [3.2. Debian and Ubuntu from source](#32-debian-and-ubuntu-from-source)
+  - [3.3. Standalone Alpine Linux](#33-standalone-alpine-linux)
+  - [3.4. Pi-Star OS](#34-pi-star-os)
+  - [3.5. Source builds](#35-source-builds)
+    - [3.5.1. Source versions](#351-source-versions)
+    - [3.5.2. Build options](#352-build-options)
+  - [3.6. Running tests](#36-running-tests)
+    - [3.6.1. Full test suite](#361-full-test-suite)
+    - [3.6.2. MQTT schema tests](#362-mqtt-schema-tests)
   - [3.7. Configuring](#37-configuring)
     - [3.7.1. Dual stack](#371-dual-stack)
     - [3.7.2. Verify the running gateway](#372-verify-the-running-gateway)
@@ -81,20 +78,247 @@ All the features found in ircddbGateway are supposed to be working. Except the o
 - Repeater Link status is sent to APRS-IS as a status frame
 - Built-in download of hosts files
 
+<a id="36-installing"></a>
+
 # 3. Building and installing
+
+Choose one installation method. Each guide includes the commands for that system.
+
+| System | Installation method | Configuration file |
+| --- | --- | --- |
+| Debian Trixie or Forky (amd64) | [Debian package](#31-debian-packages) | `/etc/dstargateway/dstargateway.cfg` |
+| Debian or Ubuntu with systemd | [Build and install from source](#32-debian-and-ubuntu-from-source) | `/usr/local/etc/dstargateway.cfg` |
+| Standalone Alpine Linux | [Install the gateway manually](#33-standalone-alpine-linux) | `/usr/local/etc/dstargateway.cfg` |
+| Pi-Star OS with dstarclients | [Replace the existing gateway](#34-pi-star-os) | `/etc/dstarclients/DStarGateway.ini` |
+
+## 3.1. Debian packages
 
 **Development builds** from the `develop` branch are available for
 [Debian Trixie (amd64)](https://github.com/F4FXL/DStarGateway/releases/download/develop-debs/dstargateway_trixie_amd64.deb)
 and [Debian Forky (amd64)](https://github.com/F4FXL/DStarGateway/releases/download/develop-debs/dstargateway_forky_amd64.deb).
-See the [Debian package guide](docs/Debian.md) for installation, upgrades
-and local builds. The package uses
-`/etc/dstargateway/` and leaves both services disabled on first installation.
 
-For a manual build, install the tools and libraries for your distribution,
-choose a source version, then run `make` from the repository root. Add GPSD,
-MQTT or test packages only if you need them.
+Follow the [installation and first start guide](docs/Debian.md#installation-and-first-start).
+Both services are disabled on first installation. The package includes GPSD
+and MQTT support, with MQTT disabled in the supplied configuration.
+See the [Debian guide](docs/Debian.md) for upgrades and local package builds.
 
-## 3.1. Prerequisites and dependencies
+<a id="311-debian-and-ubuntu"></a>
+<a id="361-debian-and-ubuntu-with-systemd"></a>
+
+## 3.2. Debian and Ubuntu from source
+
+Use this method for a manual installation with systemd. The commands below
+build the development branch. For a stable release, follow the
+[release instructions](#351-source-versions) after cloning.
+
+**Install the dependencies**
+
+```sh
+sudo apt update
+sudo apt install git build-essential libcurl4-openssl-dev libboost-dev nlohmann-json3-dev
+sudo apt install bash bind9-host wget
+```
+
+The [gateway unit](debian/dstargateway.service) uses Bash and `host` to wait
+for DNS resolution of `google.com`. The optional `newhostfiles` target uses `wget`.
+
+Install only the optional libraries you need.
+
+```sh
+sudo apt install libgps-dev        # GPSD
+sudo apt install libmosquitto-dev  # MQTT
+```
+
+Use the same [build options](#352-build-options) for `make` and `sudo make install`.
+
+**Build as your regular user**
+
+```sh
+git clone --branch develop https://github.com/F4FXL/DStarGateway.git
+cd DStarGateway
+make
+./DStarGateway/dstargateway --version
+```
+
+**Install and start**
+
+Back up the configuration and local host files before upgrading.
+
+```sh
+sudo make install
+```
+
+The installer creates the `dstar` account, installs the binaries under
+`/usr/local/bin` and copies data to `/usr/local/share/dstargateway.d/`.
+It enables both `dstargateway.service` and `dgwtimeserver.service` at boot.
+If you do not use the time server, disable it with
+`sudo systemctl disable dgwtimeserver.service`.
+
+To download fresh host files immediately, run `sudo make newhostfiles`.
+[Configure the gateway](#37-configuring) before starting it.
+
+```sh
+sudo systemctl restart dstargateway.service
+sudo systemctl status dstargateway.service
+```
+
+<a id="312-alpine-linux-and-pi-star-os"></a>
+<a id="362-alpine-linux"></a>
+
+## 3.3. Standalone Alpine Linux
+
+For an existing hotspot running Pi-Star OS, use the [Pi-Star instructions](#34-pi-star-os).
+The top-level `make install` target calls `systemctl`. On Alpine with OpenRC,
+install the gateway manually.
+
+**Install the dependencies as root**
+
+```sh
+sudo apk add git ca-certificates build-base linux-headers curl-dev boost-dev nlohmann-json coreutils
+```
+
+Install only the optional libraries you need and select the corresponding
+[build options](#352-build-options).
+
+```sh
+sudo apk add gpsd-dev       # GPSD
+sudo apk add mosquitto-dev  # MQTT
+```
+
+**Build as your regular user**
+
+The example uses `develop`. For a stable release, follow the
+[release instructions](#351-source-versions) after cloning.
+
+```sh
+git clone --branch develop https://github.com/F4FXL/DStarGateway.git
+cd DStarGateway
+make DStarGateway/dstargateway
+./DStarGateway/dstargateway --version
+```
+
+**Install and start, if you are a Pi-Star OS user, skip to next chapter !**
+
+For a fresh installation, run the following as root from the repository root.
+The example uses a dedicated account and the default paths.
+
+```sh
+addgroup -S dstar
+adduser -S -D -H -G dstar dstar
+mkdir -p /usr/local/bin /usr/local/etc /var/log/dstargateway
+mkdir -p /usr/local/share/dstargateway.d/hostsfiles.d
+install -m 755 DStarGateway/dstargateway /usr/local/bin/dstargateway
+install -m 640 -o root -g dstar DStarGateway/example.cfg /usr/local/etc/dstargateway.cfg
+cp Data/*.ambe Data/*.indx Data/*_Hosts.txt /usr/local/share/dstargateway.d/
+chown -R dstar:dstar /usr/local/share/dstargateway.d /var/log/dstargateway
+```
+
+[Edit the configuration](#37-configuring), then run the gateway as `dstar`
+to check it in the foreground.
+
+```sh
+su -s /bin/sh -c '/usr/local/bin/dstargateway /usr/local/etc/dstargateway.cfg' dstar
+```
+
+This installs the gateway only. The repository does not supply an OpenRC
+service script. For upgrades, stop the gateway and replace only the binary
+to preserve your configuration and host files.
+
+<a id="363-pi-star-os"></a>
+
+## 3.4. Pi-Star OS
+
+These steps target **Pi-Star OS on Alpine Linux** with the existing
+[dstarclients package](https://github.com/MW0MWZ/MMDVM_APK/tree/main/packages/community/dstarclients).
+Check that Pi-Star uses
+`/usr/bin/dstargateway`, `/etc/dstarclients/DStarGateway.ini` and
+`Data=/usr/share/dstarclients/` under `[Paths]`. For a custom layout or a
+legacy Raspberry Pi OS image, skip this target.
+
+1. Install the build dependencies and get the source. If you already have
+   a checkout containing this target, skip the clone and enter that directory.
+
+   ```sh
+   sudo apk add git ca-certificates build-base linux-headers curl-dev boost-dev nlohmann-json mosquitto-dev gpsd-dev
+   git clone --branch develop https://github.com/F4FXL/DStarGateway.git
+   cd DStarGateway
+   ```
+
+2. Build just the gateway as your regular user. Keep MQTT for the dashboard
+   and GPSD for mobile operation. On boards with little RAM, build without
+   parallel jobs.
+
+   ```sh
+   make clean
+   make USE_MQTT=1 USE_GPSD=1 DStarGateway/dstargateway
+   ./DStarGateway/dstargateway --version
+   ```
+
+3. If your internet provider gives you IPV6 connectivity, check that the hotspot has a global IPv6 address, a working IPv6 route
+   and DNS resolution for `ircv6.openquad.net`. Dual mode and IPv6 preference
+   are the defaults. If overridden, review `IPMode` and `PreferIPv6` under
+   `[General]`. The installer requires dual mode and keeps your preference.
+
+   ```sh
+   ip -6 addr show scope global
+   ip -6 route show default
+   nslookup ircv6.openquad.net
+   ```
+
+4. Wait for radio traffic to stop, then install. Do not edit the dashboard
+   configuration during the upgrade.
+
+   ```sh
+   sudo make install-pistar
+   ```
+
+   The target backs up the binary and configuration
+   under `/root/dstargateway.XXXXXX`. Save the printed directory name.
+   It enables an existing `ircv6.openquad.net` entry or uses a disabled
+   empty section or missing slot among the four ircDDB networks. Keep
+   `ircv4.openquad.net` enabled for IPv4. If all slots are occupied, choose
+   one manually before retrying. Blank credentials use the gateway callsign
+   and an empty password.
+
+   The installer sets `FileLevel=none` in `[Log]` to disable file logging,
+   including `Headers.log` and `Links.log`. It leaves the console and MQTT
+   levels unchanged. No gateway log directory is required.
+
+   The installer updates the configuration, then
+   atomically replaces the executable. If installation fails, it attempts
+   to restore the previous files. Pi-Star keeps its own voice announcements, time
+   announcements and host files.
+
+5. Restart Pi-Star MCP when the hotspot is idle to load the new binary.
+   The installer leaves the running gateway alone. MCP also manages
+   MMDVM-Host and Mosquitto, so the restart may briefly interrupt them.
+
+   ```sh
+   sudo rc-service pistar-mcp restart
+   ```
+
+   Pi-Star MCP launches the gateway directly. Starting the separate
+   `dstargateway` service could launch a second instance.
+
+   Check the version, dashboard, voice announcements and MQTT logs.
+   Look for separate IPv4 and IPv6 `TCP connected to` messages on the two
+   QuadNet networks. Verify registration and make a G2 call in each direction.
+   Allow outbound TCP 9007 and check UDP 9011 for IPv6 G2 and UDP 40000
+   for IPv4 G2. A running service alone does not confirm connectivity.
+
+   ```sh
+   /usr/bin/dstargateway --version
+   ps -o pid,ppid,user,args | grep -E '[p]istar-mcp|[d]stargateway'
+   netstat -tn | grep ':9007'
+   ```
+
+   Recheck after a dashboard configuration change or a Pi-Star update.
+   Package upgrades can replace the binary.
+
+<a id="31-prerequisites-and-dependencies"></a>
+<a id="35-building-and-testing"></a>
+
+## 3.5. Source builds
 
 | Purpose | Requirements | When needed |
 | --- | --- | --- |
@@ -104,74 +328,15 @@ MQTT or test packages only if you need them.
 | Read JSON host files | nlohmann/json | All builds |
 | Read positions from GPSD | libgps | `USE_GPSD=1` |
 | Connect to an MQTT broker | libmosquitto | `USE_MQTT=1` |
-| Run C++ tests | GoogleTest and GoogleMock | Tests only |
-| Validate MQTT messages | Python 3 and jsonschema 4 or newer | MQTT tests only |
 
-The packages below include development headers. The supplied systemd service
-has a separate [DNS requirement](#361-debian-and-ubuntu-with-systemd).
+<a id="32-getting-the-source-code"></a>
+<a id="33-selecting-the-source-code-version"></a>
 
-### 3.1.1. Debian and Ubuntu
+### 3.5.1. Source versions
 
-Install the build tools first, then the required libraries.
-
-```sh
-sudo apt update
-sudo apt install git build-essential
-sudo apt install libcurl4-openssl-dev libboost-dev nlohmann-json3-dev
-```
-
-Run only the lines that match your optional features and tests.
-
-```sh
-sudo apt install libgps-dev          # GPSD
-sudo apt install libmosquitto-dev    # MQTT
-sudo apt install libgtest-dev libgmock-dev  # C++ tests
-sudo apt install python3-jsonschema  # MQTT tests
-```
-
-If your distribution ships jsonschema 3.x, use a virtual environment for
-the MQTT tests. Ubuntu 20.04 needs this for JSON Schema Draft 2020-12.
-Activate the environment in each shell where you run the tests.
-
-```sh
-sudo apt install python3-venv
-python3 -m venv "$HOME/mqtt-tests"
-. "$HOME/mqtt-tests/bin/activate"
-python -m pip install 'jsonschema==4.23.0'
-```
-
-### 3.1.2. Alpine Linux and Pi-Star OS
-
-Run the `apk` commands as root, or prefix them with `sudo` or `doas` as
-appropriate. The Alpine 3.24 CI build uses these package names.
-
-```sh
-apk add git ca-certificates build-base linux-headers
-apk add curl-dev boost-dev nlohmann-json
-```
-
-Install the optional packages you need.
-
-```sh
-apk add gpsd-dev        # GPSD
-apk add mosquitto-dev   # MQTT
-apk add gtest-dev       # C++ tests
-apk add py3-jsonschema  # MQTT tests
-```
-
-## 3.2. Getting the source code
-
-Clone the repository once, using your regular account.
-
-```sh
-git clone https://github.com/F4FXL/DStarGateway.git
-cd DStarGateway
-```
-
-## 3.3. Selecting the source code version
-
-Choose **one** of the following options. When changing versions in an
-existing checkout, save any local work first and run `make clean` before rebuilding.
+Choose one version after cloning. Run the commands from the repository
+root as your regular user. Save local changes before switching versions. Run `make clean` before
+rebuilding an existing checkout.
 
 **Stable release (recommended for regular use)**
 
@@ -181,17 +346,21 @@ latestTag=$(git tag --list 'v[0-9]*' --sort=-version:refname | grep -E '^v[0-9]+
 git checkout --detach "$latestTag"
 ```
 
-This selects the highest numbered release tag. Follow the README from that tag. Older releases may have different dependencies
-and build options. In particular, v1.0 predates MQTT support.
+This selects the highest numbered release tag. Follow the README from that
+tag. Older releases may have different dependencies and build options.
+In particular, v1.0 predates MQTT support.
 
-**Development version**
+**Update an existing development checkout**
 
 ```sh
 git checkout develop
 git pull --ff-only origin develop
 ```
 
-## 3.4. Build options
+<a id="34-build-options"></a>
+<a id="351-building"></a>
+
+### 3.5.2. Build options
 
 | Make variable | Default | Set to 1 to enable |
 | --- | --- | --- |
@@ -204,10 +373,6 @@ git pull --ff-only origin develop
 MQTT builds connect to the broker by default, even without an `[MQTT]`
 section. Set `enabled=false` in `[MQTT]` to disable the connection. See the
 [MQTT guide](docs/MQTT.md) for configuration, topics and message examples.
-
-## 3.5. Building and testing
-
-### 3.5.1. Building
 
 Choose one command. Each builds the gateway and the DGW utilities.
 
@@ -232,104 +397,56 @@ Check the binary you just built, even if an older version is installed.
 The banner shows which features were compiled in. It does not check whether
 GPSD or the MQTT broker is running.
 
-### 3.5.2. Running tests
+<a id="352-running-tests"></a>
 
-`run-tests` builds and runs the tests. Choose the command matching your build.
+## 3.6. Running tests
+
+Run tests from the repository root. The following dependencies are only
+needed for testing.
+
+| Test dependencies | Debian and Ubuntu | Alpine Linux |
+| --- | --- | --- |
+| GoogleTest and GoogleMock | `sudo apt install libgtest-dev libgmock-dev` | `sudo apk add gtest-dev` |
+| Python 3 and jsonschema 4 or later | `sudo apt install python3-jsonschema` | `sudo apk add py3-jsonschema` |
+
+### 3.6.1. Full test suite
+
+Use the same options as for the build. Choose one command.
 
 ```sh
 make run-tests
 make USE_GPSD=1 USE_MQTT=1 run-tests
 ```
 
-With `USE_MQTT=1`, this also checks the MQTT schema and events. To validate
-only the schema and examples without compiling any C++ code, run
-`make test-mqtt-schema` with the Python dependencies installed.
+With `USE_MQTT=1`, the suite also runs the MQTT schema and event tests.
+Set up the Python dependencies below before running the suite.
 
-## 3.6. Installing
+### 3.6.2. MQTT schema tests
 
-### 3.6.1. Debian and Ubuntu with systemd
+To validate the schema and JSON examples without compiling C++ or running
+a broker, install the Python package above and run `make test-mqtt-schema`.
 
-These instructions cover a manual installation. If you installed the
-[Debian package](docs/Debian.md), skip this section.
+**Virtual environment for older distributions**
 
-The supplied [gateway unit](debian/dstargateway.service) uses Bash and
-`host` to wait for DNS resolution of `google.com` before starting the gateway.
-The optional `newhostfiles` target uses `wget` to refresh the bundled TXT files.
-
-```sh
-sudo apt install bash bind9-host wget
-```
-
-Back up your configuration and local host files before upgrading. Choose
-the installation command matching your build.
+If your distribution ships jsonschema 3.x, use Python 3.8 or later in a
+virtual environment for JSON Schema Draft 2020-12. On Debian or Ubuntu,
+including Ubuntu 20.04, run the following from the repository root.
 
 ```sh
-sudo make install
+sudo apt install python3-venv
+python3 -m venv "$HOME/mqtt-tests"
+. "$HOME/mqtt-tests/bin/activate"
+python -m pip install 'jsonschema==4.23.0'
+make test-mqtt-schema
 ```
 
-The installer creates the `dstar` account, installs the binaries under
-`/usr/local/bin` and copies data to `/usr/local/share/dstargateway.d/`.
-It enables both `dstargateway.service` and `dgwtimeserver.service` at boot.
-If you do not use the time server, disable it with
-`sudo systemctl disable dgwtimeserver.service`.
-
-To download fresh host files immediately, run `sudo make newhostfiles`.
-[Configure the gateway](#37-configuring) before starting it.
-
-```sh
-sudo systemctl restart dstargateway.service
-sudo systemctl status dstargateway.service
-```
-
-### 3.6.2. Alpine Linux
-
-The top-level `make install` target calls `systemctl`. On a standalone Alpine
-system using OpenRC, install the gateway manually. For an existing Pi-Star
-installation, skip to [Pi-Star OS](#363-pi-star-os).
-
-For a fresh installation, run the following as root from the repository root.
-The example uses a dedicated account and the default paths.
-
-```sh
-apk add coreutils
-addgroup -S dstar
-adduser -S -D -H -G dstar dstar
-mkdir -p /usr/local/bin /usr/local/etc /var/log/dstargateway
-mkdir -p /usr/local/share/dstargateway.d/hostsfiles.d
-install -m 755 DStarGateway/dstargateway /usr/local/bin/dstargateway
-install -m 640 -o root -g dstar DStarGateway/example.cfg /usr/local/etc/dstargateway.cfg
-cp Data/*.ambe Data/*.indx Data/*_Hosts.txt /usr/local/share/dstargateway.d/
-chown -R dstar:dstar /usr/local/share/dstargateway.d /var/log/dstargateway
-```
-
-[Edit the configuration](#37-configuring), then run the gateway as `dstar`
-to check it in the foreground.
-
-```sh
-su -s /bin/sh -c '/usr/local/bin/dstargateway /usr/local/etc/dstargateway.cfg' dstar
-```
-
-This installs the gateway only. The repository does not supply an OpenRC
-service script. For upgrades, stop the gateway and replace only the binary
-to preserve your configuration and host files.
-
-### 3.6.3. Pi-Star OS
-
-Keep the existing Pi-Star service, configuration and data directories.
-Build with `USE_MQTT=1` for dashboard integration. Check the executable path
-used by the service and back up that binary before replacing it. When the
-gateway is idle, stop it through Pi-Star, install the new
-`DStarGateway/dstargateway` at the same path and restart it through Pi-Star.
-Check the dashboard and the gateway log after restarting the system or simply restart the dstargateway service.
-```sh
-sudo cp DStarGateway/dstargateway /usr/bin/
-sudo rc-service dstargateway restart
-```
+In a new shell, run `. "$HOME/mqtt-tests/bin/activate"` before the MQTT
+tests. See the [MQTT testing guide](docs/MQTT.md#15-testing) for the
+event tests.
 
 ## 3.7. Configuring
 
-Edit `/usr/local/etc/dstargateway.cfg` for a default manual installation
-or `/etc/dstargateway/dstargateway.cfg` for the Debian package.
+Edit the [configuration file for your installation](#3-building-and-installing).
 The [example configuration](DStarGateway/example.cfg) lists the available settings.
 Keep your callsign, repeater and network settings when upgrading. Installation
 preserves an existing configuration file, so new options may be missing.
@@ -603,7 +720,7 @@ test installation, upgrade, removal and purge in a fresh container of the
 same suite. The test jobs retain successful builds as
 [Debian package artifacts](docs/Debian.md#choosing-a-package).
 See the [CI configuration](.circleci/config.yml)
-and [local test instructions](#352-running-tests). The [MQTT guide](docs/MQTT.md#15-testing)
+and [local test instructions](#36-running-tests). The [MQTT guide](docs/MQTT.md#15-testing)
 describes the schema and event tests.
 
 # 6. Used ports
