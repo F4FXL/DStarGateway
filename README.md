@@ -512,6 +512,7 @@ I Use [Git flow](https://danielkummer.github.io/git-flow-cheatsheet/) as my work
 [CircleCI](https://app.circleci.com/pipelines/github/F4FXL/DStarGateway?filter=all)
 builds and tests all eight combinations of debug or release, GPSD and MQTT
 on both Ubuntu 26.04 LTS and Alpine Linux 3.24.
+Ubuntu jobs run on virtual machines for IPv6 loopback tests. Alpine and Debian jobs use Docker.
 Separate jobs build Debian packages for Trixie and Forky, run Lintian and
 test installation, upgrade, removal and purge in a fresh container of the
 same suite. The test jobs retain successful builds as artifacts.

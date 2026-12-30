@@ -9,8 +9,8 @@ jobs:
         type: integer
       mqtt:
         type: integer
-    docker:
-      - image: cimg/base:current-26.04
+    machine:
+      image: ubuntu-2604:current
     environment: &build_environment
       ENABLE_DEBUG: "<< parameters.debug >>"
       USE_GPSD: "<< parameters.gpsd >>"
@@ -27,7 +27,7 @@ jobs:
       - run:
           name: Install dependencies
           command: |
-            packages=(libgtest-dev libgmock-dev libcurl4-openssl-dev libboost-dev nlohmann-json3-dev)
+            packages=(build-essential libgtest-dev libgmock-dev libcurl4-openssl-dev libboost-dev nlohmann-json3-dev)
             if [ "$USE_GPSD" = 1 ]; then packages+=(libgps-dev); fi
             if [ "$USE_MQTT" = 1 ]; then packages+=(libmosquitto-dev python3-jsonschema); fi
             sudo apt-get update
