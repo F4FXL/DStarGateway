@@ -21,6 +21,7 @@
 #include <boost/algorithm/string.hpp>
 
 #include "RepeaterHandler.h"
+#include "DTGHandler.h"
 #include "G2Destination.h"
 #include "DExtraHandler.h"
 #include "NetUtils.h"
@@ -72,6 +73,7 @@ CCallsignList*            CRepeaterHandler::m_restrictList = NULL;
 
 CRepeaterHandler::CRepeaterHandler(const std::string& callsign, const std::string& band, const CIPEndpoint& endpoint, HW_TYPE hwType, const std::string& reflector, bool atStartup, RECONNECT reconnect, bool dratsEnabled, double frequency, double offset, double range, double latitude, double longitude, double agl, const std::string& description1, const std::string& description2, const std::string& url, IRepeaterProtocolHandler* handler, unsigned char band1, unsigned char band2, unsigned char band3) :
 
+m_dtg(nullptr),
 m_index(0x00U),
 m_rptCallsign(),
 m_gwyCallsign(),
@@ -393,6 +395,31 @@ void CRepeaterHandler::resolveRepeater(const std::string& repeater, bool found)
 	}
 }
 
+void CRepeaterHandler::setDTG(const TDTG& network, GATEWAY_TYPE type, const std::string& version)
+{
+	TDTGInfo info;
+	switch (type) {
+	case GT_HOTSPOT:    info.type = "HOTSPOT";     break;
+	case GT_DONGLE:     info.type = "DONGLE";      break;
+	case GT_SMARTGROUP: info.type = "Smart Group"; break;
+	default:            info.type = "REPEATER";    break;
+	}
+
+	info.version = version;
+	if (m_hwType == HW_ICOM)
+		info.watchdog = "icom_rp2c";
+	info.frequency = m_frequency;
+	info.offset = m_offset;
+	info.range = m_range;
+	info.agl = m_agl;
+	info.latitude = m_latitude;
+	info.longitude = m_longitude;
+	info.description1 = m_description1;
+	info.description2 = m_description2;
+	info.url = m_url;
+	m_dtg = CDTGHandler::add(m_rptCallsign, network, info, this);
+}
+
 void CRepeaterHandler::startup()
 {
 	for (unsigned int i = 0U; i < m_maxRepeaters; i++) {
@@ -578,10 +605,21 @@ void CRepeaterHandler::processRepeater(CHeaderData& header)
 	if (!m_heardUser.empty() && m_myCall1 != m_heardUser && m_irc != NULL)
 		m_irc->sendHeard(m_heardUser, "    ", "        ", m_heardRepeater, "        ", 0x00U, 0x00U, 0x00U);
 
+	// Decide before forwarding anything to incoming links. Explicit cross-band
+	// routes still take precedence over URCALL.
+	const bool gateway = m_rptCall2 == m_gwyCallsign || m_rptCall2 == m_gateway;
+	const bool local = m_rptCall2 == m_rptCallsign || m_rptCall2 == "        ";
+	const bool dtg = m_dtg && (gateway || local) && CDTGHandler::isGroupCall(m_yourCall);
+	if (m_dtg) {
+		m_dtg->endVoice();
+		m_dtg->resetStream();
+	}
+
 #ifdef USE_CCS
-	// Inform CCS
-	m_ccsHandler->writeHeard(header);
-	m_ccsHandler->writeHeader(header);
+	if (!dtg) {
+		m_ccsHandler->writeHeard(header);
+		m_ccsHandler->writeHeader(header);
+	}
 #endif
 
 	// The Icom heard timer
@@ -601,8 +639,8 @@ void CRepeaterHandler::processRepeater(CHeaderData& header)
 	// An RF header resets the reconnect timer
 	m_linkReconnectTimer.start();
 
-	// Incoming links get everything
-	sendToIncoming(header);
+	if (!dtg)
+		sendToIncoming(header);
 
 	// Reset the slow data text collector
 	m_textCollector.reset();
@@ -657,12 +695,23 @@ void CRepeaterHandler::processRepeater(CHeaderData& header)
 			m_restricted = true;
 	}
 
+	// Keep the route for the entire PTT, even if DTG is down or the user is
+	// restricted. Never fall through to a reflector or start a G2 lookup.
+	if (dtg) {
+		m_g2Status = G2_DTG;
+		if (local || m_restricted)
+			return;
+
+		m_dtg->writeHeader(header);
+		return;
+	}
+
 	// Reject silly RPT2 values
-	if (m_rptCall2 == (m_rptCallsign) || m_rptCall2 == ("        "))
+	if (local)
 		return;
 
 	// Do cross-band routing if RPT2 is not one of the gateway callsigns
-	if (m_rptCall2 != (m_gwyCallsign) && m_rptCall2 != m_gateway) {
+	if (!gateway) {
 		CRepeaterHandler* repeater = findDVRepeater(m_rptCall2);
 		if (repeater != NULL) {
 			CLog::logInfo("Cross-band routing by %s from %s to %s", m_myCall1.c_str(), m_rptCallsign.c_str(), m_rptCall2.c_str());
@@ -775,8 +824,8 @@ void CRepeaterHandler::processRepeater(CAMBEData& data)
 		if (::memcmp(buffer, NULL_AMBE_DATA_BYTES, VOICE_FRAME_LENGTH_BYTES) == 0)
 			m_silence++;
 
-		// Don't do DTMF decoding or blanking if off and not on crossband either
-		if (m_dtmfEnabled && m_g2Status != G2_XBAND) {
+		// Forward cross-band and DTG voice without DTMF blanking.
+		if (m_dtmfEnabled && m_g2Status != G2_XBAND && m_g2Status != G2_DTG) {
 			bool pressed = m_dtmf.decode(buffer, data.isEnd());
 			if (pressed) {
 				// Replace the DTMF with silence
@@ -808,13 +857,12 @@ void CRepeaterHandler::processRepeater(CAMBEData& data)
 		}
 	}
 
-	// Incoming links get everything
-	sendToIncoming(data);
-
+	if (m_g2Status != G2_DTG) {
+		sendToIncoming(data);
 #ifdef USE_CCS
-	// CCS gets everything
-	m_ccsHandler->writeAMBE(data);
+		m_ccsHandler->writeAMBE(data);
 #endif
+	}
 
 	if (m_drats != NULL)
 		m_drats->writeData(data);
@@ -847,6 +895,9 @@ void CRepeaterHandler::processRepeater(CAMBEData& data)
 	}
 
 	switch (m_g2Status) {
+		case G2_DTG:
+			m_dtg->writeAMBE(data);
+			[[fallthrough]];
 		case G2_LOCAL:
 			if (data.isEnd()) {
 				m_repeaterId = 0x00U;
@@ -1089,6 +1140,9 @@ void CRepeaterHandler::processRepeater(CHeardData& heard)
 
 void CRepeaterHandler::processRepeater(CPollData& data)
 {
+	if (m_dtg)
+		m_dtg->setWatchdog(data.getData1());
+
 	if (!m_pollTimer.hasExpired())
 		return;
 
@@ -1172,6 +1226,9 @@ bool CRepeaterHandler::process(CHeaderData& header, DIRECTION, AUDIO_SOURCE sour
 	if(m_incomingAprsHandler != nullptr)
 		m_incomingAprsHandler->writeHeader(m_rptCallsign, header);
 
+	if (source == AS_DTG)
+		return true;
+
 	sendToIncoming(header);
 
 #ifdef USE_CCS
@@ -1213,6 +1270,9 @@ bool CRepeaterHandler::process(CAMBEData& data, DIRECTION, AUDIO_SOURCE source)
 
 	if(m_incomingAprsHandler != nullptr)
 		m_incomingAprsHandler->writeData(m_rptCallsign, data);
+
+	if (source == AS_DTG)
+		return true;
 
 	sendToIncoming(data);
 
@@ -1562,6 +1622,10 @@ void CRepeaterHandler::clockInt(unsigned int ms)
 			sendStats();
 
 			switch (m_g2Status) {
+				case G2_DTG:
+					m_dtg->resetStream();
+					break;
+
 				case G2_USER:
 				case G2_REPEATER:
 					m_queryTimer.stop();

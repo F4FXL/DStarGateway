@@ -3,6 +3,7 @@
   - [1.2. JSON messages](#12-json-messages)
     - [1.2.1. Gateway status](#121-gateway-status)
     - [1.2.2. Reflector links](#122-reflector-links)
+    - [1.2.3. DTG sessions](#123-dtg-sessions)
   - [1.3. Logs](#13-logs)
   - [1.4. Connection and recovery](#14-connection-and-recovery)
   - [1.5. Testing](#15-testing)
@@ -45,23 +46,27 @@ Use a different name for each gateway connected to the same broker.
 # Watch gateway status and all link events.
 mosquitto_sub -h 127.0.0.1 -q 2 -v -t 'dstar-gateway/json/#'
 
-# Watch only the state of module B on F4FXL.
+# Watch the reflector link on F4FXL module B.
 mosquitto_sub -h 127.0.0.1 -q 2 -v -t 'dstar-gateway/json/F4FXL/B'
+
+# Watch the DTG session on the same module.
+mosquitto_sub -h 127.0.0.1 -q 2 -v -t 'dstar-gateway/json/F4FXL/B/dtg'
 ```
 
 | Topic | Payload | Retained |
 | --- | --- | --- |
 | `<name>/json` | Gateway `status` | No |
 | `<name>/json` | Latest `link` event across all DV modules | Yes |
-| `<name>/json/<callsign>/<module>` | Latest `link` state of one DV module | Yes |
+| `<name>/json/<callsign>/<module>` | Latest reflector state of one DV module | Yes |
+| `<name>/json/<callsign>/<module>/dtg` | Latest DTG session state of the same module | Yes |
 | `<name>/log` | One plain text log entry | No |
 | `<name>/response` | Plain text reply to a remote command | No |
 
-The shared topic follows G4KLX. DStarGateway adds a topic per DV module so
-a dashboard can recover all module states when it subscribes. A subscriber to
-`<name>/json/#` normally sees the same link event on two topics. To avoid
-counting it twice, use only module topics (`<name>/json/+/+`) for link state
-and read only `status` from the shared topic.
+The shared topic follows G4KLX and holds the latest link event across all
+modules and networks. A module can connect to a reflector and a DTG network
+at the same time. To display both states independently, subscribe to
+`<name>/json/+/+` for reflectors and `<name>/json/+/+/dtg` for DTG.
+Read only `status` from the shared topic to avoid counting link events twice.
 
 ## 1.2. JSON messages
 
@@ -114,7 +119,8 @@ uses `linking`. The reason changes to `established`.
 | `unlinked` | `user`, `timer` | Link disconnected |
 | `failed` | `refused`, `timer` | Request refused or other link failure |
 
-Only `linking` and `relinking` include `reflector` and `protocol`. Protocols
+For reflector links, only `linking` and `relinking` include `reflector` and
+`protocol`. Supported protocols
 are `dcs`, `dextra`, `dplus` and `loopback`. For example, a refusal looks like this.
 
 ```json
@@ -124,6 +130,57 @@ are `dcs`, `dextra`, `dplus` and `loopback`. For example, a refusal looks like t
     "repeater": "F4FXL  C",
     "action": "failed",
     "reason": "refused"
+  }
+}
+```
+
+### 1.2.3. DTG sessions
+
+When the DTG server acknowledges login for F4FXL module B, the gateway
+publishes the following event on both `dstar-gateway/json` and
+`dstar-gateway/json/F4FXL/B/dtg`. The reflector state on
+`dstar-gateway/json/F4FXL/B` stays unchanged.
+
+```json
+{
+  "link": {
+    "timestamp": "2026-12-29T07:02:15.007Z",
+    "repeater": "F4FXL  B",
+    "action": "linking",
+    "reason": "established",
+    "protocol": "dtg",
+    "reflector": "HAMTHNG"
+  }
+}
+```
+
+Every DTG event carries `protocol` set to `dtg`. The `reflector` field
+contains the network name configured in the DTG section, such as
+`name=HAMTHNG` in `[DTG_1]`. The `name` in `[MQTT]` sets the topic prefix.
+These events describe the session with the server. They do not indicate
+which talkgroup is active.
+
+| Action | Reason | Meaning |
+| --- | --- | --- |
+| `linking` | `startup` | The module starts connecting to the network |
+| `linking` | `established` | The server acknowledged login |
+| `relinking` | Field omitted | The gateway is retrying, for example after a timeout or a busy reply |
+| `failed` | `refused` | The server refused login and retries have stopped |
+| `failed` | `closed` | The server disconnected the module |
+
+The gateway reports `relinking` once per retry sequence. If the server
+closes the session, the dashboard can identify the affected network even
+on the shared topic.
+
+```json
+{
+  "link": {
+    "timestamp": "2026-12-29T07:12:04.510Z",
+    "repeater": "F4FXL  B",
+    "action": "failed",
+    "reason": "closed",
+    "protocol": "dtg",
+    "reflector": "HAMTHNG"
   }
 }
 ```
@@ -158,13 +215,14 @@ failed connections after 5 seconds. The session holds up to 256 queued and
 unacknowledged publications. New logs are dropped when the queue is full or
 the gateway is offline. Disconnecting discards the backlog.
 
-On connection, the gateway publishes the latest available link states with
-their original timestamps. It does not replay missed transitions or logs.
+On connection, the gateway republishes the latest reflector and DTG states
+independently, with their original timestamps. It does not replay missed transitions or logs.
 At shutdown it waits up to 500 ms for acknowledgements if it queued the
 stopping message.
 
 **Retained state is not a heartbeat.** A broker can retain the last link
-state after shutdown or after a module has been removed.
+state after shutdown or after a module has been removed. Shutting down
+the gateway locally does not generate a DTG `failed` event with reason `closed`.
 
 ## 1.5. Testing
 

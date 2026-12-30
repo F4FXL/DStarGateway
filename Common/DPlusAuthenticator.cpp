@@ -194,7 +194,8 @@ bool CDPlusAuthenticator::authenticate(const std::string& hostname, unsigned int
 				continue;
 
 			auto name = readField(buffer.data() + i + 16U, LONG_CALLSIGN_LENGTH);
-			if (name.empty() || name.compare(0, 3, "XRF") == 0)
+			CLog::logDebug("D-Plus directory entry: %s", name.c_str());
+			if (name.empty() || name.compare(0, 3, "XRF") == 0) //20261229 this test is historical, not sure what it was meant for. Has been here since https://github.com/g4klx/ircDDBGateway/blob/12d55cef370348ac867d03518f1631b414be15c5/Common/DPlusAuthenticator.cpp#L193
 				continue;
 
 			// This is a fixed-width text field, never a binary IPv6 address.

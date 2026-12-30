@@ -417,8 +417,14 @@ bool CDStarGatewayConfig::loadRepeaters(const CConfig & cfg)
 		if (!cfg.getValue(section, "dtg", dtg, 0U, 4U, 0U))
 			return false;
 		if (dtg != 0U && m_dtg.count(dtg) == 0U) {
-			CLog::logError("Configuration error: %s.dtg refers to missing or disabled DTG_%u", section.c_str(), dtg);
-			return false;
+			const std::string network = selectSection(cfg, "DTG_" + std::to_string(dtg));
+			if (!cfg.hasSection(network)) {
+				CLog::logError("Configuration error: %s.dtg refers to missing %s", section.c_str(), network.c_str());
+				return false;
+			}
+
+			// Keep the module active when its DTG network is disabled.
+			dtg = 0U;
 		}
 
 		TRepeater * repeater = new TRepeater;

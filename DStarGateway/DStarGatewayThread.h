@@ -28,6 +28,7 @@
 #include "RepeaterProtocolHandler.h"
 #include "DStarGatewayStatusData.h"
 #include "DCSProtocolHandlerPool.h"
+#include "DTGProtocolHandlerPool.h"
 #include "G2ProtocolHandlerPool.h"
 #include "RemoteHandler.h"
 #include "CacheManager.h"
@@ -110,6 +111,7 @@ private:
 	CDExtraProtocolHandlerPool*    m_dextraPool;
 	CDPlusProtocolHandlerPool*     m_dplusPool;
 	CDCSProtocolHandlerPool*       m_dcsPool;
+	CDTGProtocolHandlerPool*       m_dtgPool;
 	CG2ProtocolHandlerPool*       m_g2HandlerPool;
 	CAPRSHandler*              m_outgoingAprsHandler;
 	CAPRSHandler*			   m_incomingAprsHandler;

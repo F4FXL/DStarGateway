@@ -41,7 +41,7 @@
           "properties": {
             "action": { "const": "linking" },
             "reason": { "enum": ["startup", "user", "timer", "established"] },
-            "protocol": { "$ref": "#/$defs/protocol" },
+            "protocol": { "$ref": "#/$defs/reflectorProtocol" },
             "reflector": { "type": "string" }
           }
         },
@@ -49,7 +49,7 @@
           "required": ["protocol", "reflector"],
           "properties": {
             "action": { "const": "relinking" },
-            "protocol": { "$ref": "#/$defs/protocol" },
+            "protocol": { "$ref": "#/$defs/reflectorProtocol" },
             "reflector": { "type": "string" }
           }
         },
@@ -62,13 +62,38 @@
         },
         {
           "required": ["reason"],
+          "not": { "required": ["protocol"] },
           "properties": {
             "action": { "const": "failed" },
             "reason": { "enum": ["refused", "timer"] }
           }
+        },
+        {
+          "required": ["protocol", "reflector"],
+          "properties": {
+            "protocol": { "const": "dtg" },
+            "reflector": { "type": "string", "minLength": 1 }
+          },
+          "oneOf": [
+            {
+              "required": ["reason"],
+              "properties": {
+                "action": { "const": "linking" },
+                "reason": { "enum": ["startup", "established"] }
+              }
+            },
+            { "properties": { "action": { "const": "relinking" } } },
+            {
+              "required": ["reason"],
+              "properties": {
+                "action": { "const": "failed" },
+                "reason": { "enum": ["refused", "closed"] }
+              }
+            }
+          ]
         }
       ]
     },
-    "protocol": { "enum": ["dcs", "dextra", "dplus", "loopback"] }
+    "reflectorProtocol": { "enum": ["dcs", "dextra", "dplus", "loopback"] }
   }
 }

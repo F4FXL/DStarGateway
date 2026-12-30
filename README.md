@@ -26,6 +26,7 @@
   - [3.7. Configuring](#37-configuring)
     - [3.7.1. Dual stack](#371-dual-stack)
     - [3.7.2. Verify the running gateway](#372-verify-the-running-gateway)
+    - [3.7.3. DTG group calls](#373-dtg-group-calls)
   - [3.8. Updating host files](#38-updating-host-files)
 - [4. Dashboard](#4-dashboard)
 - [5. Contributing](#5-contributing)
@@ -425,6 +426,78 @@ To check the family used during a G2 call, capture traffic on both ports.
 sudo tcpdump -ni any 'udp port 40000 or udp port 9011'
 ```
 
+### 3.7.3. DTG group calls
+
+**Individual calls are currently not supported, still on the roadmap [#88](https://github.com/F4FXL/DStarGateway/issues/88).**
+
+Each configured DV module can send and receive group calls through its DTG v1
+server. The module also plays voice announcements and echo replies sent by
+the server. The network access lists in `[AccessControl]` apply to incoming
+DTG audio, including service replies. When using a whitelist, include the
+callsigns used by the server for these replies.
+
+The gateway opens an outbound UDP session from an ephemeral port per module.
+It uses the gateway's address bindings and IP preference, and resolves the
+server again on reconnect. A silent server triggers a new login after 30 seconds.
+Check the log for registration, password or version errors. These refusals
+stop retries until the gateway restarts.
+
+DTG is disabled by default. Configure up to four networks using `[DTG_1]` to
+`[DTG_4]` (or `[DTG 1]` to `[DTG 4]`). Each enabled network needs a unique
+name of 1–7 characters, a hostname or IP address and a password. The default
+UDP port is 30071. Set `dtg` in an existing repeater section to the number of
+a configured network, or use `0` to disable DTG on that module.
+If the selected network is disabled, the module starts without DTG and
+keeps its reflector settings. You can re-enable the network without editing
+the repeater section. A reference to a missing section remains an error.
+
+```ini
+[DTG_1]
+enabled=true
+name=HAMTHNG
+address=dtg.example.net
+port=30071
+password=replace-me
+
+[Repeater_1]
+# Keep the other repeater settings.
+dtg=1
+```
+
+**Keep the talkgroup number in URCALL for every over.** For example, on
+F5ZEE-C set RPT1 to `F5ZEE  C`, RPT2 to `F5ZEE  G` and URCALL to `208`.
+Use digits only, with spaces allowed on either side. Selecting a talkgroup
+keeps the reflector connected. Switch back to `CQCQCQ` to use it again.
+
+The gateway selects the route at the start of each transmission. If the
+session is down, wait for login and press PTT again. Restricted callers
+cannot transmit to DTG. Group calls never fall back to G2 or to a reflector
+and are kept off incoming reflector and dongle links.
+
+| URCALL | Destination or action |
+| --- | --- |
+| Numeric talkgroup | Send to the configured DTG server |
+| `4000` | Clear dynamic talkgroups and keep static subscriptions |
+| `4010` / `4011` | Announce static / dynamic talkgroups |
+| `9990` | Network echo test |
+| `CQCQCQ` | Use the current reflector link, if any |
+| `U` in position 8 | Unlink the reflector |
+| `E` in position 8 | Local echo test, if enabled |
+| Station callsign | G2 callsign routing via ircDDB |
+
+The numeric service codes above follow [HamThings](https://hamthings.it/wiki.html).
+The server manages subscriptions. Individual calls by callsign
+continue to use G2 via ircDDB.
+
+Local RF takes priority. DTG audio stays off reflector and dongle links.
+The gateway leaves overlapping network transmissions to the repeater
+controller, just as it does for G2 and reflectors.
+
+Every DTG voice packet carries a full header. If the first packets are lost
+or the module becomes available during a call, reception can start with the
+next voice frame. After two seconds without a frame, the gateway ends the
+DTG transmission on the repeater.
+
 ## 3.8. Updating host files
 
 Keep each protocol's `hostfileUrl` for TXT files. To download the shared
@@ -541,6 +614,7 @@ describes the schema and event tests.
 | DExtra | UDP | 30001 | 30001 |
 | DCS / XLX over DCS | UDP | 30051 | 30051 |
 | G2 voice | UDP | 40000 | 9011 |
+| DTG (outgoing) | UDP | 30071 | 30071 |
 | ircDDB (outgoing) | TCP | 9007 | 9007 |
 | APRS-IS (outgoing) | TCP | 14580 by default | 14580 by default |
 
@@ -555,7 +629,7 @@ A second PTT may be needed. Successful local binding alone does not establish
 external reachability.
 
 With `address6=::`, DStarGateway asks the OS to prefer a non-temporary
-IPv6 source for ircDDB TCP connections and for G2, DExtra and DPlus UDP
+IPv6 source for ircDDB TCP connections and for G2, DTG, DExtra and DPlus UDP
 sockets, including outgoing links. This reduces the risk of a peer sending
 its NAT Traversal probe to an old temporary address after the local address rotates.
 It applies even when `preferIPv6=false` and does not change system settings.
@@ -580,6 +654,7 @@ local tools cannot reach that socket.
 
 # 7. Version History
 ## 7.1. Version 1.1
+- [**Improvement**] Add optional [DTG group calls](#373-dtg-group-calls) on the HamThings network. ([#85](https://github.com/F4FXL/DStarGateway/issues/85))
 - [**Improvement**] Harden network parsing. Malformed packets will no longer crash the gateway easily. Thanks to @MW0MWZ ([#86](https://github.com/F4FXL/DStarGateway/issues/86))
 - [**Improvement**] Add MQTT support! DStargateway can now be used as a drop in replacement inside PiStar, providing all added functionality like messaging, seamless NAT Traversal, dual stack. ([#78](https://github.com/F4FXL/DStarGateway/issues/78))
 - [**Improvement**] Restore dummy repeater support ([#83](https://github.com/F4FXL/DStarGateway/issues/83))

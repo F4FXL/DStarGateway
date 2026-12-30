@@ -20,6 +20,8 @@
 #ifndef	RepeaterHandler_H
 #define	RepeaterHandler_H
 
+#include <memory>
+#include "DTGNetwork.h"
 #include "RepeaterProtocolHandler.h"
 #include "DExtraProtocolHandler.h"
 #include "DPlusProtocolHandler.h"
@@ -56,9 +58,8 @@
 #include "Defs.h"
 #include "ReadAPRSFrameCallback.h"
 #include "APRSUnit.h"
-
 #include "IPEndpoint.h"
-
+#include "DTGHandler.h"
 
 class CRepeaterHandler : public IRepeaterCallback, public IReflectorCallback, public ICCSCallback, public IReadAPRSFrameCallback {
 public:
@@ -87,6 +88,7 @@ public:
 	static void setBlackList(CCallsignList* list);
 	static void setRestrictList(CCallsignList* list);
 
+	void setDTG(const TDTG& network, GATEWAY_TYPE type, const std::string& version);
 	static void startup();
 
 	static bool getRepeater(unsigned int n, std::string& callsign, LINK_STATUS& linkStatus, std::string& linkCallsign);
@@ -186,6 +188,7 @@ private:
 	static CCallsignList*   m_restrictList;
 
 	// Repeater info
+	CDTGHandler*              m_dtg; // Owned by CDTGHandler until finalise().
 	unsigned int              m_index;
 	std::string                  m_rptCallsign;
 	std::string                  m_gwyCallsign;

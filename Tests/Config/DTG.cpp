@@ -84,12 +84,33 @@ TEST_F(DTGConfig, NetworkNumbersAndAliases)
 	EXPECT_EQ("Secret", network.password) << "Password case must be preserved.";
 }
 
+TEST_F(DTGConfig, IgnoreDisabledNetworkOnSelectedModule)
+{
+	for (const auto* settings : {"[DTG_1]\nenabled=false\n", "[DTG 1]\nEnabled=0\n", "[DTG_1]\nname=Unused\n"}) {
+		SCOPED_TRACE(settings);
+		writeConfig(std::string("dtg=1\nreflector=DCS208 C\nreflectorAtStartup=true\nreflectorReconnect=10\n") +
+		            settings + "[Repeater_2]\nenabled=true\ntype=hb\nband=C\nport=20012\ndtg=2\n"
+		            "[DTG_2]\nenabled=true\nname=Second\naddress=dtg.example.org\npassword=test\n");
+		CDStarGatewayConfig config(path);
+		ASSERT_TRUE(config.load()) << "A disabled network must not prevent gateway startup.";
+		ASSERT_EQ(2U, config.getRepeaterCount()) << "Both modules must remain active.";
+		TRepeater module{};
+		config.getRepeater(0U, module);
+		EXPECT_EQ(0U, module.dtg) << "Do not create a session for the disabled network.";
+		EXPECT_EQ("DCS208 C", module.reflector) << "Keep the configured reflector.";
+		EXPECT_TRUE(module.reflectorAtStartup) << "Keep automatic linking at startup.";
+		EXPECT_EQ(RECONNECT_10MINS, module.reflectorReconnect) << "Keep the reconnect interval.";
+		config.getRepeater(1U, module);
+		EXPECT_EQ(2U, module.dtg) << "The other module must keep its enabled network.";
+	}
+}
+
 TEST_F(DTGConfig, RejectInvalidModuleSelection)
 {
-	for (const auto* selection : {"dtg=1\n", "dtg=2\n[DTG_2]\nenabled=false\n", "dtg=5\n", "dtg=bad\n"}) {
+	for (const auto* selection : {"dtg=1\n", "dtg=5\n", "dtg=bad\n"}) {
 		writeConfig(selection);
 		CDStarGatewayConfig config(path);
-		EXPECT_FALSE(config.load()) << "An enabled module must select zero or an enabled network: " << selection;
+		EXPECT_FALSE(config.load()) << "Reject missing sections and invalid network numbers: " << selection;
 	}
 }
 

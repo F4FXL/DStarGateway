@@ -335,6 +335,58 @@ TEST_F(MQTTConnectionTest, DashboardRestoresBothModulesAfterLateConnection)
 		<< "A normal tick must not repeat the snapshot before shutdown.";
 }
 
+TEST_F(MQTTConnectionTest, DashboardRestoresDTGAndReflectorOnSameModule)
+{
+	CMQTTConnection client(config);
+	CMQTTEvents events(client);
+	client.start();
+	ASSERT_NO_FATAL_FAILURE(connectClient(client));
+	events.process();
+	std::string payload;
+	ASSERT_NO_FATAL_FAILURE(readPublication("json", false, payload));
+
+	events.onLinkEvent("F4FXL  B", LinkEvent::Established, LS_LINKED_DCS, "DCS208 B");
+	const nlohmann::json dcs{{"action", "linking"}, {"reason", "established"},
+		{"repeater", "F4FXL  B"}, {"protocol", "dcs"}, {"reflector", "DCS208 B"}};
+	ASSERT_NO_FATAL_FAILURE(expectLink("json", dcs));
+	ASSERT_NO_FATAL_FAILURE(expectLink("json/F4FXL/B", dcs));
+
+	nlohmann::json dtg{{"action", "linking"}, {"reason", "startup"},
+		{"repeater", "F4FXL  B"}, {"protocol", "dtg"}, {"reflector", "HAMTHNG"}};
+	events.onDTGEvent("F4FXL  B", DTGEvent::Startup, "HAMTHNG");
+	ASSERT_NO_FATAL_FAILURE(expectLink("json", dtg));
+	ASSERT_NO_FATAL_FAILURE(expectLink("json/F4FXL/B/dtg", dtg));
+
+	// A new broker session must restore both states, without replaying missed transitions.
+	client.stop();
+	close(peer);
+	peer = -1;
+	events.onDTGEvent("F4FXL  B", DTGEvent::Relinking, "HAMTHNG");
+	events.onDTGEvent("F4FXL  B", DTGEvent::Established, "HAMTHNG");
+	client.start();
+	ASSERT_NO_FATAL_FAILURE(connectClient(client));
+	events.process();
+	dtg["reason"] = "established";
+	ASSERT_NO_FATAL_FAILURE(expectLink("json", dtg));
+	ASSERT_NO_FATAL_FAILURE(expectLink("json/F4FXL/B", dcs));
+	ASSERT_NO_FATAL_FAILURE(expectLink("json/F4FXL/B/dtg", dtg));
+
+	events.onDTGEvent("F4FXL  B", DTGEvent::Relinking, "HAMTHNG");
+	dtg["action"] = "relinking";
+	dtg.erase("reason");
+	ASSERT_NO_FATAL_FAILURE(expectLink("json", dtg));
+	ASSERT_NO_FATAL_FAILURE(expectLink("json/F4FXL/B/dtg", dtg));
+
+	// Failures on the shared topic must still identify the DTG network.
+	for (DTGEvent event : {DTGEvent::Refused, DTGEvent::Closed}) {
+		events.onDTGEvent("F4FXL  B", event, "HAMTHNG");
+		dtg["action"] = "failed";
+		dtg["reason"] = event == DTGEvent::Refused ? "refused" : "closed";
+		ASSERT_NO_FATAL_FAILURE(expectLink("json", dtg));
+		ASSERT_NO_FATAL_FAILURE(expectLink("json/F4FXL/B/dtg", dtg));
+	}
+}
+
 TEST_F(MQTTConnectionTest, DashboardPublishesLiveChangesOnBothTopics)
 {
 	CMQTTConnection client(config);

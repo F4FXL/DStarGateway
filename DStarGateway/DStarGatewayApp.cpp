@@ -42,6 +42,8 @@
 #include "IRCDDBClient.h"
 #include "Utils.h"
 #include "RepeaterProtocolHandlerFactory.h"
+#include "RepeaterHandler.h"
+#include "DStarDefines.h"
 #include "Log.h"
 #include "LogFileTarget.h"
 #include "LogConsoleTarget.h"
@@ -108,7 +110,7 @@ int main(int argc, char *argv[])
 		return 1;
 	}
 	if (network.ipMode == IPM_DUAL)
-		CLog::logInfo("Gateway.ipMode=dual: IPv6 enabled for DExtra, DPlus, DCS/XLX and G2");
+		CLog::logInfo("Gateway.ipMode=dual: IPv6 enabled for DExtra, DPlus, DCS/XLX, G2 and DTG");
 
 	TDaemon daemon;
 	config->getDaemon(daemon);
@@ -282,6 +284,8 @@ bool CDStarGatewayApp::createThread()
 	TDRats drats;
 	m_config->getDRats(drats);
 
+	const auto versionInfo = "linux_" + CVersionInfo::getProductName() + "-" + CVersionInfo::getLongVersion();
+
 	// Setup the repeaters
 	bool ddEnabled = false;
 	bool atLeastOneRepeater = false;
@@ -317,6 +321,18 @@ bool CDStarGatewayApp::createThread()
 								rptrConfig.band2,
 								rptrConfig.band3);
 
+		if (rptrConfig.dtg != 0U) {
+			std::string module = rptrConfig.callsign;
+			module.resize(LONG_CALLSIGN_LENGTH - 1U, ' ');
+			module += rptrConfig.band;
+			auto* repeater = CRepeaterHandler::findDVRepeater(module);
+			TDTG dtg;
+			if (repeater != nullptr && m_config->getDTG(rptrConfig.dtg, dtg))
+				repeater->setDTG(dtg, gatewayConfig.type, versionInfo);
+			else
+				CLog::logWarning("DTG: no DV module available for %s", module.c_str());
+		}
+
 		if(outgoingAprsWriter != nullptr)
 			outgoingAprsWriter->setPort(rptrConfig.callsign, rptrConfig.band, rptrConfig.frequency, rptrConfig.offset, rptrConfig.range, rptrConfig.latitude, rptrConfig.longitude, rptrConfig.agl);
 		if(incomingAprsWriter != nullptr)
@@ -336,14 +352,13 @@ bool CDStarGatewayApp::createThread()
 	CLog::logInfo("DD Mode enabled: %d", int(ddEnabled));
 
 	// Setup ircddb
-	auto ircddbVersionInfo = "linux_" + CVersionInfo::getProductName() + "-" + CVersionInfo::getLongVersion();
 	std::vector<CIRCDDB *> clients;
 	for(unsigned int i=0; i < m_config->getIrcDDBCount(); i++) {
 		CLog::logTrace("Adding Ircddb - CDStarGatewayApp::createThread - Ircddb  Idx %i - Thread ID %s", i, THREAD_ID_STR(std::this_thread::get_id()));
 		TircDDB ircDDBConfig;
 		m_config->getIrcDDB(i, ircDDBConfig);
 		CLog::logInfo("ircDDB Network %d set to %s user: %s, Quadnet %d", i + 1,ircDDBConfig.hostname.c_str(), ircDDBConfig.username.c_str(), ircDDBConfig.isQuadNet);
-		CIRCDDB * ircDDB = new CIRCDDBClient(ircDDBConfig.hostname, 9007U, ircDDBConfig.username, ircDDBConfig.password, ircddbVersionInfo, network.address4, network.address6, network.preferIPv6, ircDDBConfig.isQuadNet);
+		CIRCDDB * ircDDB = new CIRCDDBClient(ircDDBConfig.hostname, 9007U, ircDDBConfig.username, ircDDBConfig.password, versionInfo, network.address4, network.address6, network.preferIPv6, ircDDBConfig.isQuadNet);
 		clients.push_back(ircDDB);
 	}
 	CLog::logTrace("Added Ircddb - CDStarGatewayApp::createThread - Ircddb  Count %i - Thread ID %s", clients.size(), THREAD_ID_STR(std::this_thread::get_id()));
