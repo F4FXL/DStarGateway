@@ -1,0 +1,36 @@
+.\" Copyright (c) 2026 by Geoffrey Merck F4FXL / KC3FRA
+.\" SPDX-License-Identifier: GPL-2.0-or-later
+.TH DGWTEXTTRANSMIT 1 "December 2026" "DStarGateway"
+.SH NAME
+dgwtexttransmit \- send a short text message through a local D-STAR repeater
+.SH SYNOPSIS
+.B dgwtexttransmit
+.I repeater
+.B \-text
+.I message
+.br
+.B dgwtexttransmit
+.I repeater
+.B \-file
+.I file
+.SH DESCRIPTION
+.B dgwtexttransmit
+sends a message as D-STAR slow data to the local G2 gateway
+at 127.0.0.1 on UDP port 40000.
+Run it on the gateway host.
+Use underscores for spaces in the repeater callsign or quote the callsign.
+The message is padded or truncated to 20 bytes.
+.SH OPTIONS
+.TP
+.BI \-text " message"
+Send the specified text.
+.TP
+.BI \-file " file"
+Read the first line of the specified file.
+.SH EXAMPLES
+.nf
+dgwtexttransmit F4ABC__B \-text "Club meeting at 8"
+.fi
+.SH SEE ALSO
+.BR dgwvoicetransmit (1),
+.BR dstargateway (1)

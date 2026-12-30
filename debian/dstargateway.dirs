@@ -1,0 +1,3 @@
+etc/dstargateway/hostsfiles.d
+var/lib/dstargateway
+var/log/dstargateway

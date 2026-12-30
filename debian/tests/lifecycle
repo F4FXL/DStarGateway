@@ -1,0 +1,138 @@
+#!/bin/sh
+# Copyright (c) 2026 by Geoffrey Merck F4FXL / KC3FRA
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Run only in a clean, disposable Debian chroot, container or VM (see README.tests).
+set -eu
+
+fail() {
+	echo "Lifecycle test failed: $*" >&2
+	exit 1
+}
+
+check_mode() {
+	actual=$(stat -c '%U:%G %a' "$1")
+	[ "$actual" = "$2" ] || fail "$1 has $actual, expected $2"
+}
+
+if [ "$(id -u)" != 0 ] || [ "$#" != 2 ] || [ "$1" != --disposable ]; then
+	fail "Run as root in a disposable test system with --disposable PACKAGE.deb"
+fi
+deb=$(realpath "$2")
+[ "$(dpkg-deb -f "$deb" Package)" = dstargateway ] || fail "Wrong package"
+version=$(dpkg-deb -f "$deb" Version)
+command -v systemctl >/dev/null || fail "Install systemd in the test system"
+cfg=/etc/dstargateway
+units="dstargateway dgwtimeserver"
+
+# Never remove an existing installation or reuse a station's service account.
+if dpkg-query -W dstargateway >/dev/null 2>&1 || getent passwd dstar || getent group dstar; then
+	fail "DStarGateway or dstar already exists"
+fi
+for path in "$cfg" /var/lib/dstargateway /var/log/dstargateway /run/dstargateway; do
+	if [ -e "$path" ] || [ -L "$path" ]; then
+		fail "$path already exists"
+	fi
+done
+for name in $units; do
+	if command -v "$name" >/dev/null || [ -e "/etc/systemd/system/$name.service" ] ||
+	   [ -e "/usr/local/lib/systemd/system/$name.service" ] || [ -e "/usr/lib/systemd/system/$name.service" ]; then
+		fail "$name already installed"
+	fi
+done
+
+# Use a lower version of the same payload to exercise dpkg's upgrade path
+# even before the first release. Install the original artifact second.
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+dpkg-deb -R "$deb" "$work/old"
+sed -i '/^Version:/s/$/~test1/' "$work/old/DEBIAN/control"
+dpkg-deb -Znone -b "$work/old" "$work/old.deb"
+
+# Exercise the real units without contacting DNS, reflectors or RF hardware.
+if [ -d /run/systemd/system ]; then
+	for name in $units; do
+		dir=/run/systemd/system/$name.service.d
+		mkdir "$dir"
+		printf '[Service]\nExecStartPre=\nExecStart=\nExecStart=/bin/sleep infinity\n' > "$dir/test.conf"
+	done
+else
+	echo "SKIP: no running systemd, service start/restart/stop checks omitted"
+fi
+
+echo "Installing $version~test1"
+# Let APT resolve the package's actual runtime dependencies on this suite.
+# Allow the _apt user to read the archive without listing the work directory.
+chmod 0711 "$work"
+chmod 0644 "$work/old.deb"
+apt-get -y --no-install-recommends install "$work/old.deb"
+[ "$(dpkg-query -W -f='${Version}' dstargateway)" = "$version~test1" ] || fail "Wrong initial version"
+[ "$(id -gn dstar)" = dstar ] || fail "Wrong primary group"
+uid=$(id -u dstar)
+if [ "$uid" -eq 0 ] || [ "$uid" -ge 1000 ]; then
+	fail "Expected a system account"
+fi
+for name in $units dgwremotecontrol; do
+	check_mode "$cfg/$name.cfg" 'root:dstar 640'
+done
+for dir in /var/lib/dstargateway /var/log/dstargateway /run/dstargateway; do
+	check_mode "$dir" 'dstar:dstar 750'
+done
+sed -n '/^\[MQTT\]/,/^\[/p' "$cfg/dstargateway.cfg" | grep -qx 'enabled=false' ||
+	fail "MQTT should be disabled by default"
+for name in $units; do
+	grep -Fxq "ExecStart=/usr/bin/$name $cfg/$name.cfg" "/usr/lib/systemd/system/$name.service" ||
+		fail "Wrong command for $name"
+	[ "$(systemctl is-enabled "$name.service")" = disabled ] || fail "$name enabled on install"
+	if [ -d /run/systemd/system ]; then
+		[ "$(systemctl is-active "$name.service")" = inactive ] || fail "$name started on install"
+	fi
+done
+
+# Keep one unit active and the other inactive to distinguish try-restart from restart.
+if [ -d /run/systemd/system ]; then
+	systemctl start dstargateway.service
+	before=$(systemctl show -p InvocationID --value dstargateway.service)
+	[ -n "$before" ] || fail "Missing invocation ID"
+fi
+echo '# Local configuration' >> "$cfg/dstargateway.cfg"
+cp "$cfg/dstargateway.cfg" "$work/local.cfg"
+rm "$cfg/dgwremotecontrol.cfg"
+dpkg-statoverride --add --update root root 0600 "$cfg/dgwtimeserver.cfg"
+echo 'DCS208 192.0.2.1' > "$cfg/hostsfiles.d/DCS_Hosts.txt"
+
+echo "Upgrading to $version"
+dpkg -i "$deb"
+[ "$(dpkg-query -W -f='${Version}' dstargateway)" = "$version" ] || fail "Wrong version"
+[ "$(id -u dstar)" = "$uid" ] || fail "Account changed on upgrade"
+cmp "$work/local.cfg" "$cfg/dstargateway.cfg"
+[ ! -e "$cfg/dgwremotecontrol.cfg" ] || fail "Deleted conffile restored"
+check_mode "$cfg/dgwtimeserver.cfg" 'root:root 600'
+dpkg-statoverride --remove "$cfg/dgwtimeserver.cfg"
+if [ -d /run/systemd/system ]; then
+	systemctl is-active --quiet dstargateway.service || fail "Gateway stopped on upgrade"
+	[ "$(systemctl show -p InvocationID --value dstargateway.service)" != "$before" ] ||
+		fail "Gateway not restarted"
+	[ "$(systemctl is-active dgwtimeserver.service)" = inactive ] || fail "Time server started"
+	systemctl start dgwtimeserver.service
+fi
+
+echo "Removing dstargateway"
+dpkg --remove dstargateway
+cmp "$work/local.cfg" "$cfg/dstargateway.cfg"
+for name in $units; do
+	[ ! -e "/usr/bin/$name" ] || fail "$name still installed"
+	if [ -d /run/systemd/system ]; then
+		[ "$(systemctl is-active "$name.service")" = inactive ] || fail "$name still running"
+		rm "/run/systemd/system/$name.service.d/test.conf"
+		rmdir "/run/systemd/system/$name.service.d"
+	fi
+done
+
+echo "Purging dstargateway"
+dpkg --purge dstargateway
+for name in $units dgwremotecontrol; do
+	[ ! -e "$cfg/$name.cfg" ] || fail "$name.cfg survived purge"
+done
+[ "$(id -u dstar)" = "$uid" ] || fail "Account lost on purge"
+grep -Fxq 'DCS208 192.0.2.1' "$cfg/hostsfiles.d/DCS_Hosts.txt" || fail "Local hosts lost"
+echo "DStarGateway package lifecycle passed"

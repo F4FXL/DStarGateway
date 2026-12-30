@@ -1,0 +1,35 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: DStarGateway
+Source: https://github.com/F4FXL/DStarGateway
+Comment: The initial Debian packaging proposal was contributed by Karel
+ Kadlec in https://github.com/F4FXL/DStarGateway/pull/72.
+
+Files: *.cpp *.h *.py *.cfg *.service *.md *.json Makefile */Makefile debian/*
+       .circleci/config.yml .gitignore Tests/HostsFilesManager/*/*.txt
+Copyright: 2006-2020 Jonathan Naylor G4KLX
+           2010-2011 Michael Dirska DL1BFF
+           2011 DV Developer Group DJ0ABR
+           2017-2018 Thomas A. Early N7TAE
+           2021-2026 Geoffrey Merck F4FXL / KC3FRA and contributors
+License: GPL-2+
+
+Files: BaseCommon/SHA256.cpp BaseCommon/SHA256.h
+Copyright: 2005, 2006, 2008, 2009 Free Software Foundation, Inc.
+           2011 Jonathan Naylor G4KLX
+           2017 Thomas A. Early N7TAE
+           2021 Geoffrey Merck F4FXL / KC3FRA
+License: GPL-2+
+
+License: GPL-2+
+ This program is free software. You can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by
+ the Free Software Foundation, either version 2 of the License, or
+ (at your option) any later version.
+ .
+ This program is distributed in the hope that it will be useful,
+ but WITHOUT ANY WARRANTY, without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ GNU General Public License for more details.
+ .
+ On Debian systems, the full text of the GNU General Public License
+ version 2 can be found in /usr/share/common-licenses/GPL-2.
