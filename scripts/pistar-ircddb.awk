@@ -53,6 +53,10 @@ function fail(message) {
         fail("Set IPMode=dual before installing")
     if (section ~ /^\[(general|gateway)\]$/ && key == "callsign")
         gatewayCall = baseCall(value)
+    if (section ~ /^\[repeater[ _]1\]$/ && value ~ /^[+-]?0+([.]0+)?$/) {
+        if (key == "latitude") zeroLatitude = NR
+        if (key == "longitude") zeroLongitude = NR
+    }
     if (section == "[aprs]" && key ~ /^(enabled|hostname|port|password)$/) {
         if (aprsLine[key]) fail("Duplicate APRS key")
         aprsLine[key] = NR
@@ -164,6 +168,12 @@ END {
     } else if (!unused) fail("No free ircDDB section. Configure IPv6 QuadNet manually.")
 
     configureAPRS()
+
+    # Empty coordinates inherit the gateway position. Either zero alone is valid.
+    if (zeroLatitude && zeroLongitude) {
+        replaceValue(zeroLatitude, "")
+        replaceValue(zeroLongitude, "")
+    }
 
     # Pi-Star uses MQTT and does not provision a gateway log directory.
     if (fileLevel) replaceValue(fileLevel, "none")

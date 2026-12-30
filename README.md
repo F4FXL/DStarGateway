@@ -303,7 +303,7 @@ legacy Raspberry Pi OS image, skip this target.
    is stored in plain text in `DStarGateway.ini`. Redact it before sharing
    the configuration.
 
-5. Restart Pi-Star MCP when the hotspot is idle to load the new binary.
+1. Restart Pi-Star MCP when the hotspot is idle to load the new binary.
    The installer leaves the running gateway alone. MCP also manages
    MMDVM-Host and Mosquitto, so the restart may briefly interrupt them.
 
@@ -785,7 +785,8 @@ local tools cannot reach that socket.
 
 # 7. Version History
 ## 7.1. Version 1.1
-- [**Improvement**] Add optional [DTG group calls](#373-dtg-group-calls) on the HamThings network. ([#85](https://github.com/F4FXL/DStarGateway/issues/85))
+- [**Improvement**] Add easy PiStar OS drop in installer ([#90](https://github.com/F4FXL/DStarGateway/issues/90))
+- [**Improvement**] Add [DTG group calls](#373-dtg-group-calls) on the HamThings network. ([#85](https://github.com/F4FXL/DStarGateway/issues/85))
 - [**Improvement**] Harden network parsing. Malformed packets will no longer crash the gateway easily. Thanks to @MW0MWZ ([#86](https://github.com/F4FXL/DStarGateway/issues/86))
 - [**Improvement**] Add MQTT support! DStargateway can now be used as a drop in replacement inside PiStar, providing all added functionality like messaging, seamless NAT Traversal, dual stack. ([#78](https://github.com/F4FXL/DStarGateway/issues/78))
 - [**Improvement**] Restore dummy repeater support ([#83](https://github.com/F4FXL/DStarGateway/issues/83))
