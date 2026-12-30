@@ -26,7 +26,7 @@ endif
 
 # The upstream install target creates users and enables services on the host.
 override_dh_auto_install:
-	# Generate Debian conffiles from the upstream examples, leaving Pi-Star defaults intact.
+	# Generate Debian conffiles from the upstream examples
 	sed -e 's|^data=.*|data=/usr/share/dstargateway/|' \
 	    -e 's|^downloadedHostsFiles=.*|downloadedHostsFiles=/var/lib/dstargateway/|' \
 	    -e 's|^customHostsfiles=.*|customHostsfiles=$(config_dir)/hostsfiles.d/|' \

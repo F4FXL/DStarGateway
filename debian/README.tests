@@ -1,0 +1,55 @@
+DStarGateway package lifecycle test
+===================================
+
+Local test on Debian
+--------------------
+
+Run from the source directory. Build as a normal user. Only the test
+launcher and installation of mmdebstrap require root privileges.
+
+    sudo apt install mmdebstrap
+    dpkg-buildpackage -us -uc -b -j2
+    sudo debian/tests/run-chroot
+
+Debian places build products in the parent directory. The launcher selects
+../dstargateway_<version>_<architecture>.deb using debian/changelog and the
+native dpkg architecture. To test a different build, pass one trusted .deb
+as an argument. Never use an untrusted package or checkout as root.
+
+By default the launcher uses VERSION_CODENAME from the Debian host.
+When testing a package built elsewhere or when the codename is absent,
+specify the Debian suite used for the build, for example
+
+    sudo debian/tests/run-chroot --suite forky
+
+APT resolves runtime dependencies from the package itself. A binary built
+against a newer library may need rebuilding on the target Debian release.
+
+mmdebstrap downloads a minimal Debian system,
+runs the test in a temporary chroot and discards it afterwards. No VM or
+container daemon is needed. A warning about hostsfiles.d being non-empty
+on purge is expected because the test leaves a local Hosts file there.
+
+The first installation uses a copy with a lower version. The upgrade uses
+the original package. This tests local changes to conffiles with unchanged
+upstream defaults. It does not test migration from an older config format.
+
+CI and optional systemd tests
+-----------------------------
+
+Only run lifecycle directly in a clean, disposable Debian environment
+matching the build suite.
+It installs, upgrades, removes and purges the package. Discard the system
+after each run, even on failure. Never run lifecycle directly on a station.
+
+In a fresh CI container or VM with the package copied to /tmp, run as root
+
+    apt-get update
+    apt-get install -y --no-install-recommends systemd
+    sh debian/tests/lifecycle --disposable /tmp/dstargateway.deb
+
+Without a running systemd, the test checks unit files and their disabled
+state but skips live service checks. On a VM booted with systemd, allow
+package scripts to manage services. Temporary drop-ins clear the DNS check
+and run sleep instead of the two daemons to test restart and stop behaviour
+without contacting radio networks.
