@@ -82,8 +82,11 @@ All the features found in ircddbGateway are supposed to be working. Except the o
 
 # 3. Building and installing
 
-On Debian Trixie or Forky, see the [Debian package guide](docs/Debian.md)
-to install a CircleCI build or build your own `.deb`. The package uses
+**Development builds** from the `develop` branch are available for
+[Debian Trixie (amd64)](https://github.com/F4FXL/DStarGateway/releases/download/develop-debs/dstargateway_trixie_amd64.deb)
+and [Debian Forky (amd64)](https://github.com/F4FXL/DStarGateway/releases/download/develop-debs/dstargateway_forky_amd64.deb).
+See the [Debian package guide](docs/Debian.md) for installation, upgrades
+and local builds. The package uses
 `/etc/dstargateway/` and leaves both services disabled on first installation.
 
 For a manual build, install the tools and libraries for your distribution,

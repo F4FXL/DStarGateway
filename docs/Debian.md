@@ -9,8 +9,15 @@ grep '^VERSION_CODENAME=' /etc/os-release
 dpkg --print-architecture
 ```
 
-Open the [CircleCI pipeline](https://app.circleci.com/pipelines/github/F4FXL/DStarGateway?filter=all)
-for the commit you want. In a successful workflow, open **Artifacts** in
+Download the latest validated `develop` build for
+[Debian Trixie (amd64)](https://github.com/F4FXL/DStarGateway/releases/download/develop-debs/dstargateway_trixie_amd64.deb)
+and [Debian Forky (amd64)](https://github.com/F4FXL/DStarGateway/releases/download/develop-debs/dstargateway_forky_amd64.deb).
+Check the [prerelease notes](https://github.com/F4FXL/DStarGateway/releases/tag/develop-debs)
+for the source commit. These links track development builds and can change
+even when the Debian version stays the same.
+
+For a specific commit, open the [CircleCI pipeline](https://app.circleci.com/pipelines/github/F4FXL/DStarGateway?filter=all)
+and select the corresponding workflow. Open **Artifacts** in
 the test job for your release.
 
 | Debian release | Job | Artifact directory |
@@ -18,7 +25,7 @@ the test job for your release.
 | Trixie | `trixie_test_package` | `trixie/` |
 | Forky | `forky_test_package` | `forky/` |
 
-Download `dstargateway_<version>_<architecture>.deb`. The two jobs can
+Download `dstargateway_<version>_<architecture>.deb`. The two CircleCI jobs can
 produce identical filenames with different library dependencies. Keep the
 downloads in separate directories. The `dstargateway-dbgsym` package is
 for debugging. The `.changes` and `.buildinfo` files describe the build.
@@ -126,3 +133,26 @@ Only use trusted packages and source trees. Never run `debian/tests/lifecycle`
 directly on a station. The chroot skips live systemd service checks.
 See [debian/README.tests](../debian/README.tests) for suite selection,
 the expected non-empty directory warning and optional VM tests.
+
+## Publishing from CircleCI
+
+Only the upstream `develop` branch updates the rolling `develop-debs`
+prerelease. Reserve this mutable tag for these two packages.
+
+Each Debian lifecycle test runs as soon as its own build succeeds.
+On `develop`, a separate `publish_debian_packages` job waits for all 20
+build and test jobs to succeed. It reads both packages from the workflow
+workspace and skips commits superseded on `develop`. Only this job uses
+the release context. If publication fails, rerun the failed job while
+the workspace is still available.
+
+Before merging, create the CircleCI context `dstargateway-develop` for
+this project. Restrict its use to
+`pipeline.git.branch == "develop" and not job.ssh.enabled`. Set `DGW_RELEASE_TOKEN` in this context to a fine-grained
+GitHub token restricted to this repository with **Contents: Read and write**.
+Keep the token out of project-wide variables and protect the branch.
+
+The first successful publication creates the tag and both download links.
+Subsequent updates stage both files before renaming them. GitHub updates
+each asset separately. If a job is interrupted during replacement, check
+the tag, release notes and both filenames before retrying.

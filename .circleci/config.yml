@@ -169,6 +169,23 @@ jobs:
           path: /tmp/validated
           destination: "<< parameters.suite >>"
 
+  publish_debian_packages:
+    docker:
+      - image: debian:trixie-slim
+    steps:
+      - run:
+          name: Install publishing tools
+          command: |
+            apt-get update
+            apt-get install -y --no-install-recommends ca-certificates git openssh-client python3 tar gzip
+      - checkout
+      # Both build jobs persisted their packages in separate suite directories.
+      - attach_workspace:
+          at: /tmp/packages
+      - run:
+          name: Publish the validated Trixie and Forky packages
+          command: python3 .circleci/publish_debs.py
+
 workflows:
   dstar-gateway-workflow:
     jobs:
@@ -202,3 +219,30 @@ workflows:
           name: forky_test_package
           suite: forky
           requires: [forky_build_package]
+      - publish_debian_packages:
+          context: dstargateway-develop
+          serial-group: << pipeline.project.slug >>/develop-debs
+          filters:
+            branches:
+              only: develop
+          requires:
+            - resolute_build_debug
+            - resolute_build_debug_mqtt
+            - resolute_build_debug_gps
+            - resolute_build_debug_gps_mqtt
+            - resolute_build_release
+            - resolute_build_release_mqtt
+            - resolute_build_release_gps
+            - resolute_build_release_gps_mqtt
+            - alpine_build_debug
+            - alpine_build_debug_mqtt
+            - alpine_build_debug_gps
+            - alpine_build_debug_gps_mqtt
+            - alpine_build_release
+            - alpine_build_release_mqtt
+            - alpine_build_release_gps
+            - alpine_build_release_gps_mqtt
+            - trixie_build_package
+            - forky_build_package
+            - trixie_test_package
+            - forky_test_package
