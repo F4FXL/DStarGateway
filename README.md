@@ -511,7 +511,11 @@ I Use [Git flow](https://danielkummer.github.io/git-flow-cheatsheet/) as my work
 
 [CircleCI](https://app.circleci.com/pipelines/github/F4FXL/DStarGateway?filter=all)
 builds and tests all eight combinations of debug or release, GPSD and MQTT
-on both Ubuntu 20.04 and Alpine Linux 3.24. See the [CI configuration](.circleci/config.yml)
+on both Ubuntu 26.04 LTS and Alpine Linux 3.24.
+Separate jobs build Debian packages for Trixie and Forky, run Lintian and
+test installation, upgrade, removal and purge in a fresh container of the
+same suite. The test jobs retain successful builds as artifacts.
+See the [CI configuration](.circleci/config.yml)
 and [local test instructions](#352-running-tests). The [MQTT guide](docs/MQTT.md#15-testing)
 describes the schema and event tests.
 
