@@ -1,7 +1,7 @@
 version: 2.1
 
 jobs:
-  focal_build:
+  resolute_build:
     parameters: &build_parameters
       debug:
         type: integer
@@ -9,34 +9,45 @@ jobs:
         type: integer
       mqtt:
         type: integer
-    docker:
-      - image: cimg/base:stable-20.04
+    machine:
+      image: ubuntu-2604:current
     environment: &build_environment
       ENABLE_DEBUG: "<< parameters.debug >>"
       USE_GPSD: "<< parameters.gpsd >>"
       USE_MQTT: "<< parameters.mqtt >>"
     steps:
+      - run:
+          name: Check IPv6
+          command: |
+            cat /proc/sys/net/ipv6/conf/all/disable_ipv6
+            cat /proc/sys/net/ipv6/conf/lo/disable_ipv6
+            cat /proc/net/if_inet6
+            cat /etc/hosts
       - checkout
       - run:
           name: Install dependencies
           command: |
-            packages=(libgtest-dev libgmock-dev libcurl4-openssl-dev libboost-dev nlohmann-json3-dev)
+            packages=(build-essential libgtest-dev libgmock-dev libcurl4-openssl-dev libboost-dev nlohmann-json3-dev)
             if [ "$USE_GPSD" = 1 ]; then packages+=(libgps-dev); fi
-            if [ "$USE_MQTT" = 1 ]; then packages+=(libmosquitto-dev python3-venv); fi
+            if [ "$USE_MQTT" = 1 ]; then packages+=(libmosquitto-dev python3-venv python3-jsonschema); fi
             sudo apt-get update
             sudo apt-get -y install "${packages[@]}"
-            if [ "$USE_MQTT" = 1 ]; then
-              # Ubuntu Focal ships jsonschema 3.2 without Draft 2020-12.
-              python3 -m venv "$HOME/mqtt-tests"
-              "$HOME/mqtt-tests/bin/python" -m pip install 'jsonschema==4.23.0'
-            fi
       - run: &build
           name: Build
           command: make all tests -j3
       - run:
           name: Run tests
           command: |
-            if [ "$USE_MQTT" = 1 ]; then source "$HOME/mqtt-tests/bin/activate"; fi
+            # The VM maps ::1 to ip6-localhost but may omit localhost.
+            if ! grep -Eq '^::1[[:space:]]+([^#[:space:]]+[[:space:]]+)*localhost([[:space:]]|$)' /etc/hosts; then
+              echo '::1 localhost' | sudo tee -a /etc/hosts
+            fi
+            export RESOLV_MULTI=on
+            if [ "$USE_MQTT" = 1 ]; then
+              # Use Ubuntu's jsonschema even when the VM defaults to another Python.
+              /usr/bin/python3 -m venv --system-site-packages --without-pip "$HOME/mqtt-tests"
+              source "$HOME/mqtt-tests/bin/activate"
+            fi
             make run-tests
 
   alpine_build:
@@ -46,6 +57,13 @@ jobs:
       - image: alpine:3.24
     environment: *build_environment
     steps:
+      - run:
+          name: Check IPv6
+          command: |
+            cat /proc/sys/net/ipv6/conf/all/disable_ipv6
+            cat /proc/sys/net/ipv6/conf/lo/disable_ipv6
+            cat /proc/net/if_inet6
+            cat /etc/hosts
       - run:
           name: Install checkout tools
           shell: /bin/sh -e
@@ -64,17 +82,121 @@ jobs:
           name: Run tests
           command: make run-tests
 
+  debian_build_package:
+    parameters: &debian_parameters
+      suite:
+        type: enum
+        enum: [trixie, forky]
+    docker: &debian_image
+      - image: debian:<< parameters.suite >>-slim
+    environment: &debian_environment
+      DEBIAN_FRONTEND: noninteractive
+      SUITE: "<< parameters.suite >>"
+    steps:
+      - run:
+          name: Check IPv6
+          command: |
+            cat /proc/sys/net/ipv6/conf/all/disable_ipv6
+            cat /proc/sys/net/ipv6/conf/lo/disable_ipv6
+            cat /proc/net/if_inet6
+            cat /etc/hosts
+      - run:
+          name: Install checkout tools
+          command: |
+            apt-get update
+            apt-get install -y --no-install-recommends ca-certificates git openssh-client tar gzip
+      - checkout
+      - run:
+          name: Install build dependencies from debian/control
+          command: |
+            apt-get install -y --no-install-recommends build-essential lintian
+            apt-get build-dep -y --no-install-recommends ./
+      - run:
+          name: Build Debian packages and run the upstream tests
+          environment:
+            DSTARGW_TEST_DUALSTACK_HOST: dualstack.test
+            RESOLV_MULTI: "on"
+          command: |
+            # The runner may only map localhost to IPv4. Test name resolution
+            # offline, even when the container has no IPv6 interface.
+            printf '127.0.0.1 %s\n::1 %s\n' "$DSTARGW_TEST_DUALSTACK_HOST" "$DSTARGW_TEST_DUALSTACK_HOST" >> /etc/hosts
+            dpkg-buildpackage -us -uc -b -j3
+      - run:
+          name: Check binary packages with Lintian
+          command: lintian --allow-root --fail-on error -I ../dstargateway_*.changes
+      - run:
+          name: Stage packages and lifecycle test for this suite
+          command: |
+            dest="/tmp/packages/$SUITE"
+            mkdir -p "$dest"
+            cp ../dstargateway_*.deb ../dstargateway-dbgsym_*.deb "$dest/"
+            cp ../dstargateway_*.buildinfo ../dstargateway_*.changes "$dest/"
+            cp debian/tests/lifecycle "$dest/"
+      - persist_to_workspace:
+          root: /tmp/packages
+          paths:
+            - "<< parameters.suite >>"
+
+  debian_test_package:
+    parameters: *debian_parameters
+    docker: *debian_image
+    environment: *debian_environment
+    steps:
+      - run:
+          name: Check IPv6
+          command: |
+            cat /proc/sys/net/ipv6/conf/all/disable_ipv6
+            cat /proc/sys/net/ipv6/conf/lo/disable_ipv6
+            cat /proc/net/if_inet6
+            cat /etc/hosts
+      - attach_workspace:
+          at: /tmp/packages
+      - run:
+          name: Install test prerequisites
+          command: |
+            apt-get update
+            apt-get install -y --no-install-recommends systemd
+      - run:
+          name: Test installation, upgrade, removal and purge
+          command: |
+            cd "/tmp/packages/$SUITE"
+            sh lifecycle --disposable ./dstargateway_*.deb
+            # CircleCI also collects artifacts after a failed step.
+            # Only stage packages that passed the entire lifecycle.
+            mkdir /tmp/validated
+            mv *.deb *.buildinfo *.changes /tmp/validated/
+      - store_artifacts:
+          path: /tmp/validated
+          destination: "<< parameters.suite >>"
+
+  publish_debian_packages:
+    docker:
+      - image: debian:trixie-slim
+    steps:
+      - run:
+          name: Install publishing tools
+          command: |
+            apt-get update
+            apt-get install -y --no-install-recommends ca-certificates git openssh-client python3 tar gzip
+      - checkout
+      # Both build jobs persisted their packages in separate suite directories.
+      - attach_workspace:
+          at: /tmp/packages
+      - run:
+          name: Publish the validated Trixie and Forky packages
+          command: python3 .circleci/publish_debs.py
+
 workflows:
   dstar-gateway-workflow:
     jobs:
-      - focal_build: {name: focal_build_debug, debug: 1, gpsd: 0, mqtt: 0}
-      - focal_build: {name: focal_build_debug_mqtt, debug: 1, gpsd: 0, mqtt: 1}
-      - focal_build: {name: focal_build_debug_gps, debug: 1, gpsd: 1, mqtt: 0}
-      - focal_build: {name: focal_build_debug_gps_mqtt, debug: 1, gpsd: 1, mqtt: 1}
-      - focal_build: {name: focal_build_release, debug: 0, gpsd: 0, mqtt: 0}
-      - focal_build: {name: focal_build_release_mqtt, debug: 0, gpsd: 0, mqtt: 1}
-      - focal_build: {name: focal_build_release_gps, debug: 0, gpsd: 1, mqtt: 0}
-      - focal_build: {name: focal_build_release_gps_mqtt, debug: 0, gpsd: 1, mqtt: 1}
+      - resolute_build: {name: resolute_build_debug, debug: 1, gpsd: 0, mqtt: 0}
+      - resolute_build: {name: resolute_build_debug_mqtt, debug: 1, gpsd: 0, mqtt: 1}
+      - resolute_build: {name: resolute_build_debug_gps, debug: 1, gpsd: 1, mqtt: 0}
+      - resolute_build: {name: resolute_build_debug_gps_mqtt, debug: 1, gpsd: 1, mqtt: 1}
+      - resolute_build: {name: resolute_build_release, debug: 0, gpsd: 0, mqtt: 0}
+      - resolute_build: {name: resolute_build_release_mqtt, debug: 0, gpsd: 0, mqtt: 1}
+      - resolute_build: {name: resolute_build_release_gps, debug: 0, gpsd: 1, mqtt: 0}
+      - resolute_build: {name: resolute_build_release_gps_mqtt, debug: 0, gpsd: 1, mqtt: 1}
       - alpine_build: {name: alpine_build_debug, debug: 1, gpsd: 0, mqtt: 0}
       - alpine_build: {name: alpine_build_debug_mqtt, debug: 1, gpsd: 0, mqtt: 1}
       - alpine_build: {name: alpine_build_debug_gps, debug: 1, gpsd: 1, mqtt: 0}
@@ -83,3 +205,44 @@ workflows:
       - alpine_build: {name: alpine_build_release_mqtt, debug: 0, gpsd: 0, mqtt: 1}
       - alpine_build: {name: alpine_build_release_gps, debug: 0, gpsd: 1, mqtt: 0}
       - alpine_build: {name: alpine_build_release_gps_mqtt, debug: 0, gpsd: 1, mqtt: 1}
+      - debian_build_package:
+          name: trixie_build_package
+          suite: trixie
+      - debian_test_package:
+          name: trixie_test_package
+          suite: trixie
+          requires: [trixie_build_package]
+      - debian_build_package:
+          name: forky_build_package
+          suite: forky
+      - debian_test_package:
+          name: forky_test_package
+          suite: forky
+          requires: [forky_build_package]
+      - publish_debian_packages:
+          context: dstargateway-develop
+          serial-group: << pipeline.project.slug >>/develop-debs
+          filters:
+            branches:
+              only: develop
+          requires:
+            - resolute_build_debug
+            - resolute_build_debug_mqtt
+            - resolute_build_debug_gps
+            - resolute_build_debug_gps_mqtt
+            - resolute_build_release
+            - resolute_build_release_mqtt
+            - resolute_build_release_gps
+            - resolute_build_release_gps_mqtt
+            - alpine_build_debug
+            - alpine_build_debug_mqtt
+            - alpine_build_debug_gps
+            - alpine_build_debug_gps_mqtt
+            - alpine_build_release
+            - alpine_build_release_mqtt
+            - alpine_build_release_gps
+            - alpine_build_release_gps_mqtt
+            - trixie_build_package
+            - forky_build_package
+            - trixie_test_package
+            - forky_test_package

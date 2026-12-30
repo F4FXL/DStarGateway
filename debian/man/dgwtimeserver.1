@@ -1,0 +1,35 @@
+.\" Copyright (c) 2026 by Geoffrey Merck F4FXL / KC3FRA
+.\" SPDX-License-Identifier: GPL-2.0-or-later
+.TH DGWTIMESERVER 1 "December 2026" "DStarGateway"
+.SH NAME
+dgwtimeserver \- send periodic time announcements through a D-STAR gateway
+.SH SYNOPSIS
+.B dgwtimeserver
+.I config
+.br
+.B dgwtimeserver \-\-version
+.SH DESCRIPTION
+.B dgwtimeserver
+sends the time to the enabled repeater modules.
+Set the gateway callsign, address, language and announcement interval in
+.IR config .
+Intervals are 15, 30 or 60 minutes.
+Voice announcements include text.
+Select text mode to omit the audio.
+.PP
+The Debian service is disabled on installation.
+After configuring the station, run
+.BR "systemctl enable \-\-now dgwtimeserver.service" .
+.SH OPTIONS
+.TP
+.B \-\-version
+Print version information and exit.
+.SH FILES
+.TP
+.I /etc/dstargateway/dgwtimeserver.cfg
+Configuration used by the Debian service.
+.TP
+.I /usr/share/dstargateway/
+Voice recordings and indexes.
+.SH SEE ALSO
+.BR dstargateway (1)

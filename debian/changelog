@@ -1,0 +1,6 @@
+dstargateway (1.1~git20261229.ccb88468-1) UNRELEASED; urgency=medium
+
+  * Initial Debian packaging for DStarGateway.
+  * Thanks to Karel Kadlec for the original packaging proposal (PR #72).
+
+ -- Geoffrey Merck <debian@f4fxl.org>  Tue, 29 Dec 2026 18:00:00 +0100

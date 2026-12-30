@@ -1,0 +1,32 @@
+.\" Copyright (c) 2026 by Geoffrey Merck F4FXL / KC3FRA
+.\" SPDX-License-Identifier: GPL-2.0-or-later
+.TH DGWVOICETRANSMIT 1 "December 2026" "DStarGateway"
+.SH NAME
+dgwvoicetransmit \- send DVTOOL recordings through a local D-STAR repeater
+.SH SYNOPSIS
+.B dgwvoicetransmit
+.RB [ \-text " message" ]
+.RB [ \-dprs " data" ]
+.I repeater file
+.RI [ file ...]
+.SH DESCRIPTION
+.B dgwvoicetransmit
+sends one or more DVTOOL files in order to the local G2 gateway
+at 127.0.0.1 on UDP port 40000.
+Run it on the gateway host.
+Use underscores for spaces in the repeater callsign or quote the callsign.
+.SH OPTIONS
+.TP
+.BI \-text " message"
+Insert or replace the text carried in the slow data.
+.TP
+.BI \-dprs " data"
+Insert or replace D-PRS data.
+Supply an Icom-compatible payload without the callsign or checksum.
+.SH EXAMPLES
+.nf
+dgwvoicetransmit F4ABC__B intro.dvtool news.dvtool
+.fi
+.SH SEE ALSO
+.BR dgwtexttransmit (1),
+.BR dstargateway (1)

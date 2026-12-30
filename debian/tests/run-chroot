@@ -1,0 +1,59 @@
+#!/bin/sh
+# Copyright (c) 2026 by Geoffrey Merck F4FXL / KC3FRA
+# SPDX-License-Identifier: GPL-2.0-or-later
+set -eu
+
+usage() {
+	echo "Usage: sudo $0 [--suite SUITE] [PACKAGE.deb]" >&2
+	exit 1
+}
+
+if [ "${1:-}" = --suite ]; then
+	[ "$#" -ge 2 ] || usage
+	suite=$2
+	shift 2
+else
+	# Match a native Debian build. Testing and unstable may omit the codename.
+	. /etc/os-release
+	if [ "$ID" != debian ] || [ -z "${VERSION_CODENAME:-}" ]; then
+		echo "Specify the Debian suite used to build the package with --suite." >&2
+		usage
+	fi
+	suite=$VERSION_CODENAME
+fi
+case "$suite" in
+	''|[!a-z]*|*[!a-z0-9-]*) usage ;;
+esac
+if [ "$#" -gt 1 ] || [ "$(id -u)" != 0 ]; then
+	usage
+fi
+
+tests=$(dirname "$(realpath "$0")")
+arch=$(dpkg --print-architecture)
+if [ "$#" = 0 ]; then
+	# dh_builddeb writes to the parent of the source tree. Omit any epoch.
+	version=$(dpkg-parsechangelog -l"$tests/../changelog" -SVersion)
+	set -- "$tests/../../../dstargateway_${version#*:}_$arch.deb"
+fi
+if [ ! -f "$1" ]; then
+	echo "Package not found: $1" >&2
+	exit 1
+fi
+deb=$(realpath "$1")
+if [ "$(dpkg-deb -f "$deb" Package)" != dstargateway ] ||
+   [ "$(dpkg-deb -f "$deb" Architecture)" != "$arch" ]; then
+	echo "Expected a dstargateway package for $arch" >&2
+	exit 1
+fi
+
+echo "Testing $deb on Debian $suite"
+# Keep paths out of the hook source, including when the checkout contains spaces.
+export DGW_TEST_DEB="$deb" DGW_TEST_SCRIPT="$tests/lifecycle"
+# The hook shell expands these variables and receives the chroot as $1.
+# shellcheck disable=SC2016
+exec mmdebstrap --variant=minbase \
+	--include=systemd \
+	--customize-hook='cp "$DGW_TEST_DEB" "$1/tmp/dstargateway.deb"' \
+	--customize-hook='cp "$DGW_TEST_SCRIPT" "$1/tmp/lifecycle"' \
+	--customize-hook='chroot "$1" sh /tmp/lifecycle --disposable /tmp/dstargateway.deb' \
+	"$suite" /dev/null http://deb.debian.org/debian

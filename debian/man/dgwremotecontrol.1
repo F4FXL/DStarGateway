@@ -1,0 +1,44 @@
+.\" Copyright (c) 2026 by Geoffrey Merck F4FXL / KC3FRA
+.\" SPDX-License-Identifier: GPL-2.0-or-later
+.TH DGWREMOTECONTROL 1 "December 2026" "DStarGateway"
+.SH NAME
+dgwremotecontrol \- link or unlink a D-STAR repeater and a reflector
+.SH SYNOPSIS
+.B dgwremotecontrol
+.RB [ \-name " name" ]
+.I repeater
+.B link
+.I reconnect reflector
+.br
+.B dgwremotecontrol
+.RB [ \-name " name" ]
+.I repeater
+.B unlink
+.SH DESCRIPTION
+.B dgwremotecontrol
+sends a link or unlink request using the UDP or MQTT transport configured
+for the selected gateway.
+Use underscores for spaces in callsigns or quote the entire callsign.
+The module letter occupies the eighth position.
+.PP
+For a link request, set
+.I reconnect
+to
+.BR never ,
+.B fixed
+or a timeout in minutes (5, 10, 15, 20, 25, 30, 60, 90, 120 or 180).
+.SH OPTIONS
+.TP
+.BI \-name " name"
+Select a gateway by its configured name.
+The first gateway is used when this option is omitted.
+An unknown name is an error.
+.SH FILES
+.I /etc/dstargateway/dgwremotecontrol.cfg
+.SH EXAMPLES
+.nf
+dgwremotecontrol F4ABC__B link 30 DCS208_C
+dgwremotecontrol \-name hill_top F4ABC__B unlink
+.fi
+.SH SEE ALSO
+.BR dstargateway (1)
