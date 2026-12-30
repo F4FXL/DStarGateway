@@ -29,7 +29,7 @@ jobs:
           command: |
             packages=(build-essential libgtest-dev libgmock-dev libcurl4-openssl-dev libboost-dev nlohmann-json3-dev)
             if [ "$USE_GPSD" = 1 ]; then packages+=(libgps-dev); fi
-            if [ "$USE_MQTT" = 1 ]; then packages+=(libmosquitto-dev python3-jsonschema); fi
+            if [ "$USE_MQTT" = 1 ]; then packages+=(libmosquitto-dev python3-venv python3-jsonschema); fi
             sudo apt-get update
             sudo apt-get -y install "${packages[@]}"
       - run: &build
@@ -37,7 +37,18 @@ jobs:
           command: make all tests -j3
       - run:
           name: Run tests
-          command: make run-tests
+          command: |
+            # The VM maps ::1 to ip6-localhost but may omit localhost.
+            if ! grep -Eq '^::1[[:space:]]+([^#[:space:]]+[[:space:]]+)*localhost([[:space:]]|$)' /etc/hosts; then
+              echo '::1 localhost' | sudo tee -a /etc/hosts
+            fi
+            export RESOLV_MULTI=on
+            if [ "$USE_MQTT" = 1 ]; then
+              # Use Ubuntu's jsonschema even when the VM defaults to another Python.
+              /usr/bin/python3 -m venv --system-site-packages --without-pip "$HOME/mqtt-tests"
+              source "$HOME/mqtt-tests/bin/activate"
+            fi
+            make run-tests
 
   alpine_build:
     parameters: *build_parameters
