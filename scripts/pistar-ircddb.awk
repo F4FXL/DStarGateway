@@ -31,6 +31,10 @@ function fail(message) {
     if (line ~ /^\[/) {
         slot = 0
         section = line
+        if (section == "[aprs]") {
+            if (aprsSection) fail("Duplicate APRS section")
+            aprsSection = NR
+        }
         if (section == "[log]") {
             if (logSection) fail("Duplicate Log section")
             logSection = NR
@@ -47,6 +51,13 @@ function fail(message) {
     sub(/^[^=]*=[[:space:]]*/, "", value)
     if (section ~ /^\[(general|gateway)\]$/ && key == "ipmode" && value != "dual")
         fail("Set IPMode=dual before installing")
+    if (section ~ /^\[(general|gateway)\]$/ && key == "callsign")
+        gatewayCall = baseCall(value)
+    if (section == "[aprs]" && key ~ /^(enabled|hostname|port|password)$/) {
+        if (aprsLine[key]) fail("Duplicate APRS key")
+        aprsLine[key] = NR
+        aprs[key] = value
+    }
     if (section == "[paths]" && key == "data") {
         data = $0
         sub(/^[^=]*=[[:space:]]*/, "", data)
@@ -64,6 +75,67 @@ function fail(message) {
 }
 function replaceValue(n, value) {
     sub(/=[^#]*/, "=" value (index(lines[n], "#") ? " " : ""), lines[n])
+}
+function baseCall(call) {
+    sub(/[-[:space:]].*$/, "", call)
+    return tolower(call)
+}
+# Read only APRSGateway's own callsign and APRS-IS connection settings.
+# In particular, never take Password from the MQTT section.
+function readAPRS(path,    line, group, k, seenKey) {
+    while ((getline line < path) > 0) {
+        sub(/#.*/, "", line)
+        sub(/^[[:space:]]+/, "", line)
+        sub(/[[:space:]]+$/, "", line)
+        if (line ~ /^\[/) group = tolower(line)
+        if (!index(line, "=")) continue
+        k = tolower(line)
+        sub(/[[:space:]]*=.*/, "", k)
+        if (!(group == "[general]" && k == "callsign") &&
+            !(group == "[aprs-is]" && k ~ /^(server|port|password)$/)) continue
+        if (seenKey[k]++) return 0
+        sub(/^[^=]*=[[:space:]]*/, "", line)
+        source[k] = line
+    }
+    close(path)
+    return gatewayCall != "" && baseCall(source["callsign"]) == gatewayCall &&
+           source["password"] ~ /^[0-9]+$/ && length(source["password"]) <= 5 &&
+           source["password"] != "9999" &&
+           (source["server"] == "" || source["server"] ~ /^[a-zA-Z0-9.:-]+$/) &&
+           (source["port"] == "" || (source["port"] ~ /^[0-9]+$/ &&
+            source["port"] + 0 >= 1 && source["port"] + 0 <= 65535))
+}
+function setAPRS(key, value,    k) {
+    k = tolower(key)
+    if (aprs[k] != "") return
+    if (aprsLine[k]) replaceValue(aprsLine[k], value)
+    else additions = additions "\n" key "=" value
+}
+function configureAPRS(    pass, server, port) {
+    if (aprs["enabled"] ~ /^(0|false)$/) return
+    if (aprs["password"] != "") {
+        setAPRS("Enabled", "1")
+        return
+    }
+
+    if (aprsFile != "" && readAPRS(aprsFile)) {
+        pass = source["password"]
+        server = source["server"]
+        port = source["port"]
+    } else if (interactive) {
+        print "APRS-IS passcode (Enter to skip): " > "/dev/stderr"
+        if ((getline pass < "/dev/stdin") <= 0) pass = ""
+        if (pass != "" && (pass !~ /^[0-9]+$/ || length(pass) > 5))
+            fail("Invalid APRS-IS passcode. Enter up to five digits.")
+    }
+    if (pass == "") {
+        print "No APRS-IS passcode. APRS messaging will be unavailable." > "/dev/stderr"
+        return
+    }
+    setAPRS("Enabled", "1")
+    setAPRS("Hostname", server != "" ? server : "rotate.aprs2.net")
+    setAPRS("Port", port != "" ? port : "14580")
+    setAPRS("Password", pass)
 }
 END {
     if (failed) exit 1
@@ -91,12 +163,16 @@ END {
         if (!existing) replaceValue(pos[target,"hostname"], host)
     } else if (!unused) fail("No free ircDDB section. Configure IPv6 QuadNet manually.")
 
+    configureAPRS()
+
     # Pi-Star uses MQTT and does not provision a gateway log directory.
     if (fileLevel) replaceValue(fileLevel, "none")
     for (i = 1; i <= NR; i++) {
         print lines[i]
+        if (i == aprsSection && additions != "") print substr(additions, 2)
         if (i == logSection && !fileLevel) print "FileLevel=none"
     }
+    if (!aprsSection && additions != "") print "\n[APRS]" additions
     if (!logSection) print "\n[Log]\nFileLevel=none"
     if (!target) print "\n[IRCDDB " unused "]\nEnabled=1\nHostname=" host
 }

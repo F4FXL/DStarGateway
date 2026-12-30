@@ -284,10 +284,24 @@ legacy Raspberry Pi OS image, skip this target.
    including `Headers.log` and `Links.log`. It leaves the console and MQTT
    levels unchanged. No gateway log directory is required.
 
-   The installer updates the configuration, then
+  The installer updates the configuration, then
    atomically replaces the executable. If installation fails, it attempts
    to restore the previous files. Pi-Star keeps its own voice announcements, time
    announcements and host files.
+
+   **APRS <=> RSMS1A messaging** requires an APRS-IS passcode. The installer keeps
+   existing settings in `[APRS]` and respects `Enabled=0`. If the passcode
+   is missing, it checks `/etc/aprsclients/APRSGateway.ini` for the same
+   base callsign. It copies `Server`, `Port` and `Password` from `[APRS-IS]`
+   into missing `Hostname`, `Port` and `Password` settings in `DStarGateway.ini`.
+   This is a one-time copy. Later dashboard changes are not synchronized.
+
+   If no usable passcode is available, including the template value `9999`,
+   the installer prompts without echoing your input. Press Enter to skip
+   APRS messaging. Without a terminal, installation continues with a warning.
+   The default server is `rotate.aprs2.net` on TCP port `14580`. The passcode
+   is stored in plain text in `DStarGateway.ini`. Redact it before sharing
+   the configuration.
 
 5. Restart Pi-Star MCP when the hotspot is idle to load the new binary.
    The installer leaves the running gateway alone. MCP also manages
