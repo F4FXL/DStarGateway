@@ -31,6 +31,10 @@ function fail(message) {
     if (line ~ /^\[/) {
         slot = 0
         section = line
+        if (section == "[log]") {
+            if (logSection) fail("Duplicate Log section")
+            logSection = NR
+        }
         if (line ~ /^\[ircddb[ _][1-4]\]$/) {
             slot = substr(line, 9, 1) + 0
             if (seen[slot]++) fail("Duplicate ircDDB section")
@@ -48,6 +52,10 @@ function fail(message) {
         sub(/^[^=]*=[[:space:]]*/, "", data)
         sub(/#.*/, "", data)
         sub(/[[:space:]]+$/, "", data)
+    }
+    if (section == "[log]" && key == "filelevel") {
+        if (fileLevel) fail("Duplicate Log.FileLevel")
+        fileLevel = NR
     }
     if (!slot) next
     if (pos[slot,key]) fail("Duplicate ircDDB key")
@@ -82,6 +90,13 @@ END {
             replaceValue(pos[target,"enabled"], "1")
         if (!existing) replaceValue(pos[target,"hostname"], host)
     } else if (!unused) fail("No free ircDDB section. Configure IPv6 QuadNet manually.")
-    for (i = 1; i <= NR; i++) print lines[i]
+
+    # Pi-Star uses MQTT and does not provision a gateway log directory.
+    if (fileLevel) replaceValue(fileLevel, "none")
+    for (i = 1; i <= NR; i++) {
+        print lines[i]
+        if (i == logSection && !fileLevel) print "FileLevel=none"
+    }
+    if (!logSection) print "\n[Log]\nFileLevel=none"
     if (!target) print "\n[IRCDDB " unused "]\nEnabled=1\nHostname=" host
 }

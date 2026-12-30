@@ -368,12 +368,16 @@ legacy Raspberry Pi OS image, skip this target.
    one manually before retrying. Blank credentials use the gateway callsign
    and an empty password.
 
+   The installer sets `FileLevel=none` in `[Log]` to disable file logging,
+   including `Headers.log` and `Links.log`. It leaves the console and MQTT
+   levels unchanged. No gateway log directory is required.
+
    OpenRC stops the gateway while the binary and gateway language files
    are replaced. Host files, time announcements and service definitions
    stay in place. If installation or the initial service check fails after
    stopping, the script attempts to restore the previous installation.
 
-5. Check the version, dashboard, voice announcements and gateway log.
+5. Check the version, dashboard, voice announcements and MQTT logs.
    Look for separate IPv4 and IPv6 `TCP connected to` messages on the two
    QuadNet networks. Verify registration and make a G2 call in each direction.
    Allow outbound TCP 9007 and check UDP 9011 for IPv6 G2 and UDP 40000
