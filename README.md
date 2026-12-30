@@ -284,12 +284,26 @@ legacy Raspberry Pi OS image, skip this target.
    including `Headers.log` and `Links.log`. It leaves the console and MQTT
    levels unchanged. No gateway log directory is required.
 
-   The installer updates the configuration, then
+  The installer updates the configuration, then
    atomically replaces the executable. If installation fails, it attempts
    to restore the previous files. Pi-Star keeps its own voice announcements, time
    announcements and host files.
 
-5. Restart Pi-Star MCP when the hotspot is idle to load the new binary.
+   **APRS <=> RSMS1A messaging** requires an APRS-IS passcode. The installer keeps
+   existing settings in `[APRS]` and respects `Enabled=0`. If the passcode
+   is missing, it checks `/etc/aprsclients/APRSGateway.ini` for the same
+   base callsign. It copies `Server`, `Port` and `Password` from `[APRS-IS]`
+   into missing `Hostname`, `Port` and `Password` settings in `DStarGateway.ini`.
+   This is a one-time copy. Later dashboard changes are not synchronized.
+
+   If no usable passcode is available, including the template value `9999`,
+   the installer prompts without echoing your input. Press Enter to skip
+   APRS messaging. Without a terminal, installation continues with a warning.
+   The default server is `rotate.aprs2.net` on TCP port `14580`. The passcode
+   is stored in plain text in `DStarGateway.ini`. Redact it before sharing
+   the configuration.
+
+1. Restart Pi-Star MCP when the hotspot is idle to load the new binary.
    The installer leaves the running gateway alone. MCP also manages
    MMDVM-Host and Mosquitto, so the restart may briefly interrupt them.
 
@@ -771,7 +785,8 @@ local tools cannot reach that socket.
 
 # 7. Version History
 ## 7.1. Version 1.1
-- [**Improvement**] Add optional [DTG group calls](#373-dtg-group-calls) on the HamThings network. ([#85](https://github.com/F4FXL/DStarGateway/issues/85))
+- [**Improvement**] Add easy PiStar OS drop in installer ([#90](https://github.com/F4FXL/DStarGateway/issues/90))
+- [**Improvement**] Add [DTG group calls](#373-dtg-group-calls) on the HamThings network. ([#85](https://github.com/F4FXL/DStarGateway/issues/85))
 - [**Improvement**] Harden network parsing. Malformed packets will no longer crash the gateway easily. Thanks to @MW0MWZ ([#86](https://github.com/F4FXL/DStarGateway/issues/86))
 - [**Improvement**] Add MQTT support! DStargateway can now be used as a drop in replacement inside PiStar, providing all added functionality like messaging, seamless NAT Traversal, dual stack. ([#78](https://github.com/F4FXL/DStarGateway/issues/78))
 - [**Improvement**] Restore dummy repeater support ([#83](https://github.com/F4FXL/DStarGateway/issues/83))

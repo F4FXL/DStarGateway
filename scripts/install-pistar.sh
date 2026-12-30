@@ -19,6 +19,7 @@
 set -eu
 binary=/usr/bin/dstargateway
 config=/etc/dstarclients/DStarGateway.ini
+aprs=/etc/aprsclients/APRSGateway.ini
 data=/usr/share/dstarclients
 build=DStarGateway/dstargateway
 
@@ -35,7 +36,21 @@ fail() {
 
 backup=$(mktemp -d /root/dstargateway.XXXXXX)
 echo "Backup directory: $backup"
-awk -f scripts/pistar-ircddb.awk "$config" > "$backup/new.ini"
+[ -f "$aprs" ] && [ -r "$aprs" ] || aprs=""
+# Read any manual passcode directly from the terminal, never from argv.
+prepare_config() (
+    interactive=0
+    if [ -t 0 ]; then
+        saved=$(stty -g)
+        trap 'stty "$saved"' EXIT
+        trap 'exit 1' HUP INT TERM
+        stty -echo
+        interactive=1
+    fi
+    awk -v aprsFile="$aprs" -v interactive="$interactive" \
+        -f scripts/pistar-ircddb.awk "$config"
+)
+prepare_config > "$backup/new.ini"
 cp -p "$binary" "$backup/dstargateway"
 cp -p "$config" "$backup/DStarGateway.ini"
 
