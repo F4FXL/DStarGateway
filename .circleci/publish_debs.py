@@ -23,7 +23,7 @@ def managed_asset(name):
     if name in {f"dstargateway_{suite}_amd64.deb" for suite in SUITES}:
         return True
     match = re.fullmatch(
-        r"dstargateway_[0-9.]+~pre[0-9]+[+]git[0-9a-f]{8}-[0-9]+_([a-z0-9-]+)_([a-z0-9-]+)\.deb",
+        r"dstargateway_[0-9.]+-pre[0-9]+-git[0-9a-f]{8}-[0-9]+_([a-z0-9-]+)_([a-z0-9-]+)\.deb",
         name)
     return match is not None and match[1] in SUITES and match[2] in ARCHES
 
@@ -69,7 +69,10 @@ def packages(root=Path("/tmp/packages")):
                 raise ValueError(f"Unexpected filename in {package}")
             versions.add(version)
             # Only GitHub assets share one directory across distributions.
-            files[f"dstargateway_{version}_{suite}_{arch}.deb"] = package.read_bytes()
+            # GitHub can rewrite special characters. Keep the Debian version
+            # intact inside the package and use a portable download name.
+            asset_version = version.replace("~", "-").replace("+", "-")
+            files[f"dstargateway_{asset_version}_{suite}_{arch}.deb"] = package.read_bytes()
     if len(versions) != 1:
         raise ValueError("Debian package versions differ")
     return files, versions.pop()
@@ -103,7 +106,9 @@ def publish_tag(tag, sha, files, version):
     try:
         for name, content in files.items():
             asset = github("POST", path + "/assets?name=" + quote(name), content)
-            if asset["name"] != name or asset["state"] != "uploaded" or asset["size"] != len(content):
+            if asset["name"] != name:
+                raise RuntimeError(f"GitHub renamed {name!r} to {asset['name']!r}")
+            if asset["state"] != "uploaded" or asset["size"] != len(content):
                 raise RuntimeError("Incomplete upload of " + name)
         check_tag(tag, sha)
     except Exception:
@@ -125,7 +130,7 @@ def publish():
     if env.get("CIRCLE_BRANCH") != "develop":
         return
     files, version = packages()
-    if not all(managed_asset(name) and f"+git{sha[:8]}-" in name for name in files):
+    if not re.fullmatch(r"[0-9.]+~pre[0-9]+[+]git" + re.escape(sha[:8]) + r"-[0-9]+", version):
         raise ValueError("Unexpected development package version")
     if github("GET", "git/ref/heads/develop")["object"]["sha"] != sha:
         print("Skipping superseded develop build", sha)
@@ -175,7 +180,7 @@ def publish():
         for name, asset_id in staged.items():
             asset = github("PATCH", f"releases/assets/{asset_id}", {"name": name})
             if asset["name"] != name:
-                raise RuntimeError("Unexpected GitHub asset name for " + name)
+                raise RuntimeError(f"GitHub renamed {name!r} to {asset['name']!r}")
         if tag:
             github("PATCH", "git/refs/tags/" + TAG, {"sha": sha, "force": True})
             moved = True
