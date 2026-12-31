@@ -12,8 +12,8 @@ from urllib.parse import quote
 from urllib.request import Request, urlopen
 
 REPO = "F4FXL/DStarGateway"
-TAG = "develop-debs"
-TITLE = "DStarGateway develop — Debian"
+TAG = "development"
+TITLE = "DStarGateway – Development Build"
 SUITES = ("trixie", "forky")
 ARCHES = ("amd64", "arm64", "armhf")
 
@@ -136,11 +136,21 @@ def publish():
     release = lookup("releases/tags/" + TAG)
     tag = lookup("git/ref/tags/" + TAG)
     if bool(release) != bool(tag) or (tag and tag["object"]["type"] != "commit"):
-        raise RuntimeError("Check the existing develop-debs tag and release")
-    if not release:
-        release = github("POST", "releases", dict(metadata, draft=True))
-    if not release["prerelease"] or release["name"] not in (TITLE, TITLE + " amd64") or release["tag_name"] != TAG:
-        raise RuntimeError("Refusing to replace an unrelated release")
+        raise RuntimeError(f"Check the existing {TAG} tag and release")
+    if release:
+        if not release["prerelease"] or release["name"] != TITLE or release["tag_name"] != TAG:
+            raise RuntimeError("Refusing to replace an unrelated release")
+    else:
+        # Reuse the old prerelease. The final PATCH switches its tag only
+        # after all assets are ready. Leave the old Git ref untouched.
+        release = lookup("releases/tags/develop-debs")
+        if release:
+            old_titles = ("DStarGateway develop — Debian", "DStarGateway develop — Debian amd64")
+            if (not release["prerelease"] or release["draft"] or
+                    release["name"] not in old_titles or release["tag_name"] != "develop-debs"):
+                raise RuntimeError("Refusing to migrate an unrelated release")
+        else:
+            release = github("POST", "releases", dict(metadata, draft=True))
 
     path = f"releases/{release['id']}"
     old = {a["name"]: a["id"] for a in release["assets"] if managed_asset(a["name"])}

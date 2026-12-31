@@ -93,7 +93,8 @@ Choose one installation method. Each guide includes the commands for that system
 
 ## 3.1. Debian packages
 
-[Download the latest development packages](https://github.com/F4FXL/DStarGateway/releases/tag/develop-debs).
+Download packages from [GitHub Releases](https://github.com/F4FXL/DStarGateway/releases/).
+For the latest validated build of `develop`, look for **DStarGateway – Development Build**.
 [Choose a package](docs/Debian.md#choosing-a-package) for Debian Trixie or Forky
 using the architecture reported by `dpkg --print-architecture` (`amd64`, `arm64` or `armhf`).
 

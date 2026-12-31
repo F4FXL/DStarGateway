@@ -9,14 +9,14 @@ grep '^VERSION_CODENAME=' /etc/os-release
 dpkg --print-architecture
 ```
 
-Choose a [tagged release](https://github.com/F4FXL/DStarGateway/releases)
-or the [latest validated development build](https://github.com/F4FXL/DStarGateway/releases/tag/develop-debs).
+On [GitHub Releases](https://github.com/F4FXL/DStarGateway/releases/),
+choose a numbered release for regular use. To test changes from `develop`,
+choose **DStarGateway – Development Build**. CircleCI updates this prerelease
+after the current commit on `develop` passes all checks.
 Under **Assets**, look for `dstargateway_<version>_<codename>_<architecture>.deb`.
 Older releases may only offer source code.
 
-Match the last two fields to the commands above. For example, if you see
-`VERSION_CODENAME=trixie` and `armhf`, choose the file ending in
-`_trixie_armhf.deb`, even if the CPU supports 64-bit ARM.
+Select the package matching your Debian release and the architecture reported by `dpkg --print-architecture`.
 
 | Debian release | 64-bit x86 | 64-bit ARM | 32-bit ARM hard-float |
 | --- | --- | --- | --- |
