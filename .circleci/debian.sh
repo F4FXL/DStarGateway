@@ -40,7 +40,8 @@ test "$1" = build
 apt-get install -y --no-install-recommends build-essential lintian git
 if [ "$ARCH" = armhf ]; then
     # The VM user owns the checkout mounted into this disposable container.
-    git config --global --add safe.directory "$PWD"
+    # dh_auto_build resets HOME, so use the container configuration.
+    git config --system --add safe.directory "$PWD"
 fi
 apt-get build-dep -y --no-install-recommends ./
 
