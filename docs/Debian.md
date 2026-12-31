@@ -31,6 +31,8 @@ original filename from dpkg, so keep downloads for different Debian releases
 in separate directories. The `dstargateway-dbgsym` package is for debugging.
 The `.changes` and `.buildinfo` files describe the build.
 
+GitHub download filenames may differ from the internal Debian package version. APT uses the internal version to determine whether an upgrade is available.
+
 These are unsigned project builds. Use a trusted build for your release
 and architecture. If your architecture is missing, for example on an ARM
 hotspot, [build locally](#building-locally) on the target system.
@@ -105,26 +107,6 @@ QSO as running services may restart.
 `sudo apt remove dstargateway` keeps the configuration.
 `sudo apt purge dstargateway` also removes the packaged configuration files.
 Check for remaining local overrides, downloads and logs before reusing a station.
-
-## Package versions
-
-All six packages from a pipeline share the same Debian version. Only the
-GitHub download filename includes the Debian codename.
-
-For `develop`, `feature/*` and `bugfix/*`, CircleCI uses the pipeline number
-and the first eight characters of the Git commit. For example, pipeline 704
-produced `1.1~pre704+gitd8e47d3d-1`. Rerunning a job in the same pipeline
-keeps its version.
-
-Tagging `v1.1` would produce version `1.1-1~dgw1`, which sorts
-after the development builds and before Debian revision `1.1-1`. The GitHub
-download for Trixie on 32-bit ARM would be
-`dstargateway_1.1-1~dgw1_trixie_armhf.deb`.
-
-On development branches, only the job's copy of an `UNRELEASED` entry changes.
-Local builds and release branches keep the checked-in version.
-When starting a new development cycle, set the top entry in
-`debian/changelog` to a snapshot of the next release, such as `1.2~git20270101-1`.
 
 ## Building locally
 
