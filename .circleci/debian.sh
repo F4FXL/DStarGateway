@@ -20,6 +20,9 @@ if [ "$ARCH" = armhf ] && [ "$(dpkg --print-architecture)" = amd64 ]; then
 fi
 
 test "$(dpkg --print-architecture)" = "$ARCH"
+# Read the target container, never the VM hosting QEMU.
+. /etc/os-release
+test "${VERSION_CODENAME:-$SUITE}" = "$SUITE"
 export DEBIAN_FRONTEND=noninteractive
 cat /proc/net/if_inet6 /etc/hosts
 apt-get update
@@ -54,11 +57,6 @@ set_version() {
       dpkg --compare-versions "$version" gt "$current"
       dpkg --compare-versions "$version" lt "$target-1~dgw1"
     fi
-    case "$SUITE" in
-      trixie) version+="~deb13" ;;
-      forky)  version+="~deb14" ;;
-      *) exit 1 ;;
-    esac
     dpkg --validate-version "$version"
     # Only change the version in this job's disposable checkout.
     sed -i "1s/([^)]*)/($version)/" debian/changelog

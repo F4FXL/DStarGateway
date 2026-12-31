@@ -14,7 +14,7 @@ from urllib.request import Request, urlopen
 REPO = "F4FXL/DStarGateway"
 TAG = "develop-debs"
 TITLE = "DStarGateway develop — Debian"
-SUITES = {"trixie": "~deb13", "forky": "~deb14"}
+SUITES = ("trixie", "forky")
 ARCHES = ("amd64", "arm64", "armhf")
 
 
@@ -22,9 +22,10 @@ def managed_asset(name):
     # Also retire the two fixed names from the original amd64 prerelease.
     if name in {f"dstargateway_{suite}_amd64.deb" for suite in SUITES}:
         return True
-    return bool(re.fullmatch(
-        r"dstargateway_[0-9.]+~pre[0-9]+[+]git[0-9a-f]{8}-[0-9]+~deb(13|14)_(amd64|arm64|armhf)\.deb",
-        name))
+    match = re.fullmatch(
+        r"dstargateway_[0-9.]+~pre[0-9]+[+]git[0-9a-f]{8}-[0-9]+_([a-z0-9-]+)_([a-z0-9-]+)\.deb",
+        name)
+    return match is not None and match[1] in SUITES and match[2] in ARCHES
 
 
 def github(method, path, data=None):
@@ -57,17 +58,18 @@ def package_field(package, key):
 def packages(root=Path("/tmp/packages")):
     files = {}
     versions = set()
-    for suite, suffix in SUITES.items():
+    for suite in SUITES:
         for arch in ARCHES:
             package, = (root / suite / arch).glob("dstargateway_*.deb")
             version = package_field(package, "Version")
             if (package_field(package, "Package") != "dstargateway" or
                     package_field(package, "Architecture") != arch):
                 raise ValueError(f"Unexpected package or architecture in {package}")
-            if not version.endswith(suffix) or package.name != f"dstargateway_{version}_{arch}.deb":
-                raise ValueError(f"Unexpected suite or filename in {package}")
-            versions.add(version.removesuffix(suffix))
-            files[package.name] = package.read_bytes()
+            if package.name != f"dstargateway_{version}_{arch}.deb":
+                raise ValueError(f"Unexpected filename in {package}")
+            versions.add(version)
+            # Only GitHub assets share one directory across distributions.
+            files[f"dstargateway_{version}_{suite}_{arch}.deb"] = package.read_bytes()
     if len(versions) != 1:
         raise ValueError("Debian package versions differ")
     return files, versions.pop()
@@ -130,7 +132,7 @@ def publish():
         return
 
     metadata = dict(tag_name=TAG, target_commitish=sha, name=TITLE, prerelease=True,
-                    body=f"Unsigned development packages {version} built from {sha}. Trixie = deb13, Forky = deb14.")
+                    body=f"Unsigned development packages {version} built from {sha}.")
     release = lookup("releases/tags/" + TAG)
     tag = lookup("git/ref/tags/" + TAG)
     if bool(release) != bool(tag) or (tag and tag["object"]["type"] != "commit"):
