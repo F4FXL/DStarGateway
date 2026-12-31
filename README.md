@@ -94,7 +94,8 @@ Choose one installation method. Each guide includes the commands for that system
 ## 3.1. Debian packages
 
 [Download the latest development packages](https://github.com/F4FXL/DStarGateway/releases/tag/develop-debs).
-Choose the file matching your Debian version and the output of `dpkg --print-architecture`.
+[Choose a package](docs/Debian.md#choosing-a-package) for Debian Trixie or Forky
+using the architecture reported by `dpkg --print-architecture` (`amd64`, `arm64` or `armhf`).
 
 Follow the [installation and first start guide](docs/Debian.md#installation-and-first-start).
 Both services are disabled on first installation. The package includes GPSD
@@ -728,9 +729,11 @@ I Use [Git flow](https://danielkummer.github.io/git-flow-cheatsheet/) as my work
 builds and tests all eight combinations of debug or release, GPSD and MQTT
 on both Ubuntu 26.04 LTS and Alpine Linux 3.24.
 Ubuntu jobs run on virtual machines for IPv6 loopback tests. Alpine and Debian jobs use Docker.
-Separate jobs build Debian packages for Trixie and Forky, run Lintian and
-test installation, upgrade, removal and purge in a fresh container of the
-same suite and architecture. The test jobs retain successful builds as
+CircleCI builds six Debian packages across Trixie and Forky. It builds `amd64`
+and `arm64` natively and cross-compiles `armhf` on `amd64`. QEMU runs the
+ARMv7 test binaries. Each build runs Lintian, then a separate job tests
+installation, upgrade, removal and purge in a fresh container matching the
+package's suite and architecture. The test jobs retain successful builds as
 [Debian package artifacts](docs/Debian.md#choosing-a-package).
 See the [CI configuration](.circleci/config.yml)
 and [local test instructions](#36-running-tests). The [MQTT guide](docs/MQTT.md#15-testing)
