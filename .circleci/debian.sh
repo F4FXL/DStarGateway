@@ -37,7 +37,11 @@ if [ "$1" = test ]; then
 fi
 
 test "$1" = build
-apt-get install -y --no-install-recommends build-essential lintian
+apt-get install -y --no-install-recommends build-essential lintian git
+if [ "$ARCH" = armhf ]; then
+    # The VM user owns the checkout mounted into this disposable container.
+    git config --global --add safe.directory "$PWD"
+fi
 apt-get build-dep -y --no-install-recommends ./
 
 set_version() {
