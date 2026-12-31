@@ -10,8 +10,8 @@ Build-Depends: debhelper-compat (= 13),
                nlohmann-json3-dev,
                libgmock-dev <!nocheck>,
                libgtest-dev <!nocheck>,
-               python3 <!nocheck>,
-               python3-jsonschema (>= 4) <!nocheck>
+               python3:native <!nocheck>,
+               python3-jsonschema:native (>= 4) <!nocheck>
 Standards-Version: 4.7.4
 Rules-Requires-Root: no
 Homepage: https://github.com/F4FXL/DStarGateway

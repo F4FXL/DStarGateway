@@ -1,5 +1,24 @@
 version: 2.1
 
+executors:
+  amd64:
+    parameters: &suite_parameter
+      suite:
+        type: enum
+        enum: [trixie, forky]
+    docker: &debian_image
+      - image: debian:<< parameters.suite >>-slim
+    resource_class: medium
+  arm64:
+    parameters: *suite_parameter
+    docker: *debian_image
+    resource_class: arm.medium
+  armhf:
+    # Docker needs a VM to register the ARMv7 interpreter with binfmt_misc.
+    parameters: *suite_parameter
+    machine:
+      image: ubuntu-2404:current
+
 jobs:
   resolute_build:
     parameters: &build_parameters
@@ -84,116 +103,49 @@ jobs:
 
   debian_build_package:
     parameters: &debian_parameters
-      suite:
+      <<: *suite_parameter
+      arch:
         type: enum
-        enum: [trixie, forky]
-    docker: &debian_image
-      - image: debian:<< parameters.suite >>-slim
+        enum: [amd64, arm64, armhf]
+    executor: &debian_executor
+      name: << parameters.arch >>
+      suite: << parameters.suite >>
     environment: &debian_environment
-      DEBIAN_FRONTEND: noninteractive
       SUITE: "<< parameters.suite >>"
+      ARCH: "<< parameters.arch >>"
+      PIPELINE_NUMBER: "<< pipeline.number >>"
     steps:
-      - run:
-          name: Check IPv6
-          command: |
-            cat /proc/sys/net/ipv6/conf/all/disable_ipv6
-            cat /proc/sys/net/ipv6/conf/lo/disable_ipv6
-            cat /proc/net/if_inet6
-            cat /etc/hosts
-      - run:
-          name: Install checkout tools
-          command: |
-            apt-get update
-            apt-get install -y --no-install-recommends ca-certificates git openssh-client tar gzip
+      - unless:
+          condition: {equal: [armhf, << parameters.arch >>]}
+          steps:
+            - run:
+                name: Install checkout tools
+                command: |
+                  apt-get update
+                  apt-get install -y --no-install-recommends ca-certificates git openssh-client tar gzip
       - checkout
       - run:
-          name: Install build dependencies from debian/control
-          command: |
-            apt-get install -y --no-install-recommends build-essential lintian
-            apt-get build-dep -y --no-install-recommends ./
-      - run:
-          name: Set the Debian package version
-          environment:
-            PIPELINE_NUMBER: "<< pipeline.number >>"
-          command: |
-            if [ -n "${CIRCLE_TAG:-}" ]; then
-              # Project builds sort below Debian's first revision of the same release.
-              version="${CIRCLE_TAG#v}-1~dgw1"
-            else
-              case "${CIRCLE_BRANCH:-}" in
-                develop|feature/*|bugfix/*) ;;
-                *) exit 0 ;;
-              esac
-              [ "$(dpkg-parsechangelog -S Distribution)" = UNRELEASED ] || exit 0
-              current=$(dpkg-parsechangelog -S Version)
-              upstream=${current%-*}
-              target=${upstream%%~*}
-              version="${target}~pre${PIPELINE_NUMBER}+git${CIRCLE_SHA1:0:8}-${current##*-}"
-              dpkg --compare-versions "$version" gt "$current"
-              dpkg --compare-versions "$version" lt "$target-1~dgw1"
-            fi
-            dpkg --validate-version "$version"
-            # Only change the version in this job's disposable checkout.
-            sed -i "1s/([^)]*)/($version)/" debian/changelog
-            test "$(dpkg-parsechangelog -S Version)" = "$version"
-            echo "Debian package version: $version"
-      - run:
-          name: Build Debian packages and run the upstream tests
-          environment:
-            DSTARGW_TEST_DUALSTACK_HOST: dualstack.test
-            RESOLV_MULTI: "on"
-          command: |
-            # The runner may only map localhost to IPv4. Test name resolution
-            # offline, even when the container has no IPv6 interface.
-            printf '127.0.0.1 %s\n::1 %s\n' "$DSTARGW_TEST_DUALSTACK_HOST" "$DSTARGW_TEST_DUALSTACK_HOST" >> /etc/hosts
-            dpkg-buildpackage -us -uc -b -j3
-      - run:
-          name: Check binary packages with Lintian
-          command: lintian --allow-root --fail-on error -I ../dstargateway_*.changes
-      - run:
-          name: Stage packages and lifecycle test for this suite
-          command: |
-            dest="/tmp/packages/$SUITE"
-            mkdir -p "$dest"
-            cp ../dstargateway_*.deb ../dstargateway-dbgsym_*.deb "$dest/"
-            cp ../dstargateway_*.buildinfo ../dstargateway_*.changes "$dest/"
-            cp debian/tests/lifecycle "$dest/"
+          name: Build, test and lint the Debian packages
+          command: bash .circleci/debian.sh build
+          no_output_timeout: 30m
       - persist_to_workspace:
           root: /tmp/packages
           paths:
-            - "<< parameters.suite >>"
+            - "<< parameters.suite >>/<< parameters.arch >>"
 
   debian_test_package:
     parameters: *debian_parameters
-    docker: *debian_image
+    executor: *debian_executor
     environment: *debian_environment
     steps:
-      - run:
-          name: Check IPv6
-          command: |
-            cat /proc/sys/net/ipv6/conf/all/disable_ipv6
-            cat /proc/sys/net/ipv6/conf/lo/disable_ipv6
-            cat /proc/net/if_inet6
-            cat /etc/hosts
       - attach_workspace:
           at: /tmp/packages
       - run:
-          name: Install test prerequisites
-          command: |
-            apt-get update
-            apt-get install -y --no-install-recommends systemd
-      - run:
           name: Test installation, upgrade, removal and purge
-          command: |
-            cd "/tmp/packages/$SUITE"
-            sh lifecycle --disposable ./dstargateway_*.deb
-            # CircleCI also collects artifacts after a failed step.
-            # Only stage packages that passed the entire lifecycle.
-            mkdir /tmp/validated
-            mv *.deb *.buildinfo *.changes /tmp/validated/
+          command: bash "/tmp/packages/$SUITE/$ARCH/debian.sh" test
       - store_artifacts:
           path: /tmp/validated
-          destination: "<< parameters.suite >>"
+          destination: "<< parameters.suite >>/<< parameters.arch >>"
 
   publish_debian_packages:
     docker:
@@ -205,7 +157,7 @@ jobs:
             apt-get update
             apt-get install -y --no-install-recommends ca-certificates git openssh-client python3 tar gzip
       - checkout
-      # Both build jobs persisted their packages in separate suite directories.
+      # Each build persists a separate suite/architecture directory.
       - attach_workspace:
           at: /tmp/packages
       - run:
@@ -239,23 +191,20 @@ workflows:
       - alpine_build: {name: alpine_build_release_gps, debug: 0, gpsd: 1, mqtt: 0, filters: *build_filters}
       - alpine_build: {name: alpine_build_release_gps_mqtt, debug: 0, gpsd: 1, mqtt: 1, filters: *build_filters}
       - debian_build_package:
-          name: trixie_build_package
+          name: << matrix.suite >>_<< matrix.arch >>_build_package
           filters: *build_filters
-          suite: trixie
+          matrix:
+            parameters: &targets
+              suite: [trixie, forky]
+              arch: [amd64, arm64, armhf]
       - debian_test_package:
-          name: trixie_test_package
+          name: << matrix.suite >>_<< matrix.arch >>_test_package
           filters: *build_filters
-          suite: trixie
-          requires: [trixie_build_package]
-      - debian_build_package:
-          name: forky_build_package
-          filters: *build_filters
-          suite: forky
-      - debian_test_package:
-          name: forky_test_package
-          filters: *build_filters
-          suite: forky
-          requires: [forky_build_package]
+          matrix:
+            parameters: *targets
+            alias: tested_packages
+          requires:
+            - << matrix.suite >>_<< matrix.arch >>_build_package
       - publish_debian_packages:
           context: dstargateway-develop
           serial-group: << pipeline.project.slug >>/develop-debs
@@ -279,10 +228,7 @@ workflows:
             - alpine_build_release_mqtt
             - alpine_build_release_gps
             - alpine_build_release_gps_mqtt
-            - trixie_build_package
-            - forky_build_package
-            - trixie_test_package
-            - forky_test_package
+            - tested_packages
       - publish_debian_packages:
           name: publish_tagged_packages
           context: dstargateway-develop

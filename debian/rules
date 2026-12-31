@@ -7,6 +7,7 @@ export DSTARGW_TEST_DUALSTACK_HOST ?= localhost
 
 include /usr/share/dpkg/buildflags.mk
 include /usr/share/dpkg/buildopts.mk
+include /usr/share/dpkg/buildtools.mk
 
 config_dir = /etc/dstargateway
 package_config = debian/dstargateway$(config_dir)
@@ -15,6 +16,11 @@ package_config = debian/dstargateway$(config_dir)
 build_options = USE_GPSD=1 USE_MQTT=1 CFG_DIR=$(config_dir) \
 	CPPFLAGS="$(CPPFLAGS) $(CXXFLAGS) -Wall -Wextra -Wshadow -std=c++17 -DNDEBUG -DUSE_GPSD -DUSE_MQTT" \
 	LDFLAGS="$(LDFLAGS) -lcurl -pthread"
+
+ifneq ($(DEB_BUILD_ARCH),$(DEB_HOST_ARCH))
+# The project uses CC for C++ compilation and linking, including the test suite.
+build_options += CC="$(CXX)" AR="$(AR)"
+endif
 
 %:
 	dh $@
