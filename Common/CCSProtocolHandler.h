@@ -1,7 +1,7 @@
 /*
  *   Copyright (C) 2013 by Jonathan Naylor G4KLX
  *   Copyright (c) 2017 by Thomas A. Early N7TAE
- *   Copyright (c) 2021 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
  *   the Free Software Foundation; either version 2 of the License, or
@@ -20,7 +20,7 @@
 #pragma once
 
 #include <string>
-#include <netinet/in.h>
+#include "IPEndpoint.h"
 
 #include "UDPReaderWriter.h"
 #include "DStarDefines.h"
@@ -41,6 +41,7 @@ enum CCS_TYPE {
 class CCCSProtocolHandler {
 public:
 	CCCSProtocolHandler(unsigned int port, const std::string& addr = std::string(""));
+	CCCSProtocolHandler(unsigned int port, const std::string& addr, const std::string& addr6);
 	~CCCSProtocolHandler();
 
 	bool open();
@@ -63,12 +64,10 @@ public:
 
 private:
 	CUDPReaderWriter m_socket;
-	CCS_TYPE         m_type;
+	CCS_TYPE         m_type{CT_NONE};
 	unsigned char*   m_buffer;
-	unsigned int     m_length;
-	in_addr          m_yourAddress;
-	unsigned int     m_yourPort;
-	unsigned int     m_myPort;
+	unsigned int     m_length{0U};
+	CIPEndpoint      m_sender;
 
 	bool readPackets();
 };

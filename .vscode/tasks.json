@@ -4,6 +4,25 @@
     "version": "2.0.0",
     "tasks": [
         {
+            "label": "Build All + Tests (MQTT & GPSD)",
+            "type": "shell",
+            "command": "make",
+            "args": [
+                "-j9",
+                "all",
+                "tests",
+                "ENABLE_DEBUG=1",
+                "USE_GPSD=1",
+                "USE_MQTT=1",
+                "all"
+            ],
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            },
+            "problemMatcher": []
+        },
+        {
             "label": "Build All",
             "type": "shell",
             "command": "make",
@@ -12,7 +31,10 @@
                 "ENABLE_DEBUG=1",
                 "all"
             ],
-            "group": "build",
+            "group": {
+                "kind": "build",
+                "isDefault": false
+            },
             "problemMatcher": []
         },
         {

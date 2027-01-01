@@ -4,6 +4,7 @@ CIRCDDB - ircDDB client library in C++
 
 Copyright (C) 2010   Michael Dirska, DL1BFF (dl1bff@mdx.de)
 Copyright (c) 2017 by Thomas A. Early N7TAE
+Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -23,10 +24,14 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #pragma once
 
 #include "IRCMessageQueue.h"
+#include <string>
 
 class IRCApplication
 {
 public:
+  void setLogHost(const std::string& hostName) { m_logPrefix = "[" + hostName + "]"; }
+  const char* logPrefix() const { return m_logPrefix.c_str(); }
+
   virtual void userJoin(const std::string& nick, const std::string& name, const std::string& host) = 0;
   virtual void userLeave(const std::string& nick) = 0;
   virtual void userChanOp(const std::string& nick, bool op) = 0;
@@ -42,4 +47,7 @@ public:
 
   virtual void setSendQ(IRCMessageQueue *s) = 0;
   virtual IRCMessageQueue *getSendQ(void) = 0;
+
+private:
+  std::string m_logPrefix{"[ircDDB]"};
 };

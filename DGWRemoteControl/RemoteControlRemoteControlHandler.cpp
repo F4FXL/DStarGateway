@@ -1,4 +1,5 @@
 /*
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *   Copyright (C) 2011,2013 by Jonathan Naylor G4KLX
  *
  *   This program is free software; you can redistribute it and/or modify
@@ -20,6 +21,8 @@
 #include <cassert>
 
 #include "Utils.h"
+#include "NetUtils.h"
+#include <algorithm>
 #include "RemoteControlRemoteControlHandler.h"
 #include "DStarDefines.h"
 
@@ -27,10 +30,10 @@ const unsigned int BUFFER_LENGTH = 2000U;
 
 const unsigned int MAX_RETRIES = 3U;
 
-CRemoteControlRemoteControlHandler::CRemoteControlRemoteControlHandler(const std::string& address, unsigned int port) :
-m_socket("", 0U),
-m_address(),
+CRemoteControlRemoteControlHandler::CRemoteControlRemoteControlHandler(const std::string& address, unsigned int port, bool preferIPv6) :
+m_host(address),
 m_port(port),
+m_preferIPv6(preferIPv6),
 m_loggedIn(false),
 m_retryCount(0U),
 m_type(RCT_NONE),
@@ -39,11 +42,6 @@ m_inLength(0U),
 m_outBuffer(NULL),
 m_outLength(0U)
 {
-	assert(!address.empty());
-	assert(port > 0U);
-
-	m_address = CUDPReaderWriter::lookup(address);
-
 	m_inBuffer  = new unsigned char[BUFFER_LENGTH];
 	m_outBuffer = new unsigned char[BUFFER_LENGTH];
 }
@@ -56,18 +54,40 @@ CRemoteControlRemoteControlHandler::~CRemoteControlRemoteControlHandler()
 
 bool CRemoteControlRemoteControlHandler::open()
 {
-	return m_socket.open();
+	if (m_port == 0U || m_port > UINT16_MAX)
+		return false;
+	m_candidates = CIPAddress::resolve(m_host);
+	return openNext();
+}
+
+bool CRemoteControlRemoteControlHandler::openNext()
+{
+	close();
+	const auto flags = m_preferIPv6 ? IPS_DUAL_PREFER_IPV6 : IPS_DUAL_PREFER_IPV4;
+	while (!m_candidates.empty()) {
+		const auto address = CNetUtils::selectAddress(m_candidates, flags);
+		if (!address.isValid())
+			break;
+		m_candidates.erase(std::find(m_candidates.begin(), m_candidates.end(), address));
+		auto socket = std::make_unique<CUDPReaderWriter>(address.isIPv6() ? "::" : "0.0.0.0", 0U);
+		if (socket->open()) {
+			m_gateway = CIPEndpoint(address, m_port);
+			m_socket = std::move(socket);
+			return true;
+		}
+	}
+	return false;
 }
 
 RC_TYPE CRemoteControlRemoteControlHandler::readType()
 {
 	m_type = RCT_NONE;
 
-	in_addr address;
-	unsigned int port;
-
-	int length = m_socket.read(m_inBuffer, BUFFER_LENGTH, address, port);
-	if (length <= 0)
+	if (!m_socket)
+		return m_type;
+	CIPEndpoint sender;
+	const int length = m_socket->read(m_inBuffer, BUFFER_LENGTH, sender);
+	if (length < 3 || sender != m_gateway)
 		return m_type;
 
 	m_inLength = length;
@@ -80,8 +100,9 @@ RC_TYPE CRemoteControlRemoteControlHandler::readType()
 		m_retryCount = 0U;
 		m_type = RCT_NAK;
 		return m_type;
-	} else if (::memcmp(m_inBuffer, "RND", 3U) == 0) {
+	} else if (length == 7 && ::memcmp(m_inBuffer, "RND", 3U) == 0) {
 		m_retryCount = 0U;
+		m_candidates.clear();
 		m_type = RCT_RANDOM;
 		return m_type;
 	} else if (::memcmp(m_inBuffer, "CAL", 3U) == 0) {
@@ -106,7 +127,8 @@ std::string CRemoteControlRemoteControlHandler::readNAK()
 	if (m_type != RCT_NAK)
 		return "";
 
-	std::string text((char*)(m_inBuffer + 3U));
+	std::string text(reinterpret_cast<char*>(m_inBuffer + 3U), m_inLength - 3U);
+	text = text.substr(0, text.find('\0'));
 
 	return text;
 }
@@ -180,7 +202,7 @@ CRemoteControlRepeaterData* CRemoteControlRemoteControlHandler::readRepeater()
 	CRemoteControlRepeaterData* data = new CRemoteControlRepeaterData(callsign, CUtils::swap_endian_be(reconnect), reflector);
 
 	while (pos < m_inLength) {
-		std::string callsign((char*)p, LONG_CALLSIGN_LENGTH);
+		std::string linkCallsign((char*)p, LONG_CALLSIGN_LENGTH);
 		pos += LONG_CALLSIGN_LENGTH;
 		p += LONG_CALLSIGN_LENGTH;
 
@@ -204,7 +226,7 @@ CRemoteControlRepeaterData* CRemoteControlRemoteControlHandler::readRepeater()
 		pos += sizeof(int32_t);
 		p += sizeof(int32_t);
 
-		data->addLink(callsign, CUtils::swap_endian_be(protocol), CUtils::swap_endian_be(linked), CUtils::swap_endian_be(direction), CUtils::swap_endian_be(dongle));
+		data->addLink(linkCallsign, CUtils::swap_endian_be(protocol), CUtils::swap_endian_be(linked), CUtils::swap_endian_be(direction), CUtils::swap_endian_be(dongle));
 	}
 
 	return data;
@@ -239,7 +261,7 @@ CRemoteControlStarNetGroup* CRemoteControlRemoteControlHandler::readStarNetGroup
 	CRemoteControlStarNetGroup* group = new CRemoteControlStarNetGroup(callsign, logoff, CUtils::swap_endian_be(timer), CUtils::swap_endian_be(timeout));
 
 	while (pos < m_inLength) {
-		std::string callsign((char*)p, LONG_CALLSIGN_LENGTH);
+		std::string userCallsign((char*)p, LONG_CALLSIGN_LENGTH);
 		pos += LONG_CALLSIGN_LENGTH;
 		p += LONG_CALLSIGN_LENGTH;
 
@@ -251,7 +273,7 @@ CRemoteControlStarNetGroup* CRemoteControlRemoteControlHandler::readStarNetGroup
 		pos += sizeof(uint32_t);
 		p += sizeof(uint32_t);
 
-		group->addUser(callsign, CUtils::swap_endian_be(timer), CUtils::swap_endian_be(timeout));
+		group->addUser(userCallsign, CUtils::swap_endian_be(timer), CUtils::swap_endian_be(timeout));
 	}
 
 	return group;
@@ -262,13 +284,13 @@ bool CRemoteControlRemoteControlHandler::login()
 	if (m_loggedIn)
 		return false;
 
-	if (m_address.s_addr == INADDR_NONE)
+	if (!m_socket)
 		return false;
 
 	::memcpy(m_outBuffer, "LIN", 3U);
 	m_outLength = 3U;
 
-	bool ret = m_socket.write(m_outBuffer, m_outLength, m_address, m_port);
+	bool ret = m_socket->write(m_outBuffer, m_outLength, m_gateway);
 	if (!ret) {
 		m_retryCount = 0U;
 		return false;
@@ -280,7 +302,7 @@ bool CRemoteControlRemoteControlHandler::login()
 
 void CRemoteControlRemoteControlHandler::setLoggedIn(bool set)
 {
-	m_loggedIn = set;
+	m_loggedIn = set && m_socket != nullptr;
 }
 
 bool CRemoteControlRemoteControlHandler::getCallsigns()
@@ -291,7 +313,7 @@ bool CRemoteControlRemoteControlHandler::getCallsigns()
 	::memcpy(m_outBuffer, "GCS", 3U);
 	m_outLength = 3U;
 
-	bool ret = m_socket.write(m_outBuffer, m_outLength, m_address, m_port);
+	bool ret = m_socket->write(m_outBuffer, m_outLength, m_gateway);
 	if (!ret) {
 		m_retryCount = 0U;
 		return false;
@@ -306,7 +328,7 @@ bool CRemoteControlRemoteControlHandler::sendHash(const unsigned char* hash, uns
 	assert(hash != NULL);
 	assert(length > 0U);
 
-	if (m_loggedIn || m_retryCount > 0U)
+	if (!m_socket || m_loggedIn || m_retryCount > 0U)
 		return false;
 
 	unsigned char* p = m_outBuffer;
@@ -320,7 +342,7 @@ bool CRemoteControlRemoteControlHandler::sendHash(const unsigned char* hash, uns
 	m_outLength += length;
 	p += length;
 
-	bool ret = m_socket.write(m_outBuffer, m_outLength, m_address, m_port);
+	bool ret = m_socket->write(m_outBuffer, m_outLength, m_gateway);
 	if (!ret) {
 		m_retryCount = 0U;
 		return false;
@@ -351,7 +373,7 @@ bool CRemoteControlRemoteControlHandler::getRepeater(const std::string& callsign
 	m_outLength += LONG_CALLSIGN_LENGTH;
 	p += LONG_CALLSIGN_LENGTH;
 
-	bool ret = m_socket.write(m_outBuffer, m_outLength, m_address, m_port);
+	bool ret = m_socket->write(m_outBuffer, m_outLength, m_gateway);
 	if (!ret) {
 		m_retryCount = 0U;
 		return false;
@@ -382,7 +404,7 @@ bool CRemoteControlRemoteControlHandler::getStarNet(const std::string& callsign)
 	m_outLength += LONG_CALLSIGN_LENGTH;
 	p += LONG_CALLSIGN_LENGTH;
 
-	bool ret = m_socket.write(m_outBuffer, m_outLength, m_address, m_port);
+	bool ret = m_socket->write(m_outBuffer, m_outLength, m_gateway);
 	if (!ret) {
 		m_retryCount = 0U;
 		return false;
@@ -426,7 +448,7 @@ bool CRemoteControlRemoteControlHandler::link(const std::string& callsign, RECON
 	m_outLength += LONG_CALLSIGN_LENGTH;
 	p += LONG_CALLSIGN_LENGTH;
 
-	bool ret = m_socket.write(m_outBuffer, m_outLength, m_address, m_port);
+	bool ret = m_socket->write(m_outBuffer, m_outLength, m_gateway);
 	if (!ret) {
 		m_retryCount = 0U;
 		return false;
@@ -470,7 +492,7 @@ bool CRemoteControlRemoteControlHandler::unlink(const std::string& callsign, PRO
 	m_outLength += LONG_CALLSIGN_LENGTH;
 	p += LONG_CALLSIGN_LENGTH;
 
-	bool ret = m_socket.write(m_outBuffer, m_outLength, m_address, m_port);
+	bool ret = m_socket->write(m_outBuffer, m_outLength, m_gateway);
 	if (!ret) {
 		m_retryCount = 0U;
 		return false;
@@ -509,7 +531,7 @@ bool CRemoteControlRemoteControlHandler::logoff(const std::string& callsign, con
 	m_outLength += LONG_CALLSIGN_LENGTH;
 	p += LONG_CALLSIGN_LENGTH;
 
-	bool ret = m_socket.write(m_outBuffer, m_outLength, m_address, m_port);
+	bool ret = m_socket->write(m_outBuffer, m_outLength, m_gateway);
 	if (!ret) {
 		m_retryCount = 0U;
 		return false;
@@ -528,7 +550,7 @@ bool CRemoteControlRemoteControlHandler::logout()
 	m_outLength = 3U;
 
 	for (unsigned int i = 0U; i < 5U; i++) {
-		bool ret = m_socket.write(m_outBuffer, m_outLength, m_address, m_port);
+		bool ret = m_socket->write(m_outBuffer, m_outLength, m_gateway);
 		if (!ret) {
 			m_retryCount = 0U;
 			return false;
@@ -549,7 +571,7 @@ bool CRemoteControlRemoteControlHandler::retry()
 			return false;
 		}
 
-		m_socket.write(m_outBuffer, m_outLength, m_address, m_port);
+		m_socket->write(m_outBuffer, m_outLength, m_gateway);
 	}
 
 	return true;
@@ -557,5 +579,7 @@ bool CRemoteControlRemoteControlHandler::retry()
 
 void CRemoteControlRemoteControlHandler::close()
 {
-	m_socket.close();
+	m_socket.reset();
+	m_loggedIn = false;
+	m_retryCount = 0U;
 }

@@ -1,6 +1,7 @@
+DGWVoiceTransmit sends DVTOOL files through a DStarGateway repeater.
 
-DGWVoiceTransmit allow you to transmit .dvtool files through your repeater.
-It must be run on the same machine where DStarGateway is running.
+DGWVoiceTransmit and DGWTextTransmit must run on the gateway host.
+Both send exclusively to 127.0.0.1 on UDP port 40000.
 
 - [1. Usage Examples](#1-usage-examples)
   - [1.1. Transmit one or more files](#11-transmit-one-or-more-files)

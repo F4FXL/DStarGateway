@@ -1,7 +1,7 @@
 /*
  *   Copyright (C) 2010-2013 by Jonathan Naylor G4KLX
  *   Copyright (c) 2017 by Thomas A. Early N7TAE
- *   Copyright (c) 2021 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -21,7 +21,7 @@
 #pragma once
 
 #include <string>
-#include <netinet/in.h>
+#include "IPEndpoint.h"
 
 #include "UDPReaderWriter.h"
 #include "DStarDefines.h"
@@ -40,12 +40,13 @@ enum DEXTRA_TYPE {
 
 class CDExtraProtocolHandler {
 public:
-	CDExtraProtocolHandler(unsigned int port, const std::string& addr = std::string(""));
+	CDExtraProtocolHandler(unsigned int port, const std::string& addr = "0.0.0.0", const std::string& addr6 = "");
 	~CDExtraProtocolHandler();
 
 	bool open();
 
 	unsigned int getPort() const;
+	bool supports(const CIPAddress& address) const;
 
 	bool writeHeader(const CHeaderData& header);
 	bool writeAMBE(const CAMBEData& data);
@@ -66,9 +67,7 @@ private:
 	DEXTRA_TYPE      m_type;
 	unsigned char*   m_buffer;
 	unsigned int     m_length;
-	in_addr          m_yourAddress;
-	unsigned int     m_yourPort;
-	unsigned int     m_myPort;
+	CIPEndpoint      m_sender;
 
 	bool readPackets();
 };

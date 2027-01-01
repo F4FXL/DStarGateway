@@ -1,6 +1,6 @@
 /*
  *   Copyright (C) 2010,2011,2012,2014 by Jonathan Naylor G4KLX
- *   Copyright (c) 2021 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -18,12 +18,27 @@
  */
 #pragma once
 
+#include <map>
 #include <string>
 #include <vector>
 
 #include "Defs.h"
+#include "DTGNetwork.h"
 #include "Config.h"
 #include "LogSeverity.h"
+
+enum IP_MODE {
+	IPM_IPV4,
+	IPM_IPV6,
+	IPM_DUAL
+};
+
+typedef struct {
+	IP_MODE ipMode;
+	std::string address4;
+	std::string address6;
+	bool preferIPv6;
+} TNetwork;
 
 typedef struct {
 	bool daemon;
@@ -34,7 +49,6 @@ typedef struct {
 typedef struct {
 	GATEWAY_TYPE type;
 	std::string callsign;
-	std::string address;
 	std::string hbAddress;
 	unsigned int hbPort;
 	std::string icomAddress;
@@ -69,6 +83,7 @@ typedef struct {
 	unsigned char band1;
 	unsigned char band2;
 	unsigned char band3;
+	unsigned int dtg;
 } TRepeater;
 
 typedef struct {
@@ -91,16 +106,20 @@ typedef struct {
 typedef struct {
 	std::string downloadedHostFiles;
 	std::string customHostsFiles;
+	std::string jsonHostfileUrl;
 	unsigned int downloadTimeout;
 } THostsFiles;
 
 typedef struct {
 	std::string logDir;
+#ifdef USE_MQTT
+	LOG_SEVERITY mqttLevel;
+#endif
 	LOG_SEVERITY displayLevel;
 	LOG_SEVERITY fileLevel;
 	std::string fileRoot;
 	bool fileRotate;
-	uint repeatThreshold;
+	unsigned int repeatThreshold;
 	bool logIRCDDBTraffic;
 } TLog;
 
@@ -146,6 +165,19 @@ typedef struct {
 	std::string password;
 } TRemote;
 
+#ifdef USE_MQTT
+typedef struct {
+	bool enabled;
+	std::string address;
+	unsigned int port;
+	unsigned int keepalive;
+	bool authenticate;
+	std::string username;
+	std::string password;
+	std::string name;
+} TMQTT;
+#endif
+
 #ifdef USE_GPSD
 typedef struct {
 	std::string m_address;
@@ -165,7 +197,9 @@ public:
 	~CDStarGatewayConfig();
 
 	bool load();
+	void getNetwork(TNetwork & network) const;
 	void getGateway(TGateway & gateway) const;
+	bool getDTG(unsigned int number, TDTG& network) const;
 	void getIrcDDB(unsigned int ircddbIndex, TircDDB & ircddb) const;
 	unsigned int getIrcDDBCount() const;
 	void getDHT(TDHT & dht) const
@@ -180,6 +214,9 @@ public:
 	void getDCS(TDCS & dcs) const;
 	void getRemote(TRemote & remote) const;
 	void getXLX(TXLX & xlx) const;
+#ifdef USE_MQTT
+	void getMQTT(TMQTT& mqtt) const;
+#endif
 #ifdef USE_GPSD
 	void getGPSD(TGPSD & gpsd) const;
 #endif
@@ -189,8 +226,10 @@ public:
 
 private:
 	bool open(CConfig & cfg);
-	bool loadGateway(const CConfig & cfg);
+	bool loadNetwork(const std::string& section, const CConfig & cfg);
+	bool loadGateway(const std::string& section, const CConfig & cfg);
 	bool loadIrcDDB(const CConfig & cfg);
+	bool loadDTG(const CConfig& cfg);
 	bool loadDHT(const CConfig & cfg);
 	bool loadRepeaters(const CConfig & cfg);
 	bool loadLog(const CConfig & cfg);
@@ -202,6 +241,9 @@ private:
 	bool loadDCS(const CConfig & cfg);
 	bool loadRemote(const CConfig & cfg);
 	bool loadXLX(const CConfig & cfg);
+#ifdef USE_MQTT
+	bool loadMQTT(const CConfig& cfg);
+#endif
 #ifdef USE_GPSD
 	bool loadGPSD(const CConfig & cfg);
 #endif
@@ -211,6 +253,7 @@ private:
 
 	std::string m_fileName;
 	TGateway m_gateway;
+	TNetwork m_network;
 	Tpaths m_paths;
 	THostsFiles m_hostsFiles;
 	TAPRS m_aprs;
@@ -220,6 +263,9 @@ private:
 	TRemote m_remote;
 	TXLX m_xlx;
 	TLog m_log;
+#ifdef USE_MQTT
+	TMQTT m_mqtt;
+#endif
 #ifdef USE_GPSD
 	TGPSD m_gpsd;
 #endif
@@ -228,6 +274,7 @@ private:
 	TDRats m_drats;
 	TDHT m_dht;
 
+	std::map<unsigned int, TDTG> m_dtg;
 	std::vector<TRepeater *> m_repeaters;
 	std::vector<TircDDB *> m_ircDDB;
 };

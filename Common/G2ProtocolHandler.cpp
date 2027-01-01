@@ -1,6 +1,7 @@
 /*
  *   Copyright (C) 2010,2011,2013 by Jonathan Naylor G4KLX
  *   Copyright (c) 2017-2018 by Thomas A. Early N7TAE
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -17,24 +18,22 @@
  *   Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
  */
 
-#include <string>
+#include <cassert>
 #include <cstring>
 
 #include "G2ProtocolHandler.h"
 #include "Utils.h"
-#include "Log.h"
 
 // #define	DUMP_TX
 
-const unsigned int BUFFER_LENGTH = 255U;
-
-CG2ProtocolHandler::CG2ProtocolHandler(CUDPReaderWriter* socket, const struct sockaddr_storage& destination, unsigned int bufferSize) :
+CG2ProtocolHandler::CG2ProtocolHandler(CUDPReaderWriter* socket, const CIPEndpoint& destination, unsigned int bufferSize) :
 m_socket(socket),
 m_type(GT_NONE),
 m_buffer(nullptr),
+m_bufferSize(bufferSize),
 m_length(0U),
 m_address(destination),
-m_inactivityTimer(1000U, 29U),
+m_inactivityTimer(1000U, INACTIVITY_SECONDS),
 m_id(0U)
 {
 	m_inactivityTimer.start();
@@ -49,17 +48,17 @@ CG2ProtocolHandler::~CG2ProtocolHandler()
 
 bool CG2ProtocolHandler::writeHeader(const CHeaderData& header)
 {
-	m_inactivityTimer.start();
 	unsigned char buffer[60U];
-	unsigned int length = header.getG2Data(buffer, 60U, true);
+	const unsigned int length = header.getG2Data(buffer, sizeof(buffer), true);
+	if (length == 0U)
+		return false;
 
 #if defined(DUMP_TX)
 	CUtils::dump("Sending Header", buffer, length);
 #endif
 
-	assert(CNetUtils::match(header.getDestination(), m_address, IMT_ADDRESS_ONLY));
-
-	//CLog::logTrace("Write header to %s:%u", inet_ntoa(addr), ntohs(TOIPV4(m_address)->sin_port));
+	m_inactivityTimer.start();
+	assert(header.getDestination().getAddress() == m_address.getAddress());
 
 	for (unsigned int i = 0U; i < 5U; i++) {
 		bool res = m_socket->write(buffer, length, m_address);
@@ -72,46 +71,47 @@ bool CG2ProtocolHandler::writeHeader(const CHeaderData& header)
 
 bool CG2ProtocolHandler::writeAMBE(const CAMBEData& data)
 {
-	m_inactivityTimer.start();
 	unsigned char buffer[40U];
-	unsigned int length = data.getG2Data(buffer, 40U);
+	const unsigned int length = data.getG2Data(buffer, sizeof(buffer));
+	if (length == 0U)
+		return false;
 
 #if defined(DUMP_TX)
 	CUtils::dump("Sending Data", buffer, length);
 #endif
 
-	assert(CNetUtils::match(data.getDestination(), m_address, IMT_ADDRESS_ONLY));
-	//CLog::logTrace("Write ambe to %s:%u", inet_ntoa(addr), ntohs(TOIPV4(m_address)->sin_port));
+	m_inactivityTimer.start();
+	assert(data.getDestination().getAddress() == m_address.getAddress());
 	return m_socket->write(buffer, length, m_address);
+}
+
+G2_TYPE CG2ProtocolHandler::getFrameType(const unsigned char* buffer, int length)
+{
+	if (buffer == nullptr || length < 27 || ::memcmp(buffer, "DSVT", 4U) != 0)
+		return GT_NONE;
+
+	if ((buffer[14] & 0x80U) != 0U)
+		return length >= 56 ? GT_HEADER : GT_NONE;
+
+	return GT_AMBE;
 }
 
 bool CG2ProtocolHandler::setBuffer(unsigned char * buffer, int length)
 {
-	assert(buffer != nullptr);
-
 	m_type = GT_NONE;
-	::memcpy(m_buffer, buffer, length);
-
-	if(length <= 0)
-		return false;
-
-	m_length = length;
-
-	if (m_buffer[0] != 'D' || m_buffer[1] != 'S' || m_buffer[2] != 'V' || m_buffer[3] != 'T') {
-		CLog::logTrace("DSVT");
+	if (length <= 0 || static_cast<unsigned int>(length) > m_bufferSize)
 		return true;
-	} else {
-		// Header or data packet type?
-		if ((m_buffer[14] & 0x80) == 0x80) {
-			m_type = GT_HEADER;
-			m_id = 0U; // reset the id for new header
-		}
-		else {
-			m_type = GT_AMBE;
-		}
 
-		return false;
-	}
+	m_type = getFrameType(buffer, length);
+	if (m_type == GT_NONE)
+		return true;
+
+	m_length = static_cast<unsigned int>(length);
+	::memcpy(m_buffer, buffer, m_length);
+	if (m_type == GT_HEADER)
+		m_id = 0U;
+
+	return false;
 }
 
 CHeaderData* CG2ProtocolHandler::readHeader()
@@ -124,7 +124,7 @@ CHeaderData* CG2ProtocolHandler::readHeader()
 	CHeaderData* header = new CHeaderData;
 
 	// G2 checksums are unreliable
-	bool res = header->setG2Data(m_buffer, m_length, false, TOIPV4(m_address)->sin_addr,  ntohs(GETPORT(m_address)));
+	bool res = header->setG2Data(m_buffer, m_length, false, m_address);
 	if (!res) {
 		delete header;
 		return nullptr;
@@ -144,7 +144,7 @@ CAMBEData* CG2ProtocolHandler::readAMBE()
 	m_type = GT_NONE; // Ambe data has been consumed, reset our status
 	CAMBEData* data = new CAMBEData;
 
-	bool res = data->setG2Data(m_buffer, m_length, TOIPV4(m_address)->sin_addr, ntohs(GETPORT(m_address)));
+	bool res = data->setG2Data(m_buffer, m_length, m_address);
 	if (!res) {
 		delete data;
 		return NULL;

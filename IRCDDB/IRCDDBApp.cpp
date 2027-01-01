@@ -4,7 +4,7 @@ CIRCDDB - ircDDB client library in C++
 Copyright (C) 2010-2011   Michael Dirska, DL1BFF (dl1bff@mdx.de)
 Copyright (C) 2012        Jonathan Naylor, G4KLX
 Copyright (c) 2017 by Thomas A. Early N7TAE
-Copyright (c) 2021 by Geoffrey Merck F4FXL / KC3FRA
+Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -20,7 +20,6 @@ You should have received a copy of the GNU General Public License
 along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <netdb.h>
 #include <map>
 #include <mutex>
 #include <regex>
@@ -31,6 +30,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "IRCDDBApp.h"
 #include "Utils.h"
+#include "IPAddresses.h"
 #include "Log.h"
 
 class IRCDDBAppUserObject
@@ -83,7 +83,8 @@ class IRCDDBAppPrivate
 {
 public:
 	IRCDDBAppPrivate()
-	: m_tablePattern("^[0-9]$")
+	: m_state(0)
+	, m_tablePattern("^[0-9]$")
 	, m_datePattern("^20[0-9][0-9]-((1[0-2])|(0[1-9]))-((3[01])|([12][0-9])|(0[1-9]))$")
 	, m_timePattern("^((2[0-3])|([01][0-9])):[0-5][0-9]:[0-5][0-9]$")
 	, m_dbPattern("^[0-9A-Z_]{8}$")
@@ -91,7 +92,8 @@ public:
 	{
 	}
 
-	int m_state;
+	// Read by the gateway while the IRC and application threads update it.
+	std::atomic<int> m_state;
 	int m_timer;
 	int m_infoTimer;
 	int m_wdTimer;
@@ -140,7 +142,6 @@ IRCDDBApp::IRCDDBApp(const std::string& u_chan)
 
 	userListReset();
 
-	m_d->m_state = 0;
 	m_d->m_timer = 0;
 	m_d->m_myNick = std::string("none");
 
@@ -186,7 +187,7 @@ void IRCDDBApp::rptrQTH(const std::string& callsign, double latitude, double lon
 
 	m_d->m_moduleQTH[cs] = cs + std::string(" ") + pos + std::string(" ") + d1 + std::string(" ") + d2;
 
-	CLog::logInfo("QTH: %s\n", m_d->m_moduleQTH[cs].c_str());
+	CLog::logInfo("%s QTH: %s\n", logPrefix(), m_d->m_moduleQTH[cs].c_str());
 
 	std::string url = infoURL;
 
@@ -196,7 +197,7 @@ void IRCDDBApp::rptrQTH(const std::string& callsign, double latitude, double lon
 
 	if (url.size()) {
 		m_d->m_moduleURL[cs] = cs + std::string(" ") + url;
-		CLog::logInfo("URL: %s\n", m_d->m_moduleURL[cs].c_str());
+		CLog::logInfo("%s URL: %s\n", logPrefix(), m_d->m_moduleURL[cs].c_str());
 	}
 
 	m_d->m_infoTimer = 5; // send info in 5 seconds
@@ -214,7 +215,7 @@ void IRCDDBApp::rptrQRG(const std::string& callsign, double txFrequency, double 
 
 	std::lock_guard lockModuleQRG(m_d->m_moduleQRGMutex);
 	m_d->m_moduleQRG[cs] = cs + std::string(" ") + f;
-	CLog::logInfo("QRG: %s\n", m_d->m_moduleQRG[cs].c_str());
+	CLog::logInfo("%s QRG: %s\n", logPrefix(), m_d->m_moduleQRG[cs].c_str());
 
 	m_d->m_infoTimer = 5; // send info in 5 seconds
 }
@@ -269,7 +270,7 @@ IRCDDB_RESPONSE_TYPE IRCDDBApp::getReplyMessageType()
 	if(msgType.compare("NATTRAVERSAL_DPLUS") == 0)
 		return IDRT_NATTRAVERSAL_DPLUS;
 
-	CLog::logWarning("IRCDDBApp::getMessageType: unknown msg type: %s\n", msgType.c_str());
+	CLog::logWarning("%s IRCDDBApp::getMessageType: unknown msg type: %s\n", logPrefix(), msgType.c_str());
 
 	return IDRT_NONE;
 }
@@ -329,6 +330,9 @@ void IRCDDBApp::userJoin(const std::string& nick, const std::string& name, const
 		std::string::size_type hyphenPos = nick.find('-');
 
 		if ((hyphenPos >= 4) && (hyphenPos <= 6)) {
+			// A masked IRC host is not a request to remove an active link.
+			if (!CNetUtils::isUsableDestination(CIPAddress(host)))
+				return;
 			std::string gatewayCallsign = nick.substr(0, hyphenPos);
 			CUtils::ToUpper(gatewayCallsign);
 			gatewayCallsign.resize(7, ' ');
@@ -352,7 +356,7 @@ void IRCDDBApp::userLeave(const std::string& nick)
 
 	if (m_d->m_currentServer.size()) {
 		if (m_d->m_userMap.count(m_d->m_myNick) != 1) {
-			CLog::logInfo("IRCDDBApp::userLeave: could not find own nick\n");
+			CLog::logInfo("%s IRCDDBApp::userLeave: could not find own nick\n", logPrefix());
 			return;
 		}
 
@@ -380,13 +384,13 @@ void IRCDDBApp::userListReset()
 void IRCDDBApp::setCurrentNick(const std::string& nick)
 {
 	m_d->m_myNick = nick;
-	CLog::logInfo("IRCDDBApp::setCurrentNick %s\n", nick.c_str());
+	CLog::logInfo("%s IRCDDBApp::setCurrentNick %s\n", logPrefix(), nick.c_str());
 }
 
 void IRCDDBApp::setBestServer(const std::string& ircUser)
 {
 	m_d->m_bestServer = ircUser;
-	CLog::logInfo("IRCDDBApp::setBestServer %s\n", ircUser.c_str());
+	CLog::logInfo("%s IRCDDBApp::setBestServer %s\n", logPrefix(), ircUser.c_str());
 }
 
 void IRCDDBApp::setTopic(const std::string& topic)
@@ -503,43 +507,35 @@ bool IRCDDBApp::findGateway(const std::string& gwCall)
 	return true;
 }
 
-static void findReflector(const std::string& rptrCall, IRCDDBAppPrivate *d)
+void IRCDDBApp::findReflector(const std::string& rptrCall)
 {
+	// Only XRF lookups can be returned as DExtra routes.
 	std::string zonerp_cs;
-	std::string ipAddr;
-
-	const unsigned int MAXIPV4ADDR = 5;
-	struct sockaddr_in addr[MAXIPV4ADDR];
-	unsigned int numAddr = 0;
-
-	char host_name[80];
-
-	std::string host = rptrCall.substr(0,6) + std::string(".reflector.ircddb.net");
-
-	CUtils::safeStringCopy(host_name, host.c_str(), sizeof host_name);
-
-	if (0 == CUtils::getAllIPV4Addresses(host_name, 0, &numAddr, addr, MAXIPV4ADDR)) {
-		if (numAddr > 0) {
-			unsigned char *a = (unsigned char *)&addr[0].sin_addr;
-			char istr[16];
-			snprintf(istr, 16, "%d.%d.%d.%d", a[0], a[1], a[2], a[3]);
-			std::string ipAddr(istr);
+	CIPAddresses addresses;
+	if (rptrCall.compare(0, 3, "XRF") != 0) {
+		CLog::logWarning("%s IRCDDBApp::findReflector: DNS lookup only supports XRF, skipping %s", logPrefix(), rptrCall.c_str());
+	} else if (rptrCall.size() == 8U) {
+		addresses = CIPAddresses(CIPAddress::resolve(rptrCall.substr(0, 6) + ".reflector.ircddb.net"));
+		if (!addresses.empty()) {
 			zonerp_cs = rptrCall;
 			zonerp_cs[7] = 'G';
 		}
 	}
 
+	// Always complete the pending request, including unsupported prefixes.
 	IRCMessage *m2 = new IRCMessage("IDRT_REPEATER");
 	m2->addParam(rptrCall);
 	m2->addParam(zonerp_cs);
-	m2->addParam(ipAddr);
-	d->m_replyQ.putMessage(m2);
+	m2->addParam(addresses.getAddress4().toString());
+	if (addresses.getAddress6().isValid())
+		m2->addParam(addresses.getAddress6().toString());
+	m_d->m_replyQ.putMessage(m2);
 }
 
 bool IRCDDBApp::findRepeater(const std::string& rptrCall)
 {
 	if (0==rptrCall.compare(0, 3, "XRF") || 0==rptrCall.compare(0, 3, "REF") || 0==rptrCall.compare(0, 3, "DCS") || 0==rptrCall.compare(0, 3, "XLX") ) {
-		findReflector(rptrCall, m_d);
+		findReflector(rptrCall);
 		return true;
 	}
 
@@ -636,6 +632,8 @@ bool IRCDDBApp::sendHeard(const std::string& myCall, const std::string& myCallEx
 			if (20 == tx_msg.size())
 				cmd += std::string(" ") + tx_msg;
 		}
+		if (m_logIRCDDBTraffic)
+			CLog::logDebug("%s Queue UPDATE: %s %s %s", logPrefix(), my.c_str(), r1.c_str(), r2.c_str());
 		IRCMessage *m = new IRCMessage(srv, cmd);
 		q->putMessage(m);
 		return true;
@@ -671,6 +669,8 @@ bool IRCDDBApp::notifyRepeaterG2NatTraversal(const std::string& repeater)
 		return true; //return true because this return value is handled as a network error, whoch is actually uncleve
 
 	IRCMessage * ircMessage = new IRCMessage(nick, "NATTRAVERSAL_G2");
+	if (m_logIRCDDBTraffic)
+		CLog::logDebug("%s Queue NATTRAVERSAL_G2 to %s", logPrefix(), nick.c_str());
 	m_d->m_sendQ->putMessage(ircMessage);
 
 	return true;
@@ -685,6 +685,8 @@ bool IRCDDBApp::notifyRepeaterDextraNatTraversal(const std::string& repeater, un
 
 	IRCMessage * ircMessage = new IRCMessage(nick, "NATTRAVERSAL_DEXTRA");
 	ircMessage->addParam(std::to_string(myLocalPort));
+	if (m_logIRCDDBTraffic)
+		CLog::logDebug("%s Queue NATTRAVERSAL_DEXTRA to %s port %u", logPrefix(), nick.c_str(), myLocalPort);
 	m_d->m_sendQ->putMessage(ircMessage);
 
 	return true;
@@ -699,6 +701,8 @@ bool IRCDDBApp::notifyRepeaterDPlusNatTraversal(const std::string& repeater, uns
 
 	IRCMessage * ircMessage = new IRCMessage(nick, "NATTRAVERSAL_DPLUS");
 	ircMessage->addParam(std::to_string(myLocalPort));
+	if (m_logIRCDDBTraffic)
+		CLog::logDebug("%s Queue NATTRAVERSAL_DPLUS to %s port %u", logPrefix(), nick.c_str(), myLocalPort);
 	m_d->m_sendQ->putMessage(ircMessage);
 
 	return true;
@@ -723,7 +727,7 @@ bool IRCDDBApp::getNickForRepeater(const std::string& repeater, std::string& nic
 	}
 
 	nick.clear();
-	CLog::logDebug("Unable to find IRC nick for repeater %s", repeater.c_str());
+	CLog::logDebug("%s Unable to find IRC nick for repeater %s", logPrefix(), repeater.c_str());
 	return false;
 }
 
@@ -748,7 +752,7 @@ void IRCDDBApp::doNotFound(std::string& msg, std::string& retval)
 		tableID = std::stoi(tk);
 
 		if (tableID<0 || tableID>=numberOfTables) {
-			CLog::logInfo("invalid table ID %d\n", tableID);
+			CLog::logInfo("%s invalid table ID %d\n", logPrefix(), tableID);
 			return;
 		}
 
@@ -779,7 +783,7 @@ void IRCDDBApp::doUpdate(std::string& msg)
 	if (std::regex_match(tk, m_d->m_tablePattern)) {
 		tableID = std::stoi(tk);
 		if ((tableID < 0) || (tableID >= numberOfTables)) {
-			CLog::logInfo("invalid table ID %d\n", tableID);
+			CLog::logInfo("%s invalid table ID %d\n", logPrefix(), tableID);
 			return;
 		}
 
@@ -1017,7 +1021,7 @@ void IRCDDBApp::Entry()
 				break;
 
 			case 2:	// choose server
-				CLog::logInfo("IRCDDBApp: state=2 choose new 's-'-user\n");
+				CLog::logInfo("%s IRCDDBApp: state=2 choose new 's-'-user\n", logPrefix());
 				if (NULL == getSendQ())
 					m_d->m_state = 10;
 				else {
@@ -1043,7 +1047,7 @@ void IRCDDBApp::Entry()
 					if (sendlistTableID < 0)
 						m_d->m_state = 6; // end of sendlist
 					else {
-						CLog::logInfo("IRCDDBApp: state=3 tableID=%d\n", sendlistTableID);
+						CLog::logInfo("%s IRCDDBApp: state=3 tableID=%d\n", logPrefix(), sendlistTableID);
 						m_d->m_state = 4; // send "SENDLIST"
 						m_d->m_timer = 900; // 15 minutes max for update
 					}
@@ -1082,7 +1086,7 @@ void IRCDDBApp::Entry()
 				if (NULL == getSendQ())
 					m_d->m_state = 10; // disconnect DB
 				else {
-					CLog::logInfo( "IRCDDBApp: state=6 initialization completed\n");
+					CLog::logInfo("%s IRCDDBApp: state=6 initialization completed\n", logPrefix());
 					m_d->m_infoTimer = 2;
 					m_d->m_initReady = true;
 					m_d->m_state = 7;

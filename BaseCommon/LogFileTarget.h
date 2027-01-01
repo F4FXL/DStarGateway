@@ -1,5 +1,5 @@
 /*
- *   Copyright (c) 2021-2022 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -30,7 +30,7 @@ public:
     ~CLogFileTarget();
 
 protected:
-    virtual void printLogInt(const std::string& msg);
+    void printLogInt(const TLogEntry& entry) override;
 
 private:
     void printLogIntRotate(const std::string& msg);

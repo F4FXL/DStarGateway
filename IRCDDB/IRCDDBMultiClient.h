@@ -4,7 +4,7 @@ CIRCDDB - ircDDB client library in C++
 
 Copyright (C) 2010-2011   Michael Dirska, DL1BFF (dl1bff@mdx.de)
 Copyright (C) 2011,2012   Jonathan Naylor, G4KLX
-Copyright (c) 2021 by Thomas Geoffrey Merck F4FXL / KC3FRA
+Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -27,29 +27,36 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #include "IRCDDB.h"
 #include <string>
 #include <vector>
+#include <chrono>
+#include <deque>
 #include <map>
+#include <optional>
+#include <set>
+#include <utility>
 #include <sstream> 
 #include <mutex>
 
-//Small data container to keep track of queries with sent to the inner clients
+constexpr auto IRCDDB_QUERY_TIMEOUT = std::chrono::seconds(3);
+
+// Directory result or NAT traversal notification.
 class CIRCDDBMultiClientQuery
 {
 public:
 	CIRCDDBMultiClientQuery(const std::string& user,
 				const std::string& repeater,
 				const std::string& gateway,
-				const std::string& address,
+				const CIPAddresses& addresses,
 				const std::string& timestamp,
 				const std::string& remotePort,
-				IRCDDB_RESPONSE_TYPE type) :
+				IRCDDB_RESPONSE_TYPE type, const std::string& natAddress = "") :
 		m_user(user),
 		m_repeater(repeater),
 		m_gateway(gateway),
-		m_address(address),
+		m_addresses(addresses),
+		m_natAddress(natAddress),
 		m_timestamp(timestamp),
 		m_remotePort(remotePort),
-		m_type(type),
-		m_responseCount(0)
+		m_type(type)
 	{
 
 	}
@@ -69,10 +76,8 @@ public:
 		return m_gateway;
 	}
 
-	std::string getAddress() const
-	{
-		return m_address;
-	}
+	const CIPAddresses& getAddresses() const { return m_addresses; }
+	const std::string& getNATAddress() const { return m_natAddress; }
 
 	std::string getTimestamp() const
 	{
@@ -84,33 +89,33 @@ public:
 		return m_remotePort;
 	}
 
-	unsigned int getResponseCount()
+	void Update(const std::string& user, const std::string& repeater, const std::string& gateway, const CIPAddresses& addresses, const std::string& timestamp, const std::string& remotePort)
 	{
-		return m_responseCount;
-	}
+		// A negative reply must not erase a route from another network.
+		if (!m_addresses.empty() && addresses.empty())
+			return;
 
-	unsigned int incrementResponseCount()
-	{
-		++m_responseCount;
-		//wxLogMessage("Resp Count : %s %d"), toString(), m_responseCount);
-		return m_responseCount;
-	}
-
-	/*
-		Updates the entry, but only if the timestamp is newer. 
-	*/
-	void Update(const std::string& user, const std::string& repeater, const std::string& gateway, const std::string& address, const std::string& timestamp, const std::string& remotePort)
-	{
-		//wxLogMessage("Before : %s"), toString());
-		if (timestamp.empty() || timestamp.compare(m_timestamp) >= 0) {
-			m_user = user;
-			m_repeater = repeater;
-			m_gateway = gateway;
-			m_timestamp = timestamp;
-			m_remotePort = remotePort;
-			m_address = address;
+		// An older report can fill a missing family only for the same route.
+		const bool sameRoute = gateway == m_gateway && repeater == m_repeater;
+		if (!m_addresses.empty() && !timestamp.empty() && timestamp < m_timestamp) {
+			if (sameRoute) {
+				if (!m_addresses.getAddress4().isValid())
+					m_addresses.add(addresses.getAddress4());
+				if (!m_addresses.getAddress6().isValid())
+					m_addresses.add(addresses.getAddress6());
+			}
+			return;
 		}
-		//wxLogMessage("After : %s"), toString());
+
+		if (!sameRoute)
+			m_addresses = CIPAddresses();
+		m_addresses.add(addresses.getAddress4());
+		m_addresses.add(addresses.getAddress6());
+		m_user = user;
+		m_repeater = repeater;
+		m_gateway = gateway;
+		m_timestamp = timestamp;
+		m_remotePort = remotePort;
 	}
 
 	IRCDDB_RESPONSE_TYPE getType()
@@ -121,7 +126,7 @@ public:
 	std::string toString()
 	{
 		std::stringstream strStream;
-		strStream << m_user << " " << m_repeater << " " << m_gateway << " " << m_address << " " << m_timestamp;
+		strStream << m_user << " " << m_repeater << " " << m_gateway << " " << m_addresses.toString() << " " << m_timestamp;
 		return strStream.str();
 	}
 
@@ -129,15 +134,12 @@ private:
 	std::string m_user;
 	std::string m_repeater;
 	std::string m_gateway;
-	std::string m_address;
+	CIPAddresses m_addresses;
+	std::string m_natAddress;
 	std::string m_timestamp;
 	std::string m_remotePort;
 	IRCDDB_RESPONSE_TYPE m_type;
-	unsigned int m_responseCount;
 };
-
-typedef std::map<std::string, CIRCDDBMultiClientQuery*> CIRCDDBMultiClientQuery_HashMap;
-typedef std::vector<CIRCDDBMultiClientQuery*> CIRCDDBMultiClientQuery_Array;
 
 class CIRCDDBMultiClient : public CIRCDDB
 {
@@ -145,12 +147,15 @@ public:
 	CIRCDDBMultiClient(const CIRCDDB_Array& clients);
 	~CIRCDDBMultiClient();
 
+	void setLogIRCDDBTraffic(bool enabled) override;
+
 	// Inherited via CIRCDDB
 	virtual bool open();
 	virtual void rptrQTH(const std::string & callsign, double latitude, double longitude, const std::string & desc1, const std::string & desc2, const std::string & infoURL);
 	virtual void rptrQRG(const std::string & callsign, double txFrequency, double duplexShift, double range, double agl);
 	virtual void kickWatchdog(const std::string & callsign, const std::string & wdInfo);
-	virtual int getConnectionState() ;
+	virtual int getConnectionState() override;
+	virtual ConnectionStatus getConnectionStatus() override;
 	virtual bool sendHeard(const std::string & myCall, const std::string & myCallExt, const std::string & yourCall, const std::string & rpt1, const std::string & rpt2, unsigned char flag1, unsigned char flag2, unsigned char flag3);
 	virtual bool sendHeardWithTXMsg(const std::string & myCall, const std::string & myCallExt, const std::string & yourCall, const std::string & rpt1, const std::string & rpt2, unsigned char flag1, unsigned char flag2, unsigned char flag3, const std::string & network_destination, const std::string & tx_message);
 	virtual bool sendHeardWithTXStats(const std::string & myCall, const std::string & myCallExt, const std::string & yourCall, const std::string & rpt1, const std::string & rpt2, unsigned char flag1, unsigned char flag2, unsigned char flag3, int num_dv_frames, int num_dv_silent_frames, int num_bit_errors);
@@ -161,10 +166,10 @@ public:
 	virtual bool notifyRepeaterDextraNatTraversal(const std::string& repeater, unsigned int myPort);
 	virtual bool notifyRepeaterDPlusNatTraversal(const std::string& repeater, unsigned int myPort);
 	virtual IRCDDB_RESPONSE_TYPE getMessageType();
-	virtual bool receiveRepeater(std::string & repeaterCallsign, std::string & gatewayCallsign, std::string & address);
-	virtual bool receiveGateway(std::string & gatewayCallsign, std::string & address);
-	virtual bool receiveUser(std::string & userCallsign, std::string & repeaterCallsign, std::string & gatewayCallsign, std::string & address);
-	virtual bool receiveUser(std::string & userCallsign, std::string & repeaterCallsign, std::string & gatewayCallsign, std::string & address, std::string & timeStamp);
+	virtual bool receiveRepeater(std::string & repeaterCallsign, std::string & gatewayCallsign, CIPAddresses& addresses);
+	virtual bool receiveGateway(std::string & gatewayCallsign, CIPAddresses& addresses);
+	virtual bool receiveUser(std::string & userCallsign, std::string & repeaterCallsign, std::string & gatewayCallsign, CIPAddresses& addresses);
+	virtual bool receiveUser(std::string & userCallsign, std::string & repeaterCallsign, std::string & gatewayCallsign, CIPAddresses& addresses, std::string & timeStamp);
 	virtual bool receiveNATTraversalG2(std::string& address);
 	virtual bool receiveNATTraversalDextra(std::string& address, std::string& remotePort);
 	virtual bool receiveNATTraversalDPlus(std::string& address, std::string& remotePort);
@@ -173,19 +178,24 @@ public:
 
 	//
 
-private :
+protected:
+	using Clock = std::chrono::steady_clock;
+	virtual Clock::time_point now() const { return Clock::now(); }
+
+private:
+	using QueryKey = std::pair<IRCDDB_RESPONSE_TYPE, std::string>;
+	struct PendingQuery {
+		CIRCDDBMultiClientQuery result;
+		Clock::time_point deadline;
+		std::set<unsigned int> responders;
+	};
+
 	CIRCDDB_Array m_clients;
-	std::recursive_mutex m_queriesLock;
-	std::recursive_mutex m_responseQueueLock;
+	std::mutex m_queriesLock;
+	std::map<QueryKey, PendingQuery> m_pending;
+	std::deque<CIRCDDBMultiClientQuery> m_responseQueue;
 
-	CIRCDDBMultiClientQuery_HashMap m_userQueries;
-	CIRCDDBMultiClientQuery_HashMap m_repeaterQueries;
-	CIRCDDBMultiClientQuery_HashMap m_gatewayQueries;
-	CIRCDDBMultiClientQuery_Array m_responseQueue;
-
-	CIRCDDBMultiClientQuery * checkAndGetNextResponse(IRCDDB_RESPONSE_TYPE expectedType, std::string errorMessage);
-	void pushQuery(IRCDDB_RESPONSE_TYPE type, const std::string& key,  CIRCDDBMultiClientQuery * query);
-	CIRCDDBMultiClientQuery * popQuery(IRCDDB_RESPONSE_TYPE type, const std::string& key);
-	CIRCDDBMultiClientQuery_HashMap * getQueriesHashMap(IRCDDB_RESPONSE_TYPE type);
+	void startQuery(const std::string& key, CIRCDDBMultiClientQuery query);
+	void expireQueries();
+	std::optional<CIRCDDBMultiClientQuery> checkAndGetNextResponse(IRCDDB_RESPONSE_TYPE expectedType, const std::string& errorMessage);
 };
-

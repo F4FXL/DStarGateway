@@ -1,5 +1,5 @@
 /*
- *   Copyright (c) 2021-2022 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -18,56 +18,21 @@
 
 #pragma once
 
+#include <list>
 #include <string>
 #include <vector>
-#include <sys/socket.h>
-#include <boost/container_hash/hash.hpp>
 
 #include "G2ProtocolHandler.h"
-#include "NetUtils.h"
-
-struct sockaddr_storage_map {
-    struct compAddrAndPort {
-        bool operator() (const struct sockaddr_storage& a, const struct sockaddr_storage& b) const {
-            return CNetUtils::match(a, b, IMT_ADDRESS_AND_PORT);
-        }
-    };
-    struct hash {
-        std::size_t operator() (const sockaddr_storage& a) const {
-			switch(a.ss_family)
-			{
-				case AF_INET: {
-					auto ptr4 = ((struct sockaddr_in *)&a);
-					size_t res = AF_INET;
-					boost::hash_combine(res, ptr4->sin_port);
-					boost::hash_combine(res, ptr4->sin_addr.s_addr);
-					return res;
-				}
-				case AF_INET6: {
-					auto ptr6 = ((struct sockaddr_in6 *)&a);
-					size_t res = AF_INET6;
-					boost::hash_combine(res, ptr6->sin6_port);
-                    auto in6Ptr = (unsigned int *)&(ptr6->sin6_addr);
-					boost::hash_combine(res, in6Ptr[0]);
-                    boost::hash_combine(res, in6Ptr[1]);
-                    boost::hash_combine(res, in6Ptr[2]);
-                    boost::hash_combine(res, in6Ptr[3]);
-					return res;
-				}
-				default:
-					return 0U;
-			}
-        }
-    };
-};
 
 class CG2ProtocolHandlerPool
 {
 public:
-    CG2ProtocolHandlerPool(unsigned short g2Port, const std::string& address = "");
+    CG2ProtocolHandlerPool(unsigned short g2Port, const std::string& address = "0.0.0.0", const std::string& address6 = "");
+    CG2ProtocolHandlerPool(unsigned short port4, unsigned short port6, const std::string& address4, const std::string& address6);
     ~CG2ProtocolHandlerPool();
 
     bool open();
+    bool supports(const CIPAddress& address) const;
     void close();
     G2_TYPE read();
     CAMBEData * readAMBE();
@@ -76,18 +41,29 @@ public:
     bool writeAMBE(const CAMBEData& data);
     bool writeHeader(const CHeaderData& header);
 
-    void traverseNat(const std::string& address);
+    bool traverseNat(const std::string& host, bool preferIPv6);
 
     void clock(unsigned int ms);
 
 private:
     bool readPackets();
-    CG2ProtocolHandler * findHandler(const struct sockaddr_storage& addr, IPMATCHTYPE matchType) const;
-    CG2ProtocolHandler * findHandler(in_addr addr, unsigned int port, IPMATCHTYPE matchType) const;
+    enum class Lookup { Incoming, Outgoing, Exact };
+    CG2ProtocolHandler* getHandler(const CIPEndpoint& peer, Lookup lookup);
 
-    std::string m_address;
-    unsigned int m_basePort;
+    // A cached IRC route may send its header before the NAT probe arrives.
+    struct OutgoingStream {
+        OutgoingStream(const CHeaderData& original, const CIPEndpoint& target) :
+            header(original), destination(target) { inactivity.start(); }
+
+        CHeaderData header;
+        CIPEndpoint destination;
+        CTimer inactivity{1000U, CG2ProtocolHandler::INACTIVITY_SECONDS};
+    };
+
+    std::list<OutgoingStream> m_streams;
+    std::list<OutgoingStream>::iterator findStream(const CIPEndpoint& peer, unsigned int id);
+
     CUDPReaderWriter m_socket;
     std::vector<CG2ProtocolHandler *> m_pool;
-	std::vector<CG2ProtocolHandler *>::iterator m_index;
+    CG2ProtocolHandler* m_current = nullptr;
 };

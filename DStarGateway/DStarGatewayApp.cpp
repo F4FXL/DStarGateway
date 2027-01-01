@@ -1,6 +1,6 @@
 /*
  *   Copyright (C) 2010,2011 by Jonathan Naylor G4KLX
- *   Copyright (c) 2021,2022 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -34,13 +34,16 @@
 #include "DStarGatewayDefs.h"
 #include "DStarGatewayConfig.h"
 #include "DStarGatewayApp.h"
-#include "Version.h"
+#ifdef USE_MQTT
+#include "LogMQTTTarget.h"
+#endif
+#include "VersionInfo.h"
 #include "IRCDDBMultiClient.h"
 #include "IRCDDBClient.h"
 #include "Utils.h"
-#include "Version.h"
-#include "GitVersion.h"
 #include "RepeaterProtocolHandlerFactory.h"
+#include "RepeaterHandler.h"
+#include "DStarDefines.h"
 #include "Log.h"
 #include "LogFileTarget.h"
 #include "LogConsoleTarget.h"
@@ -53,9 +56,6 @@
 #include "DHTClient.h"
 
 CDStarGatewayApp * CDStarGatewayApp::g_app = nullptr;
-const std::string BANNER_1 = CStringUtils::string_format("%s Copyright (C) %s\n", FULL_PRODUCT_NAME.c_str(), VENDOR_NAME.c_str());
-const std::string BANNER_2 = "DStarGateway comes with ABSOLUTELY NO WARRANTY; see the LICENSE for details.\n";
-const std::string BANNER_3 = "This is free software, and you are welcome to distribute it under certain conditions that are discussed in the LICENSE file.\n\n";
 
 #ifdef UNIT_TESTS
 int fakemain(int argc, char *argv[])
@@ -80,7 +80,17 @@ int main(int argc, char *argv[])
 		return 1;
 	}
 
-	std::cout << std::endl << BANNER_1 << BANNER_2 << BANNER_3;
+	const std::string BANNER_1 = CStringUtils::string_format("%s Copyright (C) %s", CVersionInfo::getFullProductName().c_str(), CVersionInfo::getVendorName().c_str());
+	const std::string BANNER_2 = CVersionInfo::getOptionalFeatures();
+	const std::string BANNER_3 = "DStarGateway comes with ABSOLUTELY NO WARRANTY; see the LICENSE for details.";
+	const std::string BANNER_4 = "This is free software, and you are welcome to distribute it under certain conditions that are discussed in the LICENSE file.";
+
+	std::cout << std::endl
+			<< BANNER_1 << std::endl
+			<< BANNER_2 << std::endl
+			<< BANNER_3 << std::endl
+			<< BANNER_4 << std::endl
+			<< std::endl;
 
 	if ('-' == argv[1][0]) {
 		return 0;
@@ -89,8 +99,19 @@ int main(int argc, char *argv[])
 	CDStarGatewayConfig * config = new CDStarGatewayConfig(std::string((argv[1])));
 	if(!config->load()) {
 		CLog::logFatal("Invalid configuration, aborting");
-		return false;
+		return 1;
 	}
+
+	// Do not start IPv4-only handlers under an IPv6-only policy.
+	TNetwork network;
+	config->getNetwork(network);
+	if (network.ipMode == IPM_IPV6) {
+		CLog::logFatal("Gateway.ipMode=ipv6 requires IPv6 support in the gateway protocol handlers");
+		delete config;
+		return 1;
+	}
+	if (network.ipMode == IPM_DUAL)
+		CLog::logInfo("Gateway.ipMode=dual: IPv6 enabled for DExtra, DPlus, DCS/XLX, G2 and DTG");
 
 	TDaemon daemon;
 	config->getDaemon(daemon);
@@ -166,6 +187,10 @@ void CDStarGatewayApp::run()
 {
 	m_thread->Run();
 	m_thread->Wait();
+#ifdef USE_MQTT
+	if (m_mqtt)
+		m_mqtt->stop();
+#endif
 	CLog::logInfo("exiting\n");
 	CLog::finalise();
 }
@@ -185,7 +210,9 @@ bool CDStarGatewayApp::createThread()
 	// Setup the gateway
 	TGateway gatewayConfig;
 	m_config->getGateway(gatewayConfig);
-	m_thread->setGateway(gatewayConfig.type, gatewayConfig.callsign, gatewayConfig.address);
+	TNetwork network;
+	m_config->getNetwork(network);
+	m_thread->setGateway(gatewayConfig.type, gatewayConfig.callsign, network.address4, network.address6, network.preferIPv6);
 	m_thread->setLanguage(gatewayConfig.language);
 	m_thread->setLocation(gatewayConfig.latitude, gatewayConfig.longitude);
 
@@ -201,10 +228,11 @@ bool CDStarGatewayApp::createThread()
 	CAPRSHandler * outgoingAprsWriter = nullptr;
 	CAPRSHandler * incomingAprsWriter = nullptr;
 	if(aprsConfig.enabled && !aprsConfig.password.empty()) {
-		CAPRSISHandlerThread* aprsisthread = new CAPRSISHandlerThread(gatewayConfig.callsign, aprsConfig.password, gatewayConfig.address, aprsConfig.hostname, aprsConfig.port);
-		outgoingAprsWriter = new CAPRSHandler((IAPRSHandlerBackend *)aprsisthread);
+		CAPRSISHandlerThread* aprsisthread = new CAPRSISHandlerThread(gatewayConfig.callsign, aprsConfig.password,
+			network.address4, network.address6, network.preferIPv6, aprsConfig.hostname, aprsConfig.port);
+		outgoingAprsWriter = new CAPRSHandler(aprsisthread);
 
-		incomingAprsWriter = new CAPRSHandler((IAPRSHandlerBackend *)new CDummyAPRSHandlerBackend());
+		incomingAprsWriter = new CAPRSHandler(new CDummyAPRSHandlerBackend());
 
 		if(outgoingAprsWriter->open()) {
 #ifdef USE_GPSD
@@ -218,6 +246,8 @@ bool CDStarGatewayApp::createThread()
 			m_thread->setAPRSWriters(outgoingAprsWriter, incomingAprsWriter);
 		}
 		else {
+			delete incomingAprsWriter;
+			incomingAprsWriter = nullptr;
 			delete outgoingAprsWriter;
 			outgoingAprsWriter = NULL;
 		}
@@ -255,6 +285,8 @@ bool CDStarGatewayApp::createThread()
 	TDRats drats;
 	m_config->getDRats(drats);
 
+	const auto versionInfo = "linux_" + CVersionInfo::getProductName() + "-" + CVersionInfo::getLongVersion();
+
 	// Setup the repeaters
 	bool ddEnabled = false;
 	bool atLeastOneRepeater = false;
@@ -290,6 +322,18 @@ bool CDStarGatewayApp::createThread()
 								rptrConfig.band2,
 								rptrConfig.band3);
 
+		if (rptrConfig.dtg != 0U) {
+			std::string module = rptrConfig.callsign;
+			module.resize(LONG_CALLSIGN_LENGTH - 1U, ' ');
+			module += rptrConfig.band;
+			auto* repeater = CRepeaterHandler::findDVRepeater(module);
+			TDTG dtg;
+			if (repeater != nullptr && m_config->getDTG(rptrConfig.dtg, dtg))
+				repeater->setDTG(dtg, gatewayConfig.type, versionInfo);
+			else
+				CLog::logWarning("DTG: no DV module available for %s", module.c_str());
+		}
+
 		if(outgoingAprsWriter != nullptr)
 			outgoingAprsWriter->setPort(rptrConfig.callsign, rptrConfig.band, rptrConfig.frequency, rptrConfig.offset, rptrConfig.range, rptrConfig.latitude, rptrConfig.longitude, rptrConfig.agl);
 		if(incomingAprsWriter != nullptr)
@@ -309,19 +353,19 @@ bool CDStarGatewayApp::createThread()
 	CLog::logInfo("DD Mode enabled: %d", int(ddEnabled));
 
 	// Setup ircddb
-	auto ircddbVersionInfo = "linux_" + PRODUCT_NAME + "-" + VERSION;
 	std::vector<CIRCDDB *> clients;
 	for(unsigned int i=0; i < m_config->getIrcDDBCount(); i++) {
 		CLog::logTrace("Adding Ircddb - CDStarGatewayApp::createThread - Ircddb  Idx %i - Thread ID %s", i, THREAD_ID_STR(std::this_thread::get_id()));
 		TircDDB ircDDBConfig;
 		m_config->getIrcDDB(i, ircDDBConfig);
 		CLog::logInfo("ircDDB Network %d set to %s user: %s, Quadnet %d", i + 1,ircDDBConfig.hostname.c_str(), ircDDBConfig.username.c_str(), ircDDBConfig.isQuadNet);
-		CIRCDDB * ircDDB = new CIRCDDBClient(ircDDBConfig.hostname, 9007U, ircDDBConfig.username, ircDDBConfig.password, ircddbVersionInfo, gatewayConfig.address, ircDDBConfig.isQuadNet);
+		CIRCDDB * ircDDB = new CIRCDDBClient(ircDDBConfig.hostname, 9007U, ircDDBConfig.username, ircDDBConfig.password, versionInfo, network.address4, network.address6, network.preferIPv6, ircDDBConfig.isQuadNet);
 		clients.push_back(ircDDB);
 	}
 	CLog::logTrace("Added Ircddb - CDStarGatewayApp::createThread - Ircddb  Count %i - Thread ID %s", clients.size(), THREAD_ID_STR(std::this_thread::get_id()));
 	if(clients.size() > 0U) {
 		CIRCDDBMultiClient* multiClient = new CIRCDDBMultiClient(clients);
+		multiClient->setLogIRCDDBTraffic(log.logIRCDDBTraffic);
 		bool res = multiClient->open();
 		if (!res) {
 			CLog::logError("Cannot initialise the ircDDB protocol handler\n");
@@ -370,6 +414,7 @@ bool CDStarGatewayApp::createThread()
 	THostsFiles hostsFilesConfig;
 	m_config->getHostsFiles(hostsFilesConfig);
 	CHostsFilesManager::setHostFilesDirectories(hostsFilesConfig.downloadedHostFiles, hostsFilesConfig.customHostsFiles);
+	CHostsFilesManager::setJsonHostfileUrl(hostsFilesConfig.jsonHostfileUrl);
 	CHostsFilesManager::setDownloadTimeout(3600 * hostsFilesConfig.downloadTimeout);
 	CHostsFilesManager::setDextra(dextraConfig.enabled, dextraConfig.hostfileUrl);
 	CHostsFilesManager::setDCS   (dcsConfig.enabled,    dcsConfig.hostfileUrl);
@@ -379,8 +424,15 @@ bool CDStarGatewayApp::createThread()
 	// Setup Remote
 	TRemote remoteConfig;
 	m_config->getRemote(remoteConfig);
-	CLog::logInfo("Remote enabled: %d, port %u", int(remoteConfig.enabled), remoteConfig.port);
+	CLog::logInfo("Remote control enabled: %d", int(remoteConfig.enabled));
 	m_thread->setRemote(remoteConfig.enabled, remoteConfig.password, remoteConfig.port);
+
+#ifdef USE_MQTT
+	TMQTT mqtt{};
+	m_config->getMQTT(mqtt);
+	if (mqtt.enabled)
+		m_mqtt = std::make_unique<CMQTTConnection>(mqtt, remoteConfig.enabled);
+#endif
 
 	// Get final things ready
 	m_thread->setIcomRepeaterHandler(repeaterProtocolFactory.getIcomProtocolHandler());
@@ -389,7 +441,17 @@ bool CDStarGatewayApp::createThread()
 	m_thread->setInfoEnabled(true);
 	m_thread->setEchoEnabled(true);
 	m_thread->setDTMFEnabled(true);
-	m_thread->setLog(true, log.logIRCDDBTraffic);
+	m_thread->setLog(log.fileLevel != LOG_NONE);
+
+#ifdef USE_MQTT
+	// Start only after all gateway components have been configured successfully.
+	if (m_mqtt) {
+		m_thread->setMQTT(m_mqtt.get());
+		if (log.mqttLevel != LOG_NONE)
+			CLog::addTarget(new CLogMQTTTarget(log.mqttLevel, *m_mqtt));
+		m_mqtt->start();
+	}
+#endif
 
 	return true;
 }
@@ -418,11 +480,8 @@ void CDStarGatewayApp::sigHandlerFatal(int sig)
 
 void CDStarGatewayApp::sigHandlerUSR(int sig)
 {
-	if(sig == SIGUSR1) {
-		CLog::logInfo("Caught signal : %s, updating host files", strsignal(sig));
-
-		CHostsFilesManager::UpdateHostsAsync(); // call and forget
-	}
+	if (sig == SIGUSR1)
+		CHostsFilesManager::requestUpdate();
 }
 
 void CDStarGatewayApp::terminateHandler()

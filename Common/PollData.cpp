@@ -1,7 +1,7 @@
 /*
  *   Copyright (C) 2010,2012,2013 by Jonathan Naylor G4KLX
  *   Copyright (c) 2017 by Thomas A. Early N7TAE
- *   Copyright (c) 2021 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -25,43 +25,40 @@
 #include "DStarDefines.h"
 #include "Utils.h"
 
-CPollData::CPollData(const std::string& data1, const std::string& data2, DIRECTION direction, const in_addr& yourAddress, unsigned int yourPort, unsigned int myPort) :
+CPollData::CPollData(const std::string& data1, const std::string& data2, DIRECTION direction, const CIPEndpoint& destination, unsigned int myPort) :
 m_data1(data1),
 m_data2(data2),
 m_direction(direction),
 m_dongle(false),
 m_length(0U),
-m_yourAddress(yourAddress),
-m_yourPort(yourPort),
+m_destination(destination),
 m_myPort(myPort)
 {
-	assert(yourPort > 0U);
+	assert(destination.getPort() > 0U);
 }
 
-CPollData::CPollData(const std::string& data, const in_addr& yourAddress, unsigned int yourPort, unsigned int myPort) :
+CPollData::CPollData(const std::string& data, const CIPEndpoint& destination, unsigned int myPort) :
 m_data1(data),
 m_data2(),
 m_direction(DIR_OUTGOING),
 m_dongle(false),
 m_length(0U),
-m_yourAddress(yourAddress),
-m_yourPort(yourPort),
+m_destination(destination),
 m_myPort(myPort)
 {
-	assert(yourPort > 0U);
+	assert(destination.getPort() > 0U);
 }
 
-CPollData::CPollData(const in_addr& yourAddress, unsigned int yourPort, unsigned int myPort) :
+CPollData::CPollData(const CIPEndpoint& destination, unsigned int myPort) :
 m_data1(),
 m_data2(),
 m_direction(DIR_OUTGOING),
 m_dongle(false),
 m_length(0U),
-m_yourAddress(yourAddress),
-m_yourPort(yourPort),
+m_destination(destination),
 m_myPort(myPort)
 {
-	assert(yourPort > 0U);
+	assert(destination.getPort() > 0U);
 }
 
 CPollData::CPollData() :
@@ -70,8 +67,7 @@ m_data2(),
 m_direction(DIR_OUTGOING),
 m_dongle(false),
 m_length(0U),
-m_yourAddress(),
-m_yourPort(0U),
+m_destination(),
 m_myPort(0U)
 {
 }
@@ -80,80 +76,76 @@ CPollData::~CPollData()
 {
 }
 
-bool CPollData::setDExtraData(const unsigned char* data, unsigned int length, const in_addr& yourAddress, unsigned int yourPort, unsigned int myPort)
+bool CPollData::setDExtraData(const unsigned char* data, unsigned int length, const CIPEndpoint& sender, unsigned int myPort)
 {
-	assert(data != NULL);
-	assert(length >= 9U);
-	assert(yourPort > 0U);
+	if (data == nullptr || sender.getPort() == 0U || length != 9U)
+		return false;
 
-	m_data1   = std::string((const char*)data);
+	const char* text = reinterpret_cast<const char*>(data);
+	m_data1.assign(text, ::strnlen(text, LONG_CALLSIGN_LENGTH));
 	m_data1.resize(LONG_CALLSIGN_LENGTH, ' ');
 	m_dongle  = data[LONG_CALLSIGN_LENGTH] != 0x00;
 
 	m_length      = length;
-	m_yourAddress = yourAddress;
-	m_yourPort    = yourPort;
+	m_destination = sender;
 	m_myPort      = myPort;
 
 	return true;
 }
 
-bool CPollData::setDCSData(const unsigned char* data, unsigned int length, const in_addr& yourAddress, unsigned int yourPort, unsigned int myPort)
+bool CPollData::setDCSData(const unsigned char* data, unsigned int length, const CIPEndpoint& sender, unsigned int myPort)
 {
-	assert(data != NULL);
-	assert(yourPort > 0U);
+	if (data == nullptr || sender.getPort() == 0U)
+		return false;
 
-	std::string sdata((const char *)data);
+	if (length != 17U && length != 22U)
+		return false;
+
+	// Byte 8 can be NUL between the two fixed-width callsigns.
+	const std::string sdata(reinterpret_cast<const char*>(data), length);
 
 	switch (length) {
 		case 17U:
 			m_data1       = sdata.substr(0, LONG_CALLSIGN_LENGTH);
 			m_data2       = sdata.substr(9, LONG_CALLSIGN_LENGTH);
-			m_length      = length;
 			m_direction   = DIR_INCOMING;
-			m_yourAddress = yourAddress;
-			m_yourPort    = yourPort;
-			m_myPort      = myPort;
 			break;
 
 		case 22U:
 			m_data1       = sdata.substr(0, LONG_CALLSIGN_LENGTH);
 			m_data2       = sdata.substr(9, LONG_CALLSIGN_LENGTH - 1U);
 			m_data2.push_back(sdata[17]);
-			m_length      = length;
 			m_direction   = DIR_OUTGOING;
-			m_yourAddress = yourAddress;
-			m_yourPort    = yourPort;
-			m_myPort      = myPort;
 			break;
 	}
-
+	m_length      = length;
+	m_destination = sender;
+	m_myPort      = myPort;
 	return true;
 }
 
-bool CPollData::setCCSData(const unsigned char* data, unsigned int length, const in_addr& yourAddress, unsigned int yourPort, unsigned int myPort)
+bool CPollData::setCCSData(const unsigned char* data, unsigned int length, const CIPEndpoint& sender, unsigned int myPort)
 {
-	assert(data != NULL);
-	assert(length >= 25U);
-	assert(yourPort > 0U);
+	if (data == nullptr || sender.getPort() == 0U || length != 25U)
+		return false;
 
-	m_data1       = std::string((const char*)data);
+	const char* text = reinterpret_cast<const char*>(data);
+	m_data1.assign(text, ::strnlen(text, 25U));
 	m_data1.resize(25);
 	m_length      = length;
-	m_yourAddress = yourAddress;
-	m_yourPort    = yourPort;
+	m_destination = sender;
 	m_myPort      = myPort;
 
 	return true;
 }
 
-bool CPollData::setDPlusData(const unsigned char* /*data*/, unsigned int length, const in_addr& yourAddress, unsigned int yourPort, unsigned int myPort)
+bool CPollData::setDPlusData(const unsigned char* data, unsigned int length, const CIPEndpoint& sender, unsigned int myPort)
 {
-	assert(yourPort > 0U);
+	if (data == nullptr || sender.getPort() == 0U || length != 3U)
+		return false;
 
 	m_length      = length;
-	m_yourAddress = yourAddress;
-	m_yourPort    = yourPort;
+	m_destination = sender;
 	m_myPort      = myPort;
 
 	return true;
@@ -161,8 +153,8 @@ bool CPollData::setDPlusData(const unsigned char* /*data*/, unsigned int length,
 
 unsigned int CPollData::getDExtraData(unsigned char *data, unsigned int length) const
 {
-	assert(data != NULL);
-	assert(length >= 9U);
+	if (data == nullptr || length < 9U)
+		return 0U;
 
 	::memset(data, ' ', LONG_CALLSIGN_LENGTH);
 
@@ -176,8 +168,9 @@ unsigned int CPollData::getDExtraData(unsigned char *data, unsigned int length) 
 
 unsigned int CPollData::getDCSData(unsigned char *data, unsigned int length) const
 {
-	assert(data != NULL);
-	assert(length >= 22U);
+	const unsigned int size = m_direction == DIR_OUTGOING ? 17U : 22U;
+	if (data == nullptr || length < size)
+		return 0U;
 
 	if (m_direction == DIR_OUTGOING) {
 		::memset(data, ' ', 17U);
@@ -212,8 +205,8 @@ unsigned int CPollData::getDCSData(unsigned char *data, unsigned int length) con
 
 unsigned int CPollData::getCCSData(unsigned char *data, unsigned int length) const
 {
-	assert(data != NULL);
-	assert(length >= 25U);
+	if (data == nullptr || length < 25U)
+		return 0U;
 
 	::memset(data, ' ', 25U);
 
@@ -230,8 +223,8 @@ unsigned int CPollData::getCCSData(unsigned char *data, unsigned int length) con
 
 unsigned int CPollData::getDPlusData(unsigned char *data, unsigned int length) const
 {
-	assert(data != NULL);
-	assert(length >= 3U);
+	if (data == nullptr || length < 3U)
+		return 0U;
 
 	data[0U] = 0x03;
 	data[1U] = 0x60;
@@ -265,14 +258,9 @@ bool CPollData::isDongle() const
 	return m_dongle;
 }
 
-in_addr CPollData::getYourAddress() const
-{
-	return m_yourAddress;
-}
-
 unsigned int CPollData::getYourPort() const
 {
-	return m_yourPort;
+	return m_destination.getPort();
 }
 
 unsigned int CPollData::getMyPort() const

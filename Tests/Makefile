@@ -1,16 +1,26 @@
-SRCS = $(wildcard *.cpp) $(wildcard */*.cpp)
-OBJS = $(SRCS:.cpp=.o)
-DEPS = $(SRCS:.cpp=.d)
+# Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
 
-dstargateway_tests: ../VersionInfo/GitVersion.h $(OBJS) ../APRS/APRS.a ../IRCDDB/IRCDDB.a ../DStarBase/DStarBase.a ../BaseCommon/BaseCommon.a  ../Common/Common.a
-	$(CC) $(CPPFLAGS) -o dstargateway_tests $(OBJS) ../Common/Common.a ../APRS/APRS.a ../DStarBase/DStarBase.a ../IRCDDB/IRCDDB.a ../BaseCommon/BaseCommon.a $(LDFLAGS) -lgtest -lgtest_main -lgmock
+SRCS = $(wildcard *.cpp) $(wildcard */*.cpp)
+REMOTE_OBJS = $(patsubst ../DGWRemoteControl/%.cpp,%.o,$(wildcard ../DGWRemoteControl/RemoteControl*.cpp))
+OBJS = $(SRCS:.cpp=.o) DStarGatewayConfig.o RepeaterProtocolHandlerFactory.o MQTTConnection.o LogMQTTTarget.o MQTTEvents.o RemoteMQTTHandler.o $(REMOTE_OBJS)
+DEPS = $(OBJS:.o=.d)
+
+dstargateway_tests: ../VersionInfo/VersionInfo.a $(OBJS) ../APRS/APRS.a ../IRCDDB/IRCDDB.a ../DStarBase/DStarBase.a ../BaseCommon/BaseCommon.a  ../Common/Common.a
+	$(CC) $(CPPFLAGS) -o dstargateway_tests $(OBJS) ../Common/Common.a ../APRS/APRS.a ../DStarBase/DStarBase.a ../IRCDDB/IRCDDB.a ../VersionInfo/VersionInfo.a ../BaseCommon/BaseCommon.a $(LDFLAGS) $(MQTT_LIBS) -lgtest -lgtest_main -lgmock
+
+DStarGatewayConfig.o RepeaterProtocolHandlerFactory.o MQTTConnection.o LogMQTTTarget.o MQTTEvents.o RemoteMQTTHandler.o: %.o: ../DStarGateway/%.cpp
+	$(CC) $(CPPFLAGS) -DUNIT_TESTS -I../Common -I../BaseCommon -I../DStarBase -I../IRCDDB -I../VersionInfo -MMD -c $< -o $@
+
+$(REMOTE_OBJS): %.o: ../DGWRemoteControl/%.cpp
+	$(CC) $(CPPFLAGS) -DUNIT_TESTS -I../Common -I../BaseCommon -I../DStarBase -I../VersionInfo -MMD -c $< -o $@
 
 %.o : %.cpp
 	$(CC) $(CPPFLAGS) -DUNIT_TESTS -I../APRS -I../Common -I../BaseCommon -I../DStarBase -I../IRCDDB -I../VersionInfo -MMD -MD -c $< -o $@
 
 -include $(DEPS)
 
-.PHONY run-tests: dstargateway_tests
+.PHONY: run-tests
+run-tests: dstargateway_tests
 	./dstargateway_tests
 
 .PHONY clean :
@@ -24,4 +34,4 @@ clean :
 ../DStarBase/DStarBase.a:
 ../BaseCommon/BaseCommon.a:
 ../IRCDDB/IRCDDB.a:
-../VersionInfo/GitVersion.h:
+../VersionInfo/VersionInfo.a:

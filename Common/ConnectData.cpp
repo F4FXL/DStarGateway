@@ -1,7 +1,7 @@
 /*
  *   Copyright (C) 2010,2012,2013 by Jonathan Naylor G4KLX
  *   Copyright (c) 2017 by Thomas A. Early N7TAE
- *   Copyright (c) 2021 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -25,81 +25,76 @@
 
 #include "ConnectData.h"
 #include "DStarDefines.h"
-#include "Version.h"
+#include "VersionInfo.h"
 #include "Utils.h"
 #include "Log.h"
 
 const char *HTML = "<table border=\"0\" width=\"95%%\"><tr><td width=\"4%%\"><img border=\"0\" src=%s></td><td width=\"96%%\"><font size=\"2\"><b>%s</b> DStarGateway %s</font></td></tr></table>";
 
-CConnectData::CConnectData(GATEWAY_TYPE gatewayType, const std::string& repeater, const std::string& reflector, CD_TYPE type, const in_addr& yourAddress, unsigned int yourPort, unsigned int myPort) :
+CConnectData::CConnectData(GATEWAY_TYPE gatewayType, const std::string& repeater, const std::string& reflector, CD_TYPE type, const CIPEndpoint& destination, unsigned int myPort) :
 m_gatewayType(gatewayType),
 m_repeater(repeater),
 m_reflector(reflector),
 m_type(type),
 m_locator(),
-m_yourAddress(yourAddress),
-m_yourPort(yourPort),
+m_destination(destination),
 m_myPort(myPort)
 {
-	assert(yourPort > 0U);
+	assert(destination.getPort() > 0U);
 	assert(repeater.size());
 	assert(reflector.size());
 }
 
-CConnectData::CConnectData(const std::string& repeater, const std::string& reflector, CD_TYPE type, const in_addr& yourAddress, unsigned int yourPort, unsigned int myPort) :
+CConnectData::CConnectData(const std::string& repeater, const std::string& reflector, CD_TYPE type, const CIPEndpoint& destination, unsigned int myPort) :
 m_gatewayType(GT_REPEATER),
 m_repeater(repeater),
 m_reflector(reflector),
 m_type(type),
 m_locator(),
-m_yourAddress(yourAddress),
-m_yourPort(yourPort),
+m_destination(destination),
 m_myPort(myPort)
 {
-	assert(yourPort > 0U);
+	assert(destination.getPort() > 0U);
 	assert(repeater.size());
 	assert(reflector.size());
 }
 
-CConnectData::CConnectData(const std::string& repeater, CD_TYPE type, const in_addr& yourAddress, unsigned int yourPort, unsigned int myPort) :
+CConnectData::CConnectData(const std::string& repeater, CD_TYPE type, const CIPEndpoint& destination, unsigned int myPort) :
 m_gatewayType(GT_REPEATER),
 m_repeater(repeater),
 m_reflector(),
 m_type(type),
 m_locator(),
-m_yourAddress(yourAddress),
-m_yourPort(yourPort),
+m_destination(destination),
 m_myPort(myPort)
 {
-	assert(yourPort > 0U);
+	assert(destination.getPort() > 0U);
 	assert(repeater.size());
 }
 
-CConnectData::CConnectData(const std::string& repeater, const in_addr& yourAddress, unsigned int yourPort, unsigned int myPort) :
+CConnectData::CConnectData(const std::string& repeater, const CIPEndpoint& destination, unsigned int myPort) :
 m_gatewayType(GT_REPEATER),
 m_repeater(repeater),
 m_reflector(),
 m_type(CT_UNLINK),
 m_locator(),
-m_yourAddress(yourAddress),
-m_yourPort(yourPort),
+m_destination(destination),
 m_myPort(myPort)
 {
-	assert(yourPort > 0U);
+	assert(destination.getPort() > 0U);
 	assert(repeater.size());
 }
 
-CConnectData::CConnectData(CD_TYPE type, const in_addr& yourAddress, unsigned int yourPort, unsigned int myPort) :
+CConnectData::CConnectData(CD_TYPE type, const CIPEndpoint& destination, unsigned int myPort) :
 m_gatewayType(GT_REPEATER),
 m_repeater(),
 m_reflector(),
 m_type(type),
 m_locator(),
-m_yourAddress(yourAddress),
-m_yourPort(yourPort),
+m_destination(destination),
 m_myPort(myPort)
 {
-	assert(yourPort > 0U);
+	assert(destination.getPort() > 0U);
 }
 
 CConnectData::CConnectData() :
@@ -108,8 +103,7 @@ m_repeater("        "),
 m_reflector(),
 m_type(CT_LINK1),
 m_locator(),
-m_yourAddress(),
-m_yourPort(0U),
+m_destination(),
 m_myPort(0U)
 {
 }
@@ -118,11 +112,10 @@ CConnectData::~CConnectData()
 {
 }
 
-bool CConnectData::setDExtraData(const unsigned char* data, unsigned int length, const in_addr& yourAddress, unsigned int yourPort, unsigned int myPort)
+bool CConnectData::setDExtraData(const unsigned char* data, unsigned int length, const CIPEndpoint& sender, unsigned int myPort)
 {
-	assert(data != NULL);
-	assert(length >= 11U);
-	assert(yourPort > 0U);
+	if (data == nullptr || sender.getPort() == 0U || (length != 11U && length != 14U))
+		return false;
 
 	m_repeater = std::string((const char*)data, LONG_CALLSIGN_LENGTH);
 	m_repeater[LONG_CALLSIGN_LENGTH - 1] = data[LONG_CALLSIGN_LENGTH];
@@ -156,18 +149,16 @@ bool CConnectData::setDExtraData(const unsigned char* data, unsigned int length,
 			return false;
 	}
 
-	m_yourAddress = yourAddress;
-	m_yourPort    = yourPort;
+	m_destination = sender;
 	m_myPort      = myPort;
 
 	return true;
 }
 
-bool CConnectData::setDCSData(const unsigned char* data, unsigned int length, const in_addr& yourAddress, unsigned int yourPort, unsigned int myPort)
+bool CConnectData::setDCSData(const unsigned char* data, unsigned int length, const CIPEndpoint& sender, unsigned int myPort)
 {
-	assert(data != NULL);
-	assert(length >= 11U);
-	assert(yourPort > 0U);
+	if (data == nullptr || sender.getPort() == 0U || (length != 14U && length != 19U && length != 519U))
+		return false;
 
 	m_repeater = std::string((const char*)data, LONG_CALLSIGN_LENGTH);
 	m_repeater[LONG_CALLSIGN_LENGTH - 1] = data[LONG_CALLSIGN_LENGTH];
@@ -203,18 +194,16 @@ bool CConnectData::setDCSData(const unsigned char* data, unsigned int length, co
 			return false;
 	}
 
-	m_yourAddress = yourAddress;
-	m_yourPort    = yourPort;
+	m_destination = sender;
 	m_myPort      = myPort;
 
 	return true;
 }
 
-bool CConnectData::setCCSData(const unsigned char* data, unsigned int length, const in_addr& yourAddress, unsigned int yourPort, unsigned int myPort)
+bool CConnectData::setCCSData(const unsigned char* data, unsigned int length, const CIPEndpoint& sender, unsigned int myPort)
 {
-	assert(data != NULL);
-	assert(length >= 14U);
-	assert(yourPort > 0U);
+	if (data == nullptr || sender.getPort() == 0U || length != 14U)
+		return false;
 
 	m_repeater = std::string((const char*)data, LONG_CALLSIGN_LENGTH);
 	m_repeater[LONG_CALLSIGN_LENGTH - 1] = data[LONG_CALLSIGN_LENGTH];
@@ -230,18 +219,16 @@ bool CConnectData::setCCSData(const unsigned char* data, unsigned int length, co
 	else
 		return false;
 
-	m_yourAddress = yourAddress;
-	m_yourPort    = yourPort;
+	m_destination = sender;
 	m_myPort      = myPort;
 
 	return true;
 }
 
-bool CConnectData::setDPlusData(const unsigned char* data, unsigned int length, const in_addr& yourAddress, unsigned int yourPort, unsigned int myPort)
+bool CConnectData::setDPlusData(const unsigned char* data, unsigned int length, const CIPEndpoint& sender, unsigned int myPort)
 {
-	assert(data != NULL);
-	assert(length >= 5U);
-	assert(yourPort > 0U);
+	if (data == nullptr || sender.getPort() == 0U || length < 5U)
+		return false;
 
 	switch (length) {
 		case 5U:
@@ -252,6 +239,8 @@ bool CConnectData::setDPlusData(const unsigned char* data, unsigned int length, 
 				case 0x00:
 					m_type = CT_UNLINK;
 					break;
+				default:
+					return false;
 			}
 			break;
 
@@ -275,8 +264,7 @@ bool CConnectData::setDPlusData(const unsigned char* data, unsigned int length, 
 			return false;
 	}
 
-	m_yourAddress = yourAddress;
-	m_yourPort    = yourPort;
+	m_destination = sender;
 	m_myPort      = myPort;
 
 	return true;
@@ -284,8 +272,11 @@ bool CConnectData::setDPlusData(const unsigned char* data, unsigned int length, 
 
 unsigned int CConnectData::getDExtraData(unsigned char *data, unsigned int length) const
 {
-	assert(data != NULL);
-	assert(length >= 11U);
+	const unsigned int size = (m_type == CT_ACK || m_type == CT_NAK) ? 14U : 11U;
+	if (data == nullptr || length < size || m_repeater.size() < LONG_CALLSIGN_LENGTH)
+		return 0U;
+	if (m_type != CT_UNLINK && m_reflector.size() < LONG_CALLSIGN_LENGTH)
+		return 0U;
 
 	::memset(data, ' ', LONG_CALLSIGN_LENGTH);
 
@@ -329,8 +320,12 @@ unsigned int CConnectData::getDExtraData(unsigned char *data, unsigned int lengt
 
 unsigned int CConnectData::getDCSData(unsigned char *data, unsigned int length) const
 {
-	assert(data != NULL);
-	assert(length >= 519U);
+	const unsigned int size = (m_type == CT_LINK1 || m_type == CT_LINK2) ? 519U :
+	                          m_type == CT_UNLINK ? 19U : 14U;
+	if (data == nullptr || length < size || m_repeater.size() < LONG_CALLSIGN_LENGTH)
+		return 0U;
+	if (m_type != CT_UNLINK && m_type != CT_NAK && m_reflector.size() < LONG_CALLSIGN_LENGTH)
+		return 0U;
 
 	::memset(data, ' ', LONG_CALLSIGN_LENGTH);
 
@@ -348,19 +343,19 @@ unsigned int CConnectData::getDCSData(unsigned char *data, unsigned int length) 
 				for (unsigned int i = 0U; i < m_reflector.size() && i < (LONG_CALLSIGN_LENGTH - 1U); i++)
 					data[i + 11U] = m_reflector.at(i);
 
-				char shtml[512];
+				char shtml[501]; // 500 bytes of HTML plus the local terminator.
 				switch (m_gatewayType) {
 					case GT_HOTSPOT:
-						snprintf(shtml, 512, HTML, "hotspot.jpg", "HOTSPOT", VERSION.c_str());
+						snprintf(shtml, sizeof(shtml), HTML, "hotspot.jpg", "HOTSPOT", CVersionInfo::getVersion().c_str());
 						break;
 					case GT_DONGLE:
-						snprintf(shtml, 512, HTML, "dongle.jpg", "DONGLE", VERSION.c_str());
+						snprintf(shtml, sizeof(shtml), HTML, "dongle.jpg", "DONGLE", CVersionInfo::getVersion().c_str());
 						break;
 					case GT_SMARTGROUP:
-						snprintf(shtml, 512, HTML, "hf.jpg", "Smart Group", VERSION.c_str());
+						snprintf(shtml, sizeof(shtml), HTML, "hf.jpg", "Smart Group", CVersionInfo::getVersion().c_str());
 						break;
 					default:
-						snprintf(shtml, 512, HTML, "hf.jpg", "REPEATER", VERSION.c_str());
+						snprintf(shtml, sizeof(shtml), HTML, "hf.jpg", "REPEATER", CVersionInfo::getVersion().c_str());
 						break;
 				}
 				std::string html(shtml);
@@ -402,10 +397,14 @@ unsigned int CConnectData::getDCSData(unsigned char *data, unsigned int length) 
 
 unsigned int CConnectData::getCCSData(unsigned char *data, unsigned int length) const
 {
-	assert(data != NULL);
-	assert(length >= 39U);
+	if (m_type != CT_LINK1 && m_type != CT_LINK2 && m_type != CT_UNLINK)
+		return 0U;
 
-	::memset(data, ' ', 39U);
+	const unsigned int size = m_type == CT_UNLINK ? 19U : 39U;
+	if (data == nullptr || length < size || m_repeater.size() < LONG_CALLSIGN_LENGTH)
+		return 0U;
+
+	::memset(data, ' ', size);
 
 	for (unsigned int i = 0U; i < m_repeater.size() && i < (LONG_CALLSIGN_LENGTH - 1U); i++)
 		data[i] = m_repeater.at(i);
@@ -418,14 +417,14 @@ unsigned int CConnectData::getCCSData(unsigned char *data, unsigned int length) 
 				data[9U]  = 0x41U;
 				data[10U] = '@';
 
-				for (unsigned int i = 0U; i < m_locator.size(); i++)
+				for (unsigned int i = 0U; i < m_locator.size() && i < 6U; i++)
 					data[11U + i] = m_locator.at(i);
 
 				data[17U] = 0x20U;
 				data[18U] = '@';
 
 				std::string text("ircDDB_GW-");
-				text += VERSION.substr(0, 8);
+				text += CVersionInfo::getVersion().substr(0, 8);
 
 				for (unsigned int i = 0U; i < text.size(); i++)
 					data[19U + i] = text.at(i);
@@ -442,8 +441,10 @@ unsigned int CConnectData::getCCSData(unsigned char *data, unsigned int length) 
 
 unsigned int CConnectData::getDPlusData(unsigned char *data, unsigned int length) const
 {
-	assert(data != NULL);
-	assert(length >= 28U);
+	const unsigned int size = m_type == CT_LINK2 ? 28U :
+	                          (m_type == CT_ACK || m_type == CT_NAK) ? 8U : 5U;
+	if (data == nullptr || length < size)
+		return 0U;
 
 	switch (m_type) {
 		case CT_LINK1:
@@ -466,7 +467,7 @@ unsigned int CConnectData::getDPlusData(unsigned char *data, unsigned int length
 				std::string callsign = m_repeater;
 				CUtils::Trim(callsign);
 
-				for (unsigned int i = 0U; i < callsign.size(); i++)
+				for (unsigned int i = 0U; i < callsign.size() && i < 16U; i++)
 					data[i + 4U] = callsign.at(i);
 
 				data[20U] = 'D';
@@ -515,14 +516,9 @@ unsigned int CConnectData::getDPlusData(unsigned char *data, unsigned int length
 	}
 }
 
-in_addr CConnectData::getYourAddress() const
-{
-	return m_yourAddress;
-}
-
 unsigned int CConnectData::getYourPort() const
 {
-	return m_yourPort;
+	return m_destination.getPort();
 }
 
 unsigned int CConnectData::getMyPort() const

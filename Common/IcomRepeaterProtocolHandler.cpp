@@ -1,6 +1,6 @@
 /*
  *   Copyright (C) 2010-2014 by Jonathan Naylor G4KLX
- *   Copyright (C) 2021 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -22,9 +22,10 @@
 #include "DStarDefines.h"
 #include "Utils.h"
 #include "Log.h"
+#include <chrono>
 
 // Allow space for a big DD packet
-const unsigned int BUFFER_LENGTH = 2500U;
+const unsigned int BUFFER_LENGTH = 60U + CDDData::MAX_FRAME_LENGTH;
 
 const unsigned int QUEUE_LENGTH  = 50U;
 
@@ -34,8 +35,7 @@ const unsigned int LOOP_TICKS    = 200U;
 CIcomRepeaterProtocolHandler::CIcomRepeaterProtocolHandler(const std::string& address, unsigned int port, const std::string& icomAddress, unsigned int icomPort) :
 CThread("Icom Protocol Handler"),
 m_socket(address, port),
-m_icomAddress(),
-m_icomPort(icomPort),
+m_controller(CIPAddress(icomAddress), icomPort),
 m_over1(false),
 m_seqNo(0U),
 m_tries(0U),
@@ -50,9 +50,6 @@ m_retryTimer(LOOP_TICKS, 0U, 200U)		// 200ms
 	assert(!icomAddress.empty());
 	assert(!address.empty());
 	assert(icomPort > 0U);
-	assert(port > 0U);
-
-	m_icomAddress.s_addr = ::inet_addr(icomAddress.c_str());
 
 	m_buffer = new unsigned char[BUFFER_LENGTH];
 
@@ -72,6 +69,7 @@ CIcomRepeaterProtocolHandler::~CIcomRepeaterProtocolHandler()
 		free(dq);
 	}
 
+	free(m_ackQueue);
 	delete[] m_buffer;
 }
 
@@ -99,19 +97,19 @@ bool CIcomRepeaterProtocolHandler::open()
 	buffer[8U] = 0x00;
 	buffer[9U] = 0x00;
 
-	ret = m_socket.write(buffer, 10U, m_icomAddress, m_icomPort);
+	ret = m_socket.write(buffer, 10U, m_controller);
 	if (!ret) {
 		m_socket.close();
 		return false;
 	}
 
 	// Wait for a reply from the RP2C
-	for (unsigned int i = 0U; i < 10U; i++) {
-		in_addr address;
-		unsigned int port;
-		int length = m_socket.read(m_buffer, BUFFER_LENGTH, address, port);
+	const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+	while (std::chrono::steady_clock::now() < deadline) {
+		CIPEndpoint sender;
+		int length = m_socket.read(m_buffer, BUFFER_LENGTH, sender);
 
-		if (length == 10 && m_buffer[0U] == 'I' && m_buffer[1U] == 'N' && m_buffer[2U] == 'I' && m_buffer[3U] == 'T' && m_buffer[6U] == 0x72 && m_buffer[7U] == 0x00) {
+		if (length == 10 && sender == m_controller && m_buffer[0U] == 'I' && m_buffer[1U] == 'N' && m_buffer[2U] == 'I' && m_buffer[3U] == 'T' && m_buffer[6U] == 0x72 && m_buffer[7U] == 0x00) {
 			m_seqNo = m_buffer[4U] * 256U + m_buffer[5U] + 1U;
 			CLog::logInfo("Initial sequence number from the RP2C is %u", m_seqNo);
 
@@ -209,19 +207,18 @@ void CIcomRepeaterProtocolHandler::readIcomPackets()
 {
 	for (;;) {
 		// No more data?
-		in_addr address;
-		unsigned int port;
-		int length = m_socket.read(m_buffer, BUFFER_LENGTH, address, port);
+		CIPEndpoint sender;
+		int length = m_socket.read(m_buffer, BUFFER_LENGTH, sender);
 		if (length <= 0)
 			return;
 
-		if (address.s_addr != m_icomAddress.s_addr || port != m_icomPort) {
+		if (sender != m_controller) {
 			CLog::logError("Incoming Icom data from an unknown source");
 			continue;
 		}
 
 		// Invalid packet type?
-		if (m_buffer[0] != 'D' || m_buffer[1] != 'S' || m_buffer[2] != 'T' || m_buffer[3] != 'R') {
+		if (length < 10 || m_buffer[0] != 'D' || m_buffer[1] != 'S' || m_buffer[2] != 'T' || m_buffer[3] != 'R') {
 			CUtils::dump("Missing DSTR from the RP2C", m_buffer, length);
 			continue;
 		}
@@ -235,14 +232,18 @@ void CIcomRepeaterProtocolHandler::readIcomPackets()
 			else
 				m_seqNo = seqNo;
 
-			// Free the ack queue
-			free(m_ackQueue);
-			m_ackQueue = NULL;
-
-			m_retryTimer.stop();
-			m_tries = 0U;
-
+			clearPendingPacket();
 			continue;
+		}
+
+		// Check the fixed fields before reading flags or calling the frame decoders.
+		if (m_buffer[6] == 0x73) {
+			if (m_buffer[7] == 0x21 && length < 26)
+				continue;
+			if (m_buffer[7] == 0x11 && length < 60)
+				continue;
+			if (m_buffer[7] == 0x12 && (length < 29 || ((m_buffer[16] & 0x80) && length < 58)))
+				continue;
 		}
 
 		// Send an ack for all packet types except an ack
@@ -252,7 +253,7 @@ void CIcomRepeaterProtocolHandler::readIcomPackets()
 		// Heard data
 		if (m_buffer[6] == 0x73 && m_buffer[7] == 0x21) {
 			CHeardData* heard = new CHeardData;
-			bool ret = heard->setIcomRepeaterData(m_buffer, length, m_icomAddress, m_icomPort);
+			bool ret = heard->setIcomRepeaterData(m_buffer, length, sender);
 			if (!ret) {
 				CLog::logError("Invalid heard data from the RP2C");
 				delete heard;
@@ -272,7 +273,7 @@ void CIcomRepeaterProtocolHandler::readIcomPackets()
 		// DD Data
 		if (m_buffer[6] == 0x73 && m_buffer[7] == 0x11) {
 			CDDData* data = new CDDData;
-			bool ret = data->setIcomRepeaterData(m_buffer, length, m_icomAddress, m_icomPort);
+			bool ret = data->setIcomRepeaterData(m_buffer, length, sender);
 			if (!ret) {
 				CLog::logError("Invalid DD data from the RP2C");
 				delete data;
@@ -287,7 +288,7 @@ void CIcomRepeaterProtocolHandler::readIcomPackets()
 		if (m_buffer[6] == 0x73 && m_buffer[7] == 0x12 && m_buffer[10] == 0x20) {
 			if ((m_buffer[16] & 0x80) == 0x80) {
 				CHeaderData* header = new CHeaderData;
-				bool ret = header->setIcomRepeaterData(m_buffer, length, true, m_icomAddress, m_icomPort);
+				bool ret = header->setIcomRepeaterData(m_buffer, length, true, sender);
 				if (!ret) {
 					CLog::logError("Invalid header data or checksum from the RP2C");
 					delete header;
@@ -303,7 +304,7 @@ void CIcomRepeaterProtocolHandler::readIcomPackets()
 				continue;
 			} else {
 				CAMBEData* data = new CAMBEData;
-				bool ret = data->setIcomRepeaterData(m_buffer, length, m_icomAddress, m_icomPort);
+				bool ret = data->setIcomRepeaterData(m_buffer, length, sender);
 				if (!ret) {
 					CLog::logError("Invalid AMBE data from the RP2C");
 					delete data;
@@ -362,19 +363,30 @@ void CIcomRepeaterProtocolHandler::sendGwyPackets()
 			break;
 
 		default:
-			CLog::logError("Invalid type in the gateway queue");
 			break;
 	}
 
 	if (length > 0U) {
-		m_socket.write(m_buffer, length, m_icomAddress, m_icomPort);
+		m_socket.write(m_buffer, length, m_controller);
 
 		m_tries++;
 		m_retryTimer.start();
 
 		if (m_tries > 0U && (m_tries % 100U) == 0U)
 			CLog::logInfo("No reply from the RP2C after %u retries", m_tries);
+	} else {
+		// The RP2C never saw this packet. Reuse its sequence number for the next one.
+		CLog::logError("Dropping Icom packet of type %u after serialization failed", static_cast<unsigned int>(m_ackQueue->getType()));
+		clearPendingPacket();
 	}
+}
+
+void CIcomRepeaterProtocolHandler::clearPendingPacket()
+{
+	free(m_ackQueue);
+	m_ackQueue = NULL;
+	m_retryTimer.stop();
+	m_tries = 0U;
 }
 
 REPEATER_TYPE CIcomRepeaterProtocolHandler::read()
@@ -413,10 +425,7 @@ CPollData* CIcomRepeaterProtocolHandler::readPoll()
 
 	delete dq;
 
-	CPollData* data = new CPollData;
-	data->setData1("icom_rp2c");
-
-	return data;
+	return new CPollData("icom_rp2c", m_controller, m_socket.getPort());
 }
 
 CHeaderData* CIcomRepeaterProtocolHandler::readHeader()
@@ -550,7 +559,7 @@ bool CIcomRepeaterProtocolHandler::sendAck(uint16_t seqNo)
 	buffer[8U] = 0x00U;
 	buffer[9U] = 0x00U;
 
-	return m_socket.write(buffer, 10U, m_icomAddress, m_icomPort);
+	return m_socket.write(buffer, 10U, m_controller);
 }
 
 void CIcomRepeaterProtocolHandler::sendSingleReply(const CHeaderData& header)

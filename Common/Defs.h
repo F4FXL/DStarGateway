@@ -1,7 +1,7 @@
 /*
  *   Copyright (C) 2010-2015 by Jonathan Naylor G4KLX
  *   Copyright (c) 2017 by Thomas A. Early N7TAE
- *   Copyright (c) 2021 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -25,6 +25,7 @@
 const std::string DEXTRA_HOSTS_FILE_NAME("DExtra_Hosts.txt");
 const std::string DCS_HOSTS_FILE_NAME("DCS_Hosts.txt");
 const std::string DPLUS_HOSTS_FILE_NAME("DPlus_Hosts.txt");
+const std::string JSON_HOSTS_FILE_NAME("DStar_Hosts.json");
 const std::string XLX_HOSTS_FILE_NAME("XLX_Hosts.txt");
 const std::string GATEWAY_HOSTS_FILE_NAME("Gateway_Hosts.txt");
 
@@ -54,18 +55,26 @@ inline const char* reconnectToString(RECONNECT r) {
     switch (r) {
         case RECONNECT_NEVER:     return "never";
         case RECONNECT_FIXED:     return "fixed";
-        case RECONNECT_5MINS:     return "5 minutes";
-        case RECONNECT_10MINS:    return "10 minutes";
-        case RECONNECT_15MINS:    return "15 minutes";
-        case RECONNECT_20MINS:    return "20 minutes";
-        case RECONNECT_25MINS:    return "25 minutes";
-        case RECONNECT_30MINS:    return "30 minutes";
-        case RECONNECT_60MINS:    return "60 minutes";
-        case RECONNECT_90MINS:    return "90 minutes";
-        case RECONNECT_120MINS:   return "120 minutes";
-        case RECONNECT_180MINS:   return "180 minutes";
+        case RECONNECT_5MINS:     return "5";
+        case RECONNECT_10MINS:    return "10";
+        case RECONNECT_15MINS:    return "15";
+        case RECONNECT_20MINS:    return "20";
+        case RECONNECT_25MINS:    return "25";
+        case RECONNECT_30MINS:    return "30";
+        case RECONNECT_60MINS:    return "60";
+        case RECONNECT_90MINS:    return "90";
+        case RECONNECT_120MINS:   return "120";
+        case RECONNECT_180MINS:   return "180";
         default:                  return "unknown";
     }
+}
+
+// Link commands use a single token. Logs and MQTT Repeater replies include the unit.
+inline std::string reconnectToDisplayString(RECONNECT r) {
+    std::string value = reconnectToString(r);
+    if (value.front() >= '0' && value.front() <= '9')
+        value += " minutes";
+    return value;
 }
 
 enum DIRECTION {
@@ -119,6 +128,7 @@ enum G2_STATUS {
 	G2_XBAND,
 	G2_ECHO,
 	G2_VERSION,
+	G2_DTG,
 #ifdef USE_STARNET
 	G2_STARNET
 #endif

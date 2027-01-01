@@ -214,7 +214,7 @@ std::string CDTMF::processCCS(const std::string& command) const
 	unsigned int len = command.size();
 
 	std::string out("");
-	char ostr[32];
+	char ostr[32] = { 0 };
 	switch (len) {
 		case 3U: {
 				// CCS7 for local repeater without band

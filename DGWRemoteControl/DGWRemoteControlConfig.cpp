@@ -1,6 +1,6 @@
 /*
  *   Copyright (C) 2010,2011 by Jonathan Naylor G4KLX
- *   Copyright (c) 2022 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -55,16 +55,32 @@ bool CDGWRemoteControlConfig::loadGateways(CConfig & cfg)
 {
 	for(unsigned int i = 1U; i <= 4U; i++) {
 		auto section = CStringUtils::string_format("gateway_%u", i);
+		if (!cfg.hasSection(section))
+			continue;
+
 		TRemoteGateway * gateway = new TRemoteGateway();
 
 		bool ret = cfg.getValue(section, "name", gateway->m_name, 0U, 1024U, section);
-		ret = cfg.getValue(section, "address", gateway->m_address, 0U, 1024U, "127.0.0.1") && ret;
-		ret = cfg.getValue(section, "port", gateway->m_port, 1U, 65535U, 4242U) && ret;
+		ret = cfg.getValue(section, "address", gateway->m_address, 1U, 1024U, "127.0.0.1") && ret;
+		ret = cfg.getValue(section, "transport", gateway->m_transport, "udp", {"udp", "mqtt"}) && ret;
 		ret = cfg.getValue(section, "password", gateway->m_password, 0U, 1024U, "") && ret;
 
-		if(!ret || gateway->m_password.empty()) {
+		if (gateway->m_transport == "udp") {
+			ret = cfg.getValue(section, "preferIPv6", gateway->m_preferIPv6, false) && ret;
+			ret = cfg.getValue(section, "port", gateway->m_port, 1U, 65535U, 4242U) && ret;
+			ret = ret && !gateway->m_password.empty();
+		}
+#ifdef USE_MQTT
+		else {
+			ret = cfg.getValue(section, "port", gateway->m_port, 1U, 65535U, 1883U) && ret;
+			ret = cfg.getValue(section, "username", gateway->m_username, 0U, 1024U, "") && ret;
+			ret = cfg.getValue(section, "prefix", gateway->m_prefix, 1U, 255U, "dstar-gateway") && ret;
+			ret = ret && (gateway->m_password.empty() || !gateway->m_username.empty());
+		}
+#endif
+		if (!ret) {
 			delete gateway;
-			continue;
+			return false;
 		}
 
 		m_gateways.push_back(gateway);
@@ -79,16 +95,14 @@ bool CDGWRemoteControlConfig::getGateway(const std::string& name, TRemoteGateway
 		return false;
 
 	for(auto gw : m_gateways) {
-		if(strcasecmp(name.c_str(), gw->m_name.c_str()) == 0)
+		if (name.empty() || strcasecmp(name.c_str(), gw->m_name.c_str()) == 0)
 		{
 			gateway = *gw;
 			return true;
 		}
 	}
 
-	gateway = *(m_gateways[0]);
-
-	return true;
+	return false;
 }
 
 bool CDGWRemoteControlConfig::open(CConfig & cfg)

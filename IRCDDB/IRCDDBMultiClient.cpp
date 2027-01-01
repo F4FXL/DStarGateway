@@ -4,7 +4,7 @@ CIRCDDBClient - ircDDB client library in C++
 
 Copyright (C) 2010-2011   Michael Dirska, DL1BFF (dl1bff@mdx.de)
 Copyright (C) 2011,2012   Jonathan Naylor, G4KLX
-Copyright (c) 2021 by Thomas Geoffrey Merck F4FXL / KC3FRA
+Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -28,9 +28,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #include "Log.h"
 
 CIRCDDBMultiClient::CIRCDDBMultiClient(const CIRCDDB_Array& clients) :
-m_clients(),
-m_queriesLock(),
-m_responseQueueLock()
+m_clients()
 {
 	for (unsigned int i = 0; i < clients.size(); i++)	{
 		if (clients[i] != NULL)
@@ -44,23 +42,12 @@ CIRCDDBMultiClient::~CIRCDDBMultiClient()
 	for (unsigned int i = 0; i < m_clients.size(); i++) {
 		delete m_clients[i];
 	}
+}
 
-	while (m_responseQueue.size() > 0) {
-		delete m_responseQueue[0];
-		m_responseQueue.erase(m_responseQueue.begin());
-	}
-
-	for (CIRCDDBMultiClientQuery_HashMap::iterator it = m_userQueries.begin(); it != m_userQueries.end(); it++)
-		delete it->second;
-	m_userQueries.clear();
-
-	for (CIRCDDBMultiClientQuery_HashMap::iterator it = m_repeaterQueries.begin(); it != m_repeaterQueries.end(); it++)
-		delete it->second;
-	m_repeaterQueries.clear();
-
-	for (CIRCDDBMultiClientQuery_HashMap::iterator it = m_gatewayQueries.begin(); it != m_gatewayQueries.end(); it++)
-		delete it->second;
-	m_gatewayQueries.clear();
+void CIRCDDBMultiClient::setLogIRCDDBTraffic(bool enabled)
+{
+	for (auto* client : m_clients)
+		client->setLogIRCDDBTraffic(enabled);
 }
 
 bool CIRCDDBMultiClient::open()
@@ -99,13 +86,31 @@ void CIRCDDBMultiClient::kickWatchdog(const std::string & callsign, const std::s
 
 int CIRCDDBMultiClient::getConnectionState()
 {
-	for (unsigned int i = 0; i < m_clients.size(); i++) {
-		int state = m_clients[i]->getConnectionState();
-		if (state != 7)
-			return state;
+	return getConnectionStatus().state;
+}
+
+CIRCDDB::ConnectionStatus CIRCDDBMultiClient::getConnectionStatus()
+{
+	std::size_t connected = 0U;
+	int progress = 0;
+	bool error = false;
+	for (auto* client : m_clients) {
+		const int state = client->getConnectionState();
+		if (state == 7)
+			++connected;
+		else if (state == 10)
+			error = true;
+		else if (state > progress)
+			progress = state;
 	}
 
-	return 7;
+	// Derive the overall state and the log count from the same readings.
+	if (connected != 0U)
+		return {7, connected, m_clients.size()};
+	if (progress != 0)
+		return {progress, 0U, m_clients.size()};
+
+	return {error ? 10 : 0, 0U, m_clients.size()};
 }
 
 bool CIRCDDBMultiClient::sendHeard(const std::string & myCall, const std::string & myCallExt, const std::string & yourCall, const std::string & rpt1, const std::string & rpt2, unsigned char flag1, unsigned char flag2, unsigned char flag3)
@@ -150,7 +155,7 @@ void CIRCDDBMultiClient::sendDStarGatewayInfo(const std::string subcommand, cons
 
 bool CIRCDDBMultiClient::findGateway(const std::string & gatewayCallsign)
 {
-	pushQuery(IDRT_GATEWAY, gatewayCallsign, new CIRCDDBMultiClientQuery("", "", gatewayCallsign, "", "", "", IDRT_GATEWAY));
+	startQuery(gatewayCallsign, CIRCDDBMultiClientQuery("", "", gatewayCallsign, {}, "", "", IDRT_GATEWAY));
 	bool result = true;
 	for (unsigned int i = 0; i < m_clients.size(); i++) {
 		result = m_clients[i]->findGateway(gatewayCallsign) && result;
@@ -161,7 +166,7 @@ bool CIRCDDBMultiClient::findGateway(const std::string & gatewayCallsign)
 
 bool CIRCDDBMultiClient::findRepeater(const std::string & repeaterCallsign)
 {
-	pushQuery(IDRT_REPEATER, repeaterCallsign, new CIRCDDBMultiClientQuery("", repeaterCallsign, "", "", "", "", IDRT_REPEATER));
+	startQuery(repeaterCallsign, CIRCDDBMultiClientQuery("", repeaterCallsign, "", {}, "", "", IDRT_REPEATER));
 	bool result = true;
 	for (unsigned int i = 0; i < m_clients.size(); i++) {
 		result = m_clients[i]->findRepeater(repeaterCallsign) && result;
@@ -172,7 +177,7 @@ bool CIRCDDBMultiClient::findRepeater(const std::string & repeaterCallsign)
 
 bool CIRCDDBMultiClient::findUser(const std::string & userCallsign)
 {
-	pushQuery(IDRT_USER, userCallsign, new CIRCDDBMultiClientQuery(userCallsign, "", "", "", "", "", IDRT_USER));
+	startQuery(userCallsign, CIRCDDBMultiClientQuery(userCallsign, "", "", {}, "", "", IDRT_USER));
 	bool result = true;
 	for (unsigned int i = 0; i < m_clients.size(); i++) {
 		result = m_clients[i]->findUser(userCallsign) && result;
@@ -216,82 +221,78 @@ bool CIRCDDBMultiClient::notifyRepeaterDPlusNatTraversal(const std::string& repe
 
 bool CIRCDDBMultiClient::receiveNATTraversalG2(std::string& address)
 {
-	CIRCDDBMultiClientQuery * item = checkAndGetNextResponse(IDRT_NATTRAVERSAL_G2, "CIRCDDBMultiClient::receiveNATTraversalG2: unexpected response type");
-	if (item == NULL)
+	auto item = checkAndGetNextResponse(IDRT_NATTRAVERSAL_G2, "CIRCDDBMultiClient::receiveNATTraversalG2: unexpected response type");
+	if (!item)
 		return false;
 
-	address = item->getAddress();
-
+	address = item->getNATAddress();
 	return true;
 }
 
 bool CIRCDDBMultiClient::receiveNATTraversalDextra(std::string& address, std::string& remotePort)
 {
-	CIRCDDBMultiClientQuery * item = checkAndGetNextResponse(IDRT_NATTRAVERSAL_DEXTRA, "CIRCDDBMultiClient::receiveNATTraversalDextra: unexpected response type");
-	if (item == NULL)
+	auto item = checkAndGetNextResponse(IDRT_NATTRAVERSAL_DEXTRA, "CIRCDDBMultiClient::receiveNATTraversalDextra: unexpected response type");
+	if (!item)
 		return false;
 
-	address = item->getAddress();
+	address = item->getNATAddress();
 	remotePort = item->getRemotePort();
-
 	return true;
 }
 
 bool CIRCDDBMultiClient::receiveNATTraversalDPlus(std::string& address, std::string& remotePort)
 {
-	CIRCDDBMultiClientQuery * item = checkAndGetNextResponse(IDRT_NATTRAVERSAL_DPLUS, "CIRCDDBMultiClient::receiveNATTraversalDextra: unexpected response type");
-	if (item == NULL)
+	auto item = checkAndGetNextResponse(IDRT_NATTRAVERSAL_DPLUS, "CIRCDDBMultiClient::receiveNATTraversalDPlus: unexpected response type");
+	if (!item)
 		return false;
 
-	address = item->getAddress();
+	address = item->getNATAddress();
 	remotePort = item->getRemotePort();
-
 	return true;
 }
 
 IRCDDB_RESPONSE_TYPE CIRCDDBMultiClient::getMessageType()
 {
-	//process the inner clients at each call
+	// Check deadlines even when all connections are silent.
+	expireQueries();
 	for (unsigned int i = 0; i < m_clients.size(); i++) {
 		std::string user = "", repeater = "", gateway = "", address = "", timestamp = "", key = "", port ="";
 
+		CIPAddresses addresses;
 		IRCDDB_RESPONSE_TYPE type = m_clients[i]->getMessageType();
 
 		switch (type) {
 			case IDRT_USER: {
-				if (!m_clients[i]->receiveUser(user, repeater, gateway, address, timestamp))
+				if (!m_clients[i]->receiveUser(user, repeater, gateway, addresses, timestamp))
 					type = IDRT_NONE;
 				key = user;
 				break;
 			}
 			case IDRT_GATEWAY: {
-				if (!m_clients[i]->receiveGateway(gateway, address))
+				if (!m_clients[i]->receiveGateway(gateway, addresses))
 					type = IDRT_NONE;
 				key = gateway;
 				break;
 			}
 			case IDRT_REPEATER: {
-				if (!m_clients[i]->receiveRepeater(repeater, gateway, address))
+				if (!m_clients[i]->receiveRepeater(repeater, gateway, addresses))
 					type = IDRT_NONE;
 				key = repeater;
 				break;
 			}
 			case IDRT_NATTRAVERSAL_G2: {
 				if (!m_clients[i]->receiveNATTraversalG2(address))
-					type = IDRT_NATTRAVERSAL_G2;
-				key = "NAT_TRAVERSAL_G2";
+					type = IDRT_NONE;
 				break;
 			}
 			case IDRT_NATTRAVERSAL_DEXTRA: {
 				if (!m_clients[i]->receiveNATTraversalDextra(address, port))
-					type = IDRT_NATTRAVERSAL_DEXTRA;
-				key = "NAT_TRAVERSAL_DEXTRA";
+					type = IDRT_NONE;
 				break;
 			}
 			case IDRT_NATTRAVERSAL_DPLUS: {
 				if (!m_clients[i]->receiveNATTraversalDPlus(address, port))
-					type = IDRT_NATTRAVERSAL_DEXTRA;
-				key = "NAT_TRAVERSAL_DPLUS";
+					type = IDRT_NONE;
 				break;
 			}
 			case IDRT_NONE: {
@@ -300,92 +301,71 @@ IRCDDB_RESPONSE_TYPE CIRCDDBMultiClient::getMessageType()
 			}
 		}
 
-		if (type != IDRT_NONE)
-		{
-			m_queriesLock.lock();
+		if (type == IDRT_NONE)
+			continue;
 
-			bool canAddToQueue = false;
-			bool wasQuery = false;
-			CIRCDDBMultiClientQuery * item = popQuery(type, key);
+		std::lock_guard<std::mutex> lock(m_queriesLock);
+		auto it = m_pending.find({type, key});
+		if (it == m_pending.end()) {
+			// Unsolicited directory updates and NAT notifications bypass aggregation.
+			m_responseQueue.emplace_back(user, repeater, gateway, addresses, timestamp, port, type, address);
+			continue;
+		}
 
-			if (item != NULL) {//is this a response to a query we've sent ?
-				item->Update(user, repeater, gateway, address, timestamp, port);//update item (if needed)
-				canAddToQueue = (item->incrementResponseCount() >= m_clients.size()); //did all the clients respond or did we have an answer ?
-				wasQuery = true;
-			}
-			else {
-				item = new CIRCDDBMultiClientQuery(user, repeater, gateway, address, timestamp, port, type);
-				canAddToQueue = true;
-			}
-
-			if (canAddToQueue) {
-				m_responseQueueLock.lock();
-				m_responseQueue.push_back(item);
-				m_responseQueueLock.unlock();
-			}
-			else if (wasQuery)
-				pushQuery(type, key, item);
-
-			m_queriesLock.unlock();
+		auto& pending = it->second;
+		// A repeated report may be newer but cannot stand in for another network.
+		pending.result.Update(user, repeater, gateway, addresses, timestamp, port);
+		pending.responders.insert(i);
+		if (pending.responders.size() == m_clients.size()) {
+			m_responseQueue.push_back(std::move(pending.result));
+			m_pending.erase(it);
 		}
 	}
 
-    IRCDDB_RESPONSE_TYPE result = IDRT_NONE;
-
-	m_responseQueueLock.lock();
-	if (m_responseQueue.size() != 0) result = m_responseQueue[0]->getType();
-	m_responseQueueLock.unlock();
-
-	return result;
+	std::lock_guard<std::mutex> lock(m_queriesLock);
+	return m_responseQueue.empty() ? IDRT_NONE : m_responseQueue.front().getType();
 }
 
-bool CIRCDDBMultiClient::receiveRepeater(std::string & repeaterCallsign, std::string & gatewayCallsign, std::string & address)
+bool CIRCDDBMultiClient::receiveRepeater(std::string & repeaterCallsign, std::string & gatewayCallsign, CIPAddresses& addresses)
 {
-	CIRCDDBMultiClientQuery * item = checkAndGetNextResponse(IDRT_REPEATER, "CIRCDDBMultiClient::receiveRepeater: unexpected response type");
-	if (item == NULL)
+	auto item = checkAndGetNextResponse(IDRT_REPEATER, "CIRCDDBMultiClient::receiveRepeater: unexpected response type");
+	if (!item)
 		return false;
 
 	repeaterCallsign = item->getRepeater();
 	gatewayCallsign = item->getGateway();
-	address = item->getAddress();
-	delete item;
+	addresses = item->getAddresses();
 	return true;
 }
 
-bool CIRCDDBMultiClient::receiveGateway(std::string & gatewayCallsign, std::string & address)
+bool CIRCDDBMultiClient::receiveGateway(std::string & gatewayCallsign, CIPAddresses& addresses)
 {
-	CIRCDDBMultiClientQuery * item = checkAndGetNextResponse(IDRT_GATEWAY, "CIRCDDBMultiClient::receiveGateway: unexpected response type");
-	if (item == NULL)
+	auto item = checkAndGetNextResponse(IDRT_GATEWAY, "CIRCDDBMultiClient::receiveGateway: unexpected response type");
+	if (!item)
 		return false;
 
 	gatewayCallsign = item->getGateway();
-	address = item->getAddress();
-	delete item;
+	addresses = item->getAddresses();
 	return true;
 }
 
-bool CIRCDDBMultiClient::receiveUser(std::string & userCallsign, std::string & repeaterCallsign, std::string & gatewayCallsign, std::string & address)
+bool CIRCDDBMultiClient::receiveUser(std::string & userCallsign, std::string & repeaterCallsign, std::string & gatewayCallsign, CIPAddresses& addresses)
 {
 	std::string dummy;
-	return receiveUser(userCallsign, repeaterCallsign, gatewayCallsign, address, dummy);
+	return receiveUser(userCallsign, repeaterCallsign, gatewayCallsign, addresses, dummy);
 }
 
-bool CIRCDDBMultiClient::receiveUser(std::string & userCallsign, std::string & repeaterCallsign, std::string & gatewayCallsign, std::string & address, std::string & timeStamp)
+bool CIRCDDBMultiClient::receiveUser(std::string & userCallsign, std::string & repeaterCallsign, std::string & gatewayCallsign, CIPAddresses& addresses, std::string & timeStamp)
 {
-	CIRCDDBMultiClientQuery * item = checkAndGetNextResponse(IDRT_USER, "CIRCDDBMultiClient::receiveUser: unexpected response type");
-	if (item == NULL) {
-		//CLog::logInfo("CIRCDDBMultiClient::receiveUser NO USER IN QUEUE"));
+	auto item = checkAndGetNextResponse(IDRT_USER, "CIRCDDBMultiClient::receiveUser: unexpected response type");
+	if (!item)
 		return false;
-	}
-
-	//CLog::logInfo("CIRCDDBMultiClient::receiveUser : %s", item->toString());
 
 	userCallsign = item->getUser();
 	repeaterCallsign = item->getRepeater();
 	gatewayCallsign = item->getGateway();
-	address = item->getAddress();
+	addresses = item->getAddresses();
 	timeStamp = item->getTimestamp();
-	delete item;
 	return true;
 }
 
@@ -396,63 +376,39 @@ void CIRCDDBMultiClient::close()
 	}
 }
 
-CIRCDDBMultiClientQuery * CIRCDDBMultiClient::checkAndGetNextResponse(IRCDDB_RESPONSE_TYPE expectedType, std::string errorMessage)
+std::optional<CIRCDDBMultiClientQuery> CIRCDDBMultiClient::checkAndGetNextResponse(IRCDDB_RESPONSE_TYPE expectedType, const std::string& errorMessage)
 {
-	CIRCDDBMultiClientQuery * item = NULL;
-	m_responseQueueLock.lock();
-
-	if (m_responseQueue.size() == 0 || m_responseQueue[0]->getType() != expectedType) {
-		CLog::logInfo(errorMessage.c_str());
-	}
-	else {
-		item = m_responseQueue[0];
-		m_responseQueue.erase(m_responseQueue.begin());
-	}
-	m_responseQueueLock.unlock();
-	return item;
-}
-
-void CIRCDDBMultiClient::pushQuery(IRCDDB_RESPONSE_TYPE type, const std::string& key, CIRCDDBMultiClientQuery * query)
-{
-	CIRCDDBMultiClientQuery_HashMap * queries = getQueriesHashMap(type);
-	m_queriesLock.lock();
-
-	if (queries != NULL && (*queries)[key] == NULL)
-		(*queries)[key] = query;
-	else
-		delete query;
-
-	m_queriesLock.unlock();
-}
-
-
-CIRCDDBMultiClientQuery * CIRCDDBMultiClient::popQuery(IRCDDB_RESPONSE_TYPE type, const std::string & key)
-{
-	CIRCDDBMultiClientQuery_HashMap * queries = getQueriesHashMap(type);
-	m_queriesLock.lock();
-
-	CIRCDDBMultiClientQuery * item = NULL;
-	if (queries != NULL && queries->count(key) != 0) {
-		item = queries->at(key);
-		queries->erase(key);
+	std::lock_guard<std::mutex> lock(m_queriesLock);
+	if (m_responseQueue.empty() || m_responseQueue.front().getType() != expectedType) {
+		CLog::logInfo("%s", errorMessage.c_str());
+		return std::nullopt;
 	}
 
-	m_queriesLock.unlock();
-	return item;
+	auto result = std::move(m_responseQueue.front());
+	m_responseQueue.pop_front();
+	return result;
 }
 
-CIRCDDBMultiClientQuery_HashMap * CIRCDDBMultiClient::getQueriesHashMap(IRCDDB_RESPONSE_TYPE type)
+void CIRCDDBMultiClient::startQuery(const std::string& key, CIRCDDBMultiClientQuery query)
 {
-	switch (type)
-	{
-	case IDRT_USER:
-		return &m_userQueries;
-	case IDRT_GATEWAY:
-		return &m_gatewayQueries;
-	case IDRT_REPEATER:
-		return &m_repeaterQueries;
-	case IDRT_NONE:
-	default:
-		return NULL;
+	std::lock_guard<std::mutex> lock(m_queriesLock);
+	const QueryKey id{query.getType(), key};
+	// A new lookup for this callsign starts with no answers and a fresh deadline.
+	m_pending.insert_or_assign(id, PendingQuery{std::move(query), now() + IRCDDB_QUERY_TIMEOUT, {}});
+}
+
+void CIRCDDBMultiClient::expireQueries()
+{
+	std::lock_guard<std::mutex> lock(m_queriesLock);
+	const auto current = now();
+	for (auto it = m_pending.begin(); it != m_pending.end();) {
+		if (current < it->second.deadline) {
+			++it;
+			continue;
+		}
+
+		// Even a silent lookup must release the waiting repeater with its original key.
+		m_responseQueue.push_back(std::move(it->second.result));
+		it = m_pending.erase(it);
 	}
 }

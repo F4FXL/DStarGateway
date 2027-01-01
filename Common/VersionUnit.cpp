@@ -26,7 +26,7 @@
 #include "DStarDefines.h"
 #include "VersionUnit.h"
 #include "HeaderData.h"
-#include "Version.h"
+#include "VersionInfo.h"
 #include "Utils.h"
 #include "Log.h"
 
@@ -45,7 +45,7 @@ m_out(0U)
 
 	m_data = new CAMBEData*[NUM_FRAMES];
 
-	auto vstr = SHORT_PRODUCT_NAME;
+	auto vstr = CVersionInfo::getShortProductName();
 	vstr.resize(NUM_FRAMES, ' ');
 
 	CLog::logInfo("Version text set to \"%s\"\n", vstr.c_str());

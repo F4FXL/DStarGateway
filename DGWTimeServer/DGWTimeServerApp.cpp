@@ -1,6 +1,6 @@
 /*
  *   Copyright (C) 2014 by Jonathan Naylor G4KLX
- *   Copyright (C) 2022 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -27,16 +27,13 @@
 #endif
 
 #include "DGWTimeServerApp.h"
-#include "Version.h"
+#include "VersionInfo.h"
 #include "Log.h"
 #include "Daemon.h"
 #include "LogConsoleTarget.h"
 #include "LogFileTarget.h"
 
 CDGWTimeServerApp * CDGWTimeServerApp::g_app = nullptr;
-const std::string BANNER_1 = CStringUtils::string_format("%s v%s Copyright (C) %s\n", APPLICATION_NAME.c_str(), LONG_VERSION.c_str(),  VENDOR_NAME.c_str());
-const std::string BANNER_2 = "DGWTimeServer comes with ABSOLUTELY NO WARRANTY; see the LICENSE for details.\n";
-const std::string BANNER_3 = "This is free software, and you are welcome to distribute it under certain conditions that are discussed in the LICENSE file.\n\n";
 
 int main(int argc, char * argv[])
 {
@@ -54,6 +51,10 @@ int main(int argc, char * argv[])
 		printf("       %s --version\n", argv[0]);
 		return 1;
 	}
+
+	const std::string BANNER_1 = CStringUtils::string_format("%s v%s Copyright (C) %s\n", CVersionInfo::getProductName().c_str(), CVersionInfo::getLongVersion().c_str(),  CVersionInfo::getVendorName().c_str());
+	const std::string BANNER_2 = "DGWTimeServer comes with ABSOLUTELY NO WARRANTY; see the LICENSE for details.\n";
+	const std::string BANNER_3 = "This is free software, and you are welcome to distribute it under certain conditions that are discussed in the LICENSE file.\n\n";
 
 	std::cout << std::endl << BANNER_1 << BANNER_2 << BANNER_3;
 	if(argv[1][0] == '-') {
@@ -130,8 +131,6 @@ void CDGWTimeServerApp::run()
 
 bool CDGWTimeServerApp::createThread()
 {
-	m_thread = new CTimeServerThread();
-
 	TTimeServer timeserver;
 	m_config->getTimeServer(timeserver);
 

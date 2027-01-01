@@ -1,6 +1,6 @@
 /*
  *   Copyright (C) 2011,2013 by Jonathan Naylor G4KLX
- *   copyright (c) 2021 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -29,18 +29,14 @@
 
 const unsigned int BUFFER_LENGTH = 2000U;
 
-CRemoteProtocolHandler::CRemoteProtocolHandler(unsigned int port, const std::string& address) :
-m_socket(address, port),
-m_address(),
-m_port(0U),
+CRemoteProtocolHandler::CRemoteProtocolHandler(unsigned int port, const std::string& address4, const std::string& address6) :
+m_socket(address4.empty() && address6.empty() ? "0.0.0.0" : address4, address6, port),
 m_loggedIn(false),
 m_type(RPHT_NONE),
 m_inBuffer(NULL),
 m_inLength(0U),
 m_outBuffer(NULL)
 {
-	assert(port > 0U);
-
 	m_inBuffer  = new unsigned char[BUFFER_LENGTH];
 	m_outBuffer = new unsigned char[BUFFER_LENGTH];
 }
@@ -53,48 +49,51 @@ CRemoteProtocolHandler::~CRemoteProtocolHandler()
 
 bool CRemoteProtocolHandler::open()
 {
-	return m_socket.open();
+	return m_socket.openWithIPv4Fallback();
 }
 
 RPH_TYPE CRemoteProtocolHandler::readType()
 {
 	m_type = RPHT_NONE;
 
-	in_addr address;
-	unsigned int port;
-
-	int length = m_socket.read(m_inBuffer, BUFFER_LENGTH, address, port);
-	if (length <= 0)
+	const int length = m_socket.read(m_inBuffer, BUFFER_LENGTH, m_sender);
+	if (length < 3)
 		return m_type;
 
 	// CUtils::dump("Incoming", m_inBuffer, length);
 
 	if (::memcmp(m_inBuffer, "LIN", 3U) == 0) {
 		m_loggedIn = false;
-		m_address  = address;
-		m_port     = port;
+		m_peer = m_sender;
 		m_type = RPHT_LOGIN;
 		return m_type;
 	}
 
-	if (address.s_addr == inet_addr("127.0.0.1")) {
-		if (::memcmp(m_inBuffer, "LKS", 3U) == 0) {
+	// Only the two local script addresses may use LKS without login.
+	if (::memcmp(m_inBuffer, "LKS", 3U) == 0) {
+		const auto& source = m_sender.getAddress();
+		if ((source == CIPAddress("127.0.0.1") || source == CIPAddress("::1")) &&
+		    length >= int(4U + 2U * LONG_CALLSIGN_LENGTH) &&
+		    m_inBuffer[3U + 2U * LONG_CALLSIGN_LENGTH] >= '0' &&
+		    m_inBuffer[3U + 2U * LONG_CALLSIGN_LENGTH] <= '9') {
 			m_inLength = length;
 			m_type = RPHT_LINKSCR;
-			return m_type;
 		}
+		return m_type;
 	}
 
-	if (m_loggedIn) {
-		if (address.s_addr != m_address.s_addr || port != m_port) {
+	// Bind the challenge and subsequent commands to the same IP and UDP port.
+	if (m_sender != m_peer) {
+		if (m_loggedIn)
 			sendNAK("You are not logged in");
-			return m_type;
-		}
+		return m_type;
 	}
 
 	m_inLength = length;
 
 	if (::memcmp(m_inBuffer, "SHA", 3U) == 0) {
+		if (length != 35)
+			return m_type;
 		if (m_loggedIn) {
 			sendNAK("Someone is already logged in");
 			return m_type;
@@ -109,6 +108,8 @@ RPH_TYPE CRemoteProtocolHandler::readType()
 		m_type = RPHT_CALLSIGNS;
 		return m_type;
 	} else if (::memcmp(m_inBuffer, "GRP", 3U) == 0) {
+		if (length < int(3U + LONG_CALLSIGN_LENGTH))
+			return m_type;
 		if (!m_loggedIn) {
 			sendNAK("You are not logged in");
 			return m_type;
@@ -116,6 +117,8 @@ RPH_TYPE CRemoteProtocolHandler::readType()
 		m_type = RPHT_REPEATER;
 		return m_type;
 	} else if (::memcmp(m_inBuffer, "GSN", 3U) == 0) {
+		if (length < int(3U + LONG_CALLSIGN_LENGTH))
+			return m_type;
 		if (!m_loggedIn) {
 			sendNAK("You are not logged in");
 			return m_type;
@@ -123,6 +126,8 @@ RPH_TYPE CRemoteProtocolHandler::readType()
 		m_type = RPHT_STARNET;
 		return m_type;
 	} else if (::memcmp(m_inBuffer, "LNK", 3U) == 0) {
+		if (length < int(3U + 2U * LONG_CALLSIGN_LENGTH + sizeof(int32_t)))
+			return m_type;
 		if (!m_loggedIn) {
 			sendNAK("You are not logged in");
 			return m_type;
@@ -130,6 +135,8 @@ RPH_TYPE CRemoteProtocolHandler::readType()
 		m_type = RPHT_LINK;
 		return m_type;
 	} else if (::memcmp(m_inBuffer, "UNL", 3U) == 0) {
+		if (length < int(3U + 2U * LONG_CALLSIGN_LENGTH + sizeof(int32_t)))
+			return m_type;
 		if (!m_loggedIn) {
 			sendNAK("You are not logged in");
 			return m_type;
@@ -137,6 +144,8 @@ RPH_TYPE CRemoteProtocolHandler::readType()
 		m_type = RPHT_UNLINK;
 		return m_type;
 	} else if (::memcmp(m_inBuffer, "LGO", 3U) == 0) {
+		if (length < int(3U + 2U * LONG_CALLSIGN_LENGTH))
+			return m_type;
 		if (!m_loggedIn) {
 			sendNAK("You are not logged in");
 			return m_type;
@@ -301,7 +310,7 @@ bool CRemoteProtocolHandler::sendCallsigns(const std::vector<std::string> & repe
 
 	// CUtils::dump("Outgoing", m_outBuffer, p - m_outBuffer);
 
-	return m_socket.write(m_outBuffer, p - m_outBuffer, m_address, m_port);
+	return m_socket.write(m_outBuffer, p - m_outBuffer, m_peer);
 }
 
 bool CRemoteProtocolHandler::sendRepeater(const CRemoteRepeaterData& data)
@@ -352,7 +361,7 @@ bool CRemoteProtocolHandler::sendRepeater(const CRemoteRepeaterData& data)
 
 	// CUtils::dump("Outgoing", m_outBuffer, p - m_outBuffer);
 
-	return m_socket.write(m_outBuffer, p - m_outBuffer, m_address, m_port);
+	return m_socket.write(m_outBuffer, p - m_outBuffer, m_peer);
 }
 
 #if USE_STARNET
@@ -400,17 +409,20 @@ bool CRemoteProtocolHandler::sendStarNetGroup(const CRemoteStarNetGroup& data)
 
 	// CUtils::dump("Outgoing", m_outBuffer, p - m_outBuffer);
 
-	return m_socket.write(m_outBuffer, p - m_outBuffer, m_address, m_port);
+	return m_socket.write(m_outBuffer, p - m_outBuffer, m_peer);
 }
 #endif
 
 void CRemoteProtocolHandler::setLoggedIn(bool set)
 {
 	m_loggedIn = set;
+	if (!set)
+		m_peer = CIPEndpoint();
 }
 
 void CRemoteProtocolHandler::close()
 {
+	setLoggedIn(false);
 	m_socket.close();
 }
 
@@ -420,7 +432,7 @@ bool CRemoteProtocolHandler::sendACK()
 
 	// CUtils::dump("Outgoing", m_outBuffer, 3U);
 
-	return m_socket.write(m_outBuffer, 3U, m_address, m_port);
+	return m_socket.write(m_outBuffer, 3U, m_peer);
 }
 
 bool CRemoteProtocolHandler::sendNAK(const std::string& text)
@@ -434,7 +446,7 @@ bool CRemoteProtocolHandler::sendNAK(const std::string& text)
 
 	// CUtils::dump("Outgoing", m_outBuffer, 3U + text.length() + 1U);
 
-	return m_socket.write(m_outBuffer, 3U + text.length() + 1U, m_address, m_port);
+	return m_socket.write(m_outBuffer, 3U + text.length() + 1U, m_sender);
 }
 
 bool CRemoteProtocolHandler::sendRandom(uint32_t random)
@@ -447,5 +459,5 @@ bool CRemoteProtocolHandler::sendRandom(uint32_t random)
 
 	// CUtils::dump("Outgoing", m_outBuffer, 3U + sizeof(uint32_t));
 
-	return m_socket.write(m_outBuffer, 3U + sizeof(uint32_t), m_address, m_port);
+	return m_socket.write(m_outBuffer, 3U + sizeof(uint32_t), m_peer);
 }

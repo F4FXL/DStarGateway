@@ -1,6 +1,6 @@
 /*
  *   Copyright (C) 2012,2013,2015 by Jonathan Naylor G4KLX
- *   Copyright (c) 2021 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -21,16 +21,14 @@
 #define	DPlusAuthenticator_H
 
 #include "Thread.h"
-#include "TCPReaderWriterClient.h"
 #include "CacheManager.h"
 #include "Timer.h"
 
-
-#include <netinet/in.h>
+#include <atomic>
 
 class CDPlusAuthenticator : public CThread {
 public:
-	CDPlusAuthenticator(const std::string& loginCallsign, const std::string& gatewayCallsign, const std::string& address, CCacheManager* cache);
+	CDPlusAuthenticator(const std::string& loginCallsign, const std::string& gatewayCallsign, const std::string& address4, const std::string& address6, bool preferIPv6, CCacheManager* cache);
 	virtual ~CDPlusAuthenticator();
 
 	virtual void  start();
@@ -39,17 +37,18 @@ public:
 
 	virtual void stop();
 
+protected:
+	bool authenticate(const std::string& hostname, unsigned int port);
+	bool poll(const std::string& hostname, unsigned int port, unsigned char id);
+
 private:
 	std::string       m_loginCallsign;
-	std::string       m_gatewayCallsign;
-	std::string       m_address;
-	CCacheManager* m_cache;
-	CTimer         m_timer;
-	bool           m_killed;
-
-	bool poll(const std::string& callsign, const std::string& hostname, unsigned int port, unsigned char id);
-	bool authenticate(const std::string& callsign, const std::string& hostname, unsigned int port, unsigned char id, bool writeToCache);
-	bool read(CTCPReaderWriterClient& socket, unsigned char* buffer, unsigned int len) const;
+	std::string       m_address4;
+	std::string       m_address6;
+	bool              m_preferIPv6;
+	CCacheManager*    m_cache;
+	CTimer            m_timer;
+	std::atomic<bool> m_killed;
 };
 
 #endif

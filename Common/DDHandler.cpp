@@ -1,5 +1,6 @@
 /*
  *   Copyright (C) 2011,2012,2013,2018 by Jonathan Naylor G4KLX
+ *   Copyright (c) 2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -19,11 +20,13 @@
 #include <net/if.h>
 #include <arpa/inet.h>
 #include <sys/ioctl.h>
+#include <sys/select.h>
 #include <linux/if_tun.h>
 #include <linux/sockios.h>
 #include <netinet/in.h>
 #include <cstring>
 #include <sys/stat.h>
+#include <sys/select.h>
 #include <fcntl.h>
 #include <iostream>
 #include <fstream>

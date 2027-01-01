@@ -1,6 +1,6 @@
 /*
  *   Copyright (C) 2010,2012 by Jonathan Naylor G4KLX
- *   copyright (c) 2021 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -35,9 +35,9 @@ CG2ProtocolHandlerPool* CG2Handler::m_handler = NULL;
 
 CHeaderLogger*      CG2Handler::m_headerLogger = NULL;
 
-CG2Handler::CG2Handler(CRepeaterHandler* repeater, const in_addr& address, unsigned int id) :
+CG2Handler::CG2Handler(CRepeaterHandler* repeater, const CIPEndpoint& peer, unsigned int id) :
 m_repeater(repeater),
-m_address(address),
+m_peer(peer),
 m_id(id),
 m_inactivityTimer(1000U, NETWORK_TIMEOUT)
 {
@@ -99,7 +99,7 @@ void CG2Handler::process(CHeaderData &header)
 	if (m_maxRoutes == 0U)
 		return;
 
-	in_addr address = header.getYourAddress();
+	const auto& peer = header.getDestination();
 	unsigned int id = header.getId();
 
 	// Find the destination repeater
@@ -109,41 +109,31 @@ void CG2Handler::process(CHeaderData &header)
 		return; // Not found, ignore
 	}
 
-	CG2Handler *route = new CG2Handler(repeater, address, id);
-
-	for (unsigned int i = 0U; i < m_maxRoutes; i++)
-	{
-		if (m_routes[i] != NULL)
-		{
-			if (m_routes[i]->m_id == id)
-			{
-				// This should never happen, but if it does, delete the old route and replace it with the new one
-				CLog::logDebug("Duplicate G2 route received, replacing existing route");
-
-				delete m_routes[i];
-				m_routes[i] = route;
-
-				repeater->process(header, DIR_INCOMING, AS_G2);
-				return;
-			}
-		} 
-		else {
-			if (m_routes[i] == NULL) {
-				m_routes[i] = route;
-
-				// Write to Header.log if it's enabled
-				if (m_headerLogger != NULL)
-					m_headerLogger->write("G2", header);
-
-				repeater->process(header, DIR_INCOMING, AS_G2);
-				return;
-			}
+	// Stream IDs are only unique for a given sender. Search past free slots
+	// so repeated headers cannot create duplicate routes after a timeout.
+	unsigned int slot = m_maxRoutes;
+	for (unsigned int i = 0U; i < m_maxRoutes; ++i) {
+		auto* route = m_routes[i];
+		if (route == nullptr) {
+			if (slot == m_maxRoutes)
+				slot = i;
+		} else if (route->m_id == id && route->m_peer == peer) {
+			slot = i;
+			break;
 		}
 	}
 
-	CLog::logInfo("No space to add new G2 route, ignoring");
+	if (slot == m_maxRoutes) {
+		CLog::logInfo("No space to add new G2 route, ignoring");
+		return;
+	}
 
-	delete route;
+	if (m_routes[slot] == nullptr && m_headerLogger != nullptr)
+		m_headerLogger->write("G2", header);
+
+	delete m_routes[slot];
+	m_routes[slot] = new CG2Handler(repeater, peer, id);
+	repeater->process(header, DIR_INCOMING, AS_G2);
 }
 
 void CG2Handler::process(CAMBEData& data)
@@ -166,7 +156,7 @@ void CG2Handler::process(CAMBEData& data)
 	for (unsigned int i = 0U; i < m_maxRoutes; i++) {
 		CG2Handler* route = m_routes[i];
 		if (route != NULL) {
-			if (route->m_id == id) {
+			if (route->m_id == id && route->m_peer == data.getDestination()) {
 				route->m_inactivityTimer.start();
 				route->m_repeater->process(data, DIR_INCOMING, AS_G2);
 

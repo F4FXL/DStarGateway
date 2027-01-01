@@ -1,7 +1,7 @@
 /*
  *   Copyright (C) 2012,2013 by Jonathan Naylor G4KLX
  *   Copyright (c) 2017-2018 by Thomas A. Early
- *   Copyright (c) 2021 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -24,13 +24,14 @@
 #include "Utils.h"
 #include "Log.h"
 
-CDPlusProtocolHandlerPool::CDPlusProtocolHandlerPool(const unsigned int port, const std::string &addr) :
+CDPlusProtocolHandlerPool::CDPlusProtocolHandlerPool(const unsigned int port, const std::string& addr, const std::string& addr6) :
 m_basePort(port),
-m_address(addr)
+m_address(addr),
+m_address6(addr6)
 {
 	assert(port > 0U);
 	m_index = m_pool.end();
-	CLog::logInfo("DExtra UDP port base = %u\n", port);
+	CLog::logInfo("DPlus UDP port base = %u\n", port);
 }
 
 CDPlusProtocolHandlerPool::~CDPlusProtocolHandlerPool()
@@ -61,7 +62,7 @@ CDPlusProtocolHandler* CDPlusProtocolHandlerPool::getHandler(unsigned int port)
 	while (m_pool.end() != m_pool.find(port))
 		port++;	// find an unused port
 
-	CDPlusProtocolHandler *proto = new CDPlusProtocolHandler(port, m_address);
+	CDPlusProtocolHandler *proto = new CDPlusProtocolHandler(port, m_address, m_address6);
 	if (proto) {
 		if (proto->open()) {
 			m_pool[port] = proto;
@@ -91,7 +92,7 @@ void CDPlusProtocolHandlerPool::release(CDPlusProtocolHandler *handler)
 		}
 	}
 	// we should never get here!
-	CLog::logInfo("ERROR: could not find  DPlus ProtocolHander (port=%u) to release!\n", handler->getPort());
+	CLog::logError("Cannot release a DPlus handler that is not in the pool");
 }
 
 DPLUS_TYPE CDPlusProtocolHandlerPool::read()

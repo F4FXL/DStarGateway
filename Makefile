@@ -1,5 +1,5 @@
 #
-#   Copyright (C) 2021 by Geoffrey Merck F4FXL / KC3FRA
+#   Copyright (C) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
 #
 #   This program is free software; you can redistribute it and/or modify
 #   it under the terms of the GNU General Public License as published by
@@ -23,19 +23,24 @@ export LOG_DIR=/var/log/dstargateway/
 
 ifeq ($(ENABLE_DEBUG), 1)
 # choose this if you want debugging help
-export CPPFLAGS=-g -rdynamic -DBOOST_STACKTRACE_USE_ADDR2LINE -DDEBUG_DSTARGW -no-pie -fno-pie -ggdb -W -Wall -Werror -std=c++17
+export CPPFLAGS=-g -rdynamic -DBOOST_STACKTRACE_USE_ADDR2LINE -DDEBUG_DSTARGW -no-pie -fno-pie -ggdb -W -Wall -Wshadow -Wformat-security -Werror -std=c++17
 export LDFLAGS=-ldl -no-pie -fno-pie
 else
 # or, you can choose this for a much smaller executable without debugging help
-export CPPFLAGS=-W -O3 -Wall -Werror -std=c++17
+export CPPFLAGS=-W -O3 -Wall -Wshadow -Wformat-security -Werror -std=c++17 -DNDEBUG
 endif
 
 export CC=g++
 export LDFLAGS+= -lcurl -pthread
 
+ifeq ($(USE_MQTT), 1)
+export CPPFLAGS+= -DUSE_MQTT
+export MQTT_LIBS=-lmosquitto
+endif
+
 ifeq ($(USE_GPSD), 1)
 export CPPFLAGS+= -DUSE_GPSD
-export LDFLAGS+= -lgps
+export GPSD_LIBS=-lgps
 endif
 
 .PHONY: all
@@ -44,7 +49,7 @@ all: DStarGateway/dstargateway  DGWRemoteControl/dgwremotecontrol DGWTextTransmi
 APRS/APRS.a: BaseCommon/BaseCommon.a FORCE
 	$(MAKE) -C APRS
 
-Common/Common.a: VersionInfo/GitVersion.h APRS/APRS.a BaseCommon/BaseCommon.a FORCE
+Common/Common.a: APRS/APRS.a BaseCommon/BaseCommon.a FORCE
 	$(MAKE) -C Common
 
 BaseCommon/BaseCommon.a: FORCE
@@ -53,28 +58,28 @@ BaseCommon/BaseCommon.a: FORCE
 DStarBase/DStarBase.a: BaseCommon/BaseCommon.a FORCE
 	$(MAKE) -C DStarBase
 
-DStarGateway/dstargateway :  VersionInfo/GitVersion.h $(OBJS) APRS/APRS.a Common/Common.a DStarBase/DStarBase.a IRCDDB/IRCDDB.a DHT/DHT.a BaseCommon/BaseCommon.a FORCE
+DStarGateway/dstargateway :  VersionInfo/VersionInfo.a $(OBJS) APRS/APRS.a Common/Common.a DStarBase/DStarBase.a IRCDDB/IRCDDB.a BaseCommon/BaseCommon.a FORCE
 	$(MAKE) -C DStarGateway
 
-DGWRemoteControl/dgwremotecontrol: VersionInfo/GitVersion.h $(OBJS) DStarBase/DStarBase.a BaseCommon/BaseCommon.a FORCE
+DGWRemoteControl/dgwremotecontrol: VersionInfo/VersionInfo.a $(OBJS) DStarBase/DStarBase.a BaseCommon/BaseCommon.a FORCE
 	$(MAKE) -C DGWRemoteControl
 
-DGWTextTransmit/dgwtexttransmit: VersionInfo/GitVersion.h $(OBJS) DStarBase/DStarBase.a BaseCommon/BaseCommon.a FORCE
+DGWTextTransmit/dgwtexttransmit: $(OBJS) DStarBase/DStarBase.a BaseCommon/BaseCommon.a FORCE
 	$(MAKE) -C DGWTextTransmit
 
-DGWTimeServer/dgwtimeserver: VersionInfo/GitVersion.h $(OBJS) DStarBase/DStarBase.a BaseCommon/BaseCommon.a FORCE
+DGWTimeServer/dgwtimeserver: VersionInfo/VersionInfo.a $(OBJS) DStarBase/DStarBase.a BaseCommon/BaseCommon.a FORCE
 	$(MAKE) -C DGWTimeServer
 
-DGWVoiceTransmit/dgwvoicetransmit: VersionInfo/GitVersion.h $(OBJS) DStarBase/DStarBase.a BaseCommon/BaseCommon.a FORCE
+DGWVoiceTransmit/dgwvoicetransmit: $(OBJS) DStarBase/DStarBase.a BaseCommon/BaseCommon.a FORCE
 	$(MAKE) -C DGWVoiceTransmit
 
 DHT/DHT.a: BaseCommon/BaseCommon.a FORCE
 	$(MAKE) -C DHT
 
-IRCDDB/IRCDDB.a: VersionInfo/GitVersion.h BaseCommon/BaseCommon.a FORCE
+IRCDDB/IRCDDB.a: BaseCommon/BaseCommon.a FORCE
 	$(MAKE) -C IRCDDB
 
-VersionInfo/GitVersion.h: FORCE
+VersionInfo/VersionInfo.a: FORCE
 	$(MAKE) -C VersionInfo
 
 .PHONY: clean
@@ -91,7 +96,7 @@ clean:
 	$(MAKE) -C DStarBase clean
 	$(MAKE) -C DStarGateway clean
 	$(MAKE) -C IRCDDB clean
-	$(MAKE) -C VersionInfo
+	$(MAKE) -C VersionInfo clean
 
 -include $(DEPS)
 
@@ -103,6 +108,10 @@ newhostfiles :
 	@wget http://www.pistar.uk/downloads/DExtra_Hosts.txt -nv -O $(DATA_DIR)/DExtra_Hosts.txt
 	@wget http://www.pistar.uk/downloads/DCS_Hosts.txt -nv -O $(DATA_DIR)/DCS_Hosts.txt
 	@wget http://www.pistar.uk/downloads/DPlus_Hosts.txt -nv -O $(DATA_DIR)/DPlus_Hosts.txt
+
+.PHONY: install-pistar
+install-pistar:
+	@sh scripts/install-pistar.sh
 
 .PHONY: install
 install : DStarGateway/dstargateway DGWRemoteControl/dgwremotecontrol
@@ -147,11 +156,24 @@ removehostfiles :
 	@rm -f $(DATA_DIR)/DCS_Hosts.txt
 	@rm -f $(DATA_DIR)/DPlus_Hosts.txt
 
-.PHONY tests:
-tests : VersionInfo/GitVersion.h $(OBJS) APRS/APRS.a Common/Common.a DStarBase/DStarBase.a IRCDDB/IRCDDB.a BaseCommon/BaseCommon.a FORCE
+.PHONY: tests run-tests test-mqtt-schema test-mqtt-events
+tests : VersionInfo/VersionInfo.a $(OBJS) APRS/APRS.a Common/Common.a DStarBase/DStarBase.a IRCDDB/IRCDDB.a BaseCommon/BaseCommon.a FORCE
 	@$(MAKE) -C Tests dstargateway_tests
 
-.PHONY run-tests:
+test-mqtt-schema:
+	python3 Tests/MQTT/test_schema.py
+
+ifeq ($(USE_MQTT), 1)
+run-tests: test-mqtt-schema test-mqtt-events
+
+test-mqtt-events: tests
+	python3 -B Tests/MQTT/test_events.py
+else
+test-mqtt-events:
+	@echo "Use make USE_MQTT=1 test-mqtt-events after cleaning any non-MQTT build." >&2
+	@exit 1
+endif
+
 run-tests: tests
 	@$(MAKE) -C Tests run-tests
 

@@ -1,101 +1,239 @@
-# Use the latest 2.1 version of CircleCI pipeline process engine.
-# See: https://circleci.com/docs/2.0/configuration-reference
 version: 2.1
 
-# Define a job to be invoked later in a workflow.
-# See: https://circleci.com/docs/2.0/configuration-reference/#jobs
+executors:
+  amd64:
+    parameters: &suite_parameter
+      suite:
+        type: enum
+        enum: [trixie, forky]
+    docker: &debian_image
+      - image: debian:<< parameters.suite >>-slim
+    resource_class: medium
+  arm64:
+    parameters: *suite_parameter
+    docker: *debian_image
+    resource_class: arm.medium
+  armhf:
+    # Docker needs a VM to register the ARMv7 interpreter with binfmt_misc.
+    parameters: *suite_parameter
+    machine:
+      image: ubuntu-2404:current
+
 jobs:
-  build-dstargateway-debug-gps:
-    # Specify the execution environment. You can specify an image from Dockerhub or use one of our Convenience Images from CircleCI's Developer Hub.
-    # See: https://circleci.com/docs/2.0/configuration-reference/#docker-machine-macos-windows-executor
-    docker:
-      - image: cimg/base:stable
-    # Add steps to the job
-    # See: https://circleci.com/docs/2.0/configuration-reference/#steps
+  resolute_build:
+    parameters: &build_parameters
+      debug:
+        type: integer
+      gpsd:
+        type: integer
+      mqtt:
+        type: integer
+    machine:
+      image: ubuntu-2604:current
+    environment: &build_environment
+      ENABLE_DEBUG: "<< parameters.debug >>"
+      USE_GPSD: "<< parameters.gpsd >>"
+      USE_MQTT: "<< parameters.mqtt >>"
     steps:
+      - run:
+          name: Check IPv6
+          command: |
+            cat /proc/sys/net/ipv6/conf/all/disable_ipv6
+            cat /proc/sys/net/ipv6/conf/lo/disable_ipv6
+            cat /proc/net/if_inet6
+            cat /etc/hosts
       - checkout
       - run:
           name: Install dependencies
           command: |
+            packages=(build-essential libgtest-dev libgmock-dev libcurl4-openssl-dev libboost-dev nlohmann-json3-dev)
+            if [ "$USE_GPSD" = 1 ]; then packages+=(libgps-dev); fi
+            if [ "$USE_MQTT" = 1 ]; then packages+=(libmosquitto-dev python3-venv python3-jsonschema); fi
             sudo apt-get update
-            sudo apt-get -y install libgtest-dev libgmock-dev libcurl4-openssl-dev libboost-dev libgps-dev
+            sudo apt-get -y install "${packages[@]}"
+      - run: &build
+          name: Build
+          command: make all tests -j3
       - run:
-          name: "Build"
-          command: "make ENABLE_DEBUG=1 USE_GPSD=1"
-      - run:
-          name: "Run Tests"
-          command: "make run-tests ENABLE_DEBUG=1 USE_GPSD=1"
+          name: Run tests
+          command: |
+            # The VM maps ::1 to ip6-localhost but may omit localhost.
+            if ! grep -Eq '^::1[[:space:]]+([^#[:space:]]+[[:space:]]+)*localhost([[:space:]]|$)' /etc/hosts; then
+              echo '::1 localhost' | sudo tee -a /etc/hosts
+            fi
+            export RESOLV_MULTI=on
+            if [ "$USE_MQTT" = 1 ]; then
+              # Use Ubuntu's jsonschema even when the VM defaults to another Python.
+              /usr/bin/python3 -m venv --system-site-packages --without-pip "$HOME/mqtt-tests"
+              source "$HOME/mqtt-tests/bin/activate"
+            fi
+            make run-tests
 
-  build-dstargateway-gps:
-    # Specify the execution environment. You can specify an image from Dockerhub or use one of our Convenience Images from CircleCI's Developer Hub.
-    # See: https://circleci.com/docs/2.0/configuration-reference/#docker-machine-macos-windows-executor
+  alpine_build:
+    parameters: *build_parameters
     docker:
-      - image: cimg/base:stable
-    # Add steps to the job
-    # See: https://circleci.com/docs/2.0/configuration-reference/#steps
+      # Match the Alpine userland of Pi-Star OS.
+      - image: alpine:3.24
+    environment: *build_environment
     steps:
+      - run:
+          name: Check IPv6
+          command: |
+            cat /proc/sys/net/ipv6/conf/all/disable_ipv6
+            cat /proc/sys/net/ipv6/conf/lo/disable_ipv6
+            cat /proc/net/if_inet6
+            cat /etc/hosts
+      - run:
+          name: Install checkout tools
+          shell: /bin/sh -e
+          command: apk add --no-cache bash ca-certificates git openssh-client-default tar gzip
       - checkout
       - run:
           name: Install dependencies
+          shell: /bin/bash -eo pipefail
           command: |
-            sudo apt-get update
-            sudo apt-get -y install libgtest-dev libgmock-dev libcurl4-openssl-dev libboost-dev libgps-dev
+            packages=(build-base linux-headers gtest-dev curl-dev boost-dev nlohmann-json)
+            if [ "$USE_GPSD" = 1 ]; then packages+=(gpsd-dev); fi
+            if [ "$USE_MQTT" = 1 ]; then packages+=(mosquitto-dev py3-jsonschema); fi
+            apk add --no-cache "${packages[@]}"
+      - run: *build
       - run:
-          name: "Build"
-          command: "make USE_GPSD=1"
-      - run:
-          name: "Run Tests"
-          command: "make run-tests USE_GPSD=1"
+          name: Run tests
+          command: make run-tests
 
-  build-dstargateway-debug:
-    # Specify the execution environment. You can specify an image from Dockerhub or use one of our Convenience Images from CircleCI's Developer Hub.
-    # See: https://circleci.com/docs/2.0/configuration-reference/#docker-machine-macos-windows-executor
-    docker:
-      - image: cimg/base:stable
-    # Add steps to the job
-    # See: https://circleci.com/docs/2.0/configuration-reference/#steps
+  debian_build_package:
+    parameters: &debian_parameters
+      <<: *suite_parameter
+      arch:
+        type: enum
+        enum: [amd64, arm64, armhf]
+    executor: &debian_executor
+      name: << parameters.arch >>
+      suite: << parameters.suite >>
+    environment: &debian_environment
+      SUITE: "<< parameters.suite >>"
+      ARCH: "<< parameters.arch >>"
+      PIPELINE_NUMBER: "<< pipeline.number >>"
     steps:
+      - unless:
+          condition: {equal: [armhf, << parameters.arch >>]}
+          steps:
+            - run:
+                name: Install checkout tools
+                command: |
+                  apt-get update
+                  apt-get install -y --no-install-recommends ca-certificates git openssh-client tar gzip
       - checkout
       - run:
-          name: Install dependencies
-          command: |
-            sudo apt-get update
-            sudo apt-get -y install libgtest-dev libgmock-dev libcurl4-openssl-dev libboost-dev
-      - run:
-          name: "Build"
-          command: "make ENABLE_DEBUG=1"
-      - run:
-          name: "Run Tests"
-          command: "make run-tests ENABLE_DEBUG=1"
+          name: Build, test and lint the Debian packages
+          command: bash .circleci/debian.sh build
+          no_output_timeout: 30m
+      - persist_to_workspace:
+          root: /tmp/packages
+          paths:
+            - "<< parameters.suite >>/<< parameters.arch >>"
 
-  build-dstargateway-noopt:
-    # Specify the execution environment. You can specify an image from Dockerhub or use one of our Convenience Images from CircleCI's Developer Hub.
-    # See: https://circleci.com/docs/2.0/configuration-reference/#docker-machine-macos-windows-executor
-    docker:
-      - image: cimg/base:stable
-    # Add steps to the job
-    # See: https://circleci.com/docs/2.0/configuration-reference/#steps
+  debian_test_package:
+    parameters: *debian_parameters
+    executor: *debian_executor
+    environment: *debian_environment
     steps:
-      - checkout
+      - attach_workspace:
+          at: /tmp/packages
       - run:
-          name: Install dependencies
-          command: |
-            sudo apt-get update
-            sudo apt-get -y install libgtest-dev libgmock-dev libcurl4-openssl-dev libboost-dev
-      - run:
-          name: "Build"
-          command: "make"
-      - run:
-          name: "Run Tests"
-          command: "make run-tests"
+          name: Test installation, upgrade, removal and purge
+          command: bash "/tmp/packages/$SUITE/$ARCH/debian.sh" test
+      - store_artifacts:
+          path: /tmp/validated
+          destination: "<< parameters.suite >>/<< parameters.arch >>"
 
-# Invoke jobs via workflows
-# See: https://circleci.com/docs/2.0/configuration-reference/#workflows
+  publish_debian_packages:
+    docker:
+      - image: debian:trixie-slim
+    steps:
+      - run:
+          name: Install publishing tools
+          command: |
+            apt-get update
+            apt-get install -y --no-install-recommends ca-certificates git openssh-client python3 tar gzip
+      - checkout
+      # Each build persists a separate suite/architecture directory.
+      - attach_workspace:
+          at: /tmp/packages
+      - run:
+          name: Publish the validated Trixie and Forky packages
+          command: python3 .circleci/publish_debs.py
+
 workflows:
   dstar-gateway-workflow:
     jobs:
-      - build-dstargateway-debug-gps
-      - build-dstargateway-gps
-      - build-dstargateway-debug
-      - build-dstargateway-noopt
-
+      - resolute_build:
+          name: resolute_build_debug
+          debug: 1
+          gpsd: 0
+          mqtt: 0
+          filters: &build_filters
+            tags: &release_tags
+              only: /^v[0-9]+[.][0-9]+([.][0-9]+)?$/
+      - resolute_build: {name: resolute_build_debug_mqtt, debug: 1, gpsd: 0, mqtt: 1, filters: *build_filters}
+      - resolute_build: {name: resolute_build_debug_gps, debug: 1, gpsd: 1, mqtt: 0, filters: *build_filters}
+      - resolute_build: {name: resolute_build_debug_gps_mqtt, debug: 1, gpsd: 1, mqtt: 1, filters: *build_filters}
+      - resolute_build: {name: resolute_build_release, debug: 0, gpsd: 0, mqtt: 0, filters: *build_filters}
+      - resolute_build: {name: resolute_build_release_mqtt, debug: 0, gpsd: 0, mqtt: 1, filters: *build_filters}
+      - resolute_build: {name: resolute_build_release_gps, debug: 0, gpsd: 1, mqtt: 0, filters: *build_filters}
+      - resolute_build: {name: resolute_build_release_gps_mqtt, debug: 0, gpsd: 1, mqtt: 1, filters: *build_filters}
+      - alpine_build: {name: alpine_build_debug, debug: 1, gpsd: 0, mqtt: 0, filters: *build_filters}
+      - alpine_build: {name: alpine_build_debug_mqtt, debug: 1, gpsd: 0, mqtt: 1, filters: *build_filters}
+      - alpine_build: {name: alpine_build_debug_gps, debug: 1, gpsd: 1, mqtt: 0, filters: *build_filters}
+      - alpine_build: {name: alpine_build_debug_gps_mqtt, debug: 1, gpsd: 1, mqtt: 1, filters: *build_filters}
+      - alpine_build: {name: alpine_build_release, debug: 0, gpsd: 0, mqtt: 0, filters: *build_filters}
+      - alpine_build: {name: alpine_build_release_mqtt, debug: 0, gpsd: 0, mqtt: 1, filters: *build_filters}
+      - alpine_build: {name: alpine_build_release_gps, debug: 0, gpsd: 1, mqtt: 0, filters: *build_filters}
+      - alpine_build: {name: alpine_build_release_gps_mqtt, debug: 0, gpsd: 1, mqtt: 1, filters: *build_filters}
+      - debian_build_package:
+          name: << matrix.suite >>_<< matrix.arch >>_build_package
+          filters: *build_filters
+          matrix:
+            parameters: &targets
+              suite: [trixie, forky]
+              arch: [amd64, arm64, armhf]
+      - debian_test_package:
+          name: << matrix.suite >>_<< matrix.arch >>_test_package
+          filters: *build_filters
+          matrix:
+            parameters: *targets
+            alias: tested_packages
+          requires:
+            - << matrix.suite >>_<< matrix.arch >>_build_package
+      - publish_debian_packages:
+          context: dstargateway-develop
+          serial-group: << pipeline.project.slug >>/develop-debs
+          filters:
+            branches:
+              only: develop
+          requires: &validated_packages
+            - resolute_build_debug
+            - resolute_build_debug_mqtt
+            - resolute_build_debug_gps
+            - resolute_build_debug_gps_mqtt
+            - resolute_build_release
+            - resolute_build_release_mqtt
+            - resolute_build_release_gps
+            - resolute_build_release_gps_mqtt
+            - alpine_build_debug
+            - alpine_build_debug_mqtt
+            - alpine_build_debug_gps
+            - alpine_build_debug_gps_mqtt
+            - alpine_build_release
+            - alpine_build_release_mqtt
+            - alpine_build_release_gps
+            - alpine_build_release_gps_mqtt
+            - tested_packages
+      - publish_debian_packages:
+          name: publish_tagged_packages
+          context: dstargateway-develop
+          filters:
+            branches:
+              ignore: /.*/
+            tags: *release_tags
+          requires: *validated_packages

@@ -1,7 +1,7 @@
 /*
  *   Copyright (C) 2012,2013 by Jonathan Naylor G4KLX
  *   Copyright (c) 2017-2018 by Thomas A. Early N7TAE
- *   Copyright (c) 2021 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -28,7 +28,7 @@
 
 class CDCSProtocolHandlerPool {
 public:
-	CDCSProtocolHandlerPool(const unsigned int port, const std::string &addr = std::string(""));
+	CDCSProtocolHandlerPool(const unsigned int port, const std::string& addr = "0.0.0.0", const std::string& addr6 = "");
 	~CDCSProtocolHandlerPool();
 
 	CDCSProtocolHandler *getHandler();
@@ -48,5 +48,6 @@ private:
 	std::map<int,CDCSProtocolHandler *>::iterator m_index;
 	unsigned int m_basePort;
 	std::string m_address;
+	std::string m_address6;
 };
 

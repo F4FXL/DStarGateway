@@ -1,6 +1,6 @@
 /*
  *   Copyright (C) 2010-2015,2018 by Jonathan Naylor G4KLX
- *	 copyright (c) 2021 by Geoffrey F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -28,6 +28,7 @@
 #include "RepeaterProtocolHandler.h"
 #include "DStarGatewayStatusData.h"
 #include "DCSProtocolHandlerPool.h"
+#include "DTGProtocolHandlerPool.h"
 #include "G2ProtocolHandlerPool.h"
 #include "RemoteHandler.h"
 #include "CacheManager.h"
@@ -37,13 +38,19 @@
 #include "Timer.h"
 #include "Defs.h"
 #include "Thread.h"
+#ifdef USE_MQTT
+#include "MQTTConnection.h"
+#endif
 
 class CDStarGatewayThread : public CThread{
 public:
 	CDStarGatewayThread(const std::string& logDir, const std::string& dataDir, const std::string& name);
 	virtual ~CDStarGatewayThread();
 
-	virtual void setGateway(GATEWAY_TYPE type, const std::string& callsign, const std::string& address);
+#ifdef USE_MQTT
+	void setMQTT(CMQTTConnection* mqtt) { m_mqtt = mqtt; }
+#endif
+	virtual void setGateway(GATEWAY_TYPE type, const std::string& callsign, const std::string& address, const std::string& address6 = "", bool preferIPv6 = false);
 	virtual void addRepeater(const std::string& callsign, const std::string& band, const std::string& address, unsigned int port, HW_TYPE hwType, const std::string& reflector, bool atStartup, RECONNECT reconnect, bool dratsEnabled, double frequency, double offset, double range, double latitude, double longitude, double agl, const std::string& description1, const std::string& description2, const std::string& url, IRepeaterProtocolHandler* handler, unsigned char band1 = 0x00U, unsigned char band2 = 0x00U, unsigned char band3 = 0x00U);
 
 #ifdef USE_STARNET
@@ -65,7 +72,7 @@ public:
 #ifdef USE_CCS
 	virtual void setCCS(bool enabled, const std::string& host);
 #endif
-	virtual void setLog(bool enabled, bool logIRCDDBTraffic);
+	virtual void setLog(bool enabled);
 	virtual void setAPRSWriters(CAPRSHandler* outgoingAprsWriter, CAPRSHandler* incomingAPRSHandler);
 	virtual void setInfoEnabled(bool enabled);
 	virtual void setEchoEnabled(bool enabled);
@@ -85,6 +92,9 @@ protected:
 	void* Entry();
 	
 private:
+#ifdef USE_MQTT
+	CMQTTConnection* m_mqtt = nullptr;
+#endif
 	std::string                  m_logDir;
 	std::string					 m_dataDir;
 	std::string                  m_name;
@@ -93,12 +103,15 @@ private:
 	GATEWAY_TYPE              m_gatewayType;
 	std::string                  m_gatewayCallsign;
 	std::string                  m_gatewayAddress;
+	std::string                  m_gatewayAddress6;
+	bool                         m_preferIPv6{false};
 	CIcomRepeaterProtocolHandler*  m_icomRepeaterHandler;
 	CHBRepeaterProtocolHandler*    m_hbRepeaterHandler;
 	CDummyRepeaterProtocolHandler* m_dummyRepeaterHandler;
 	CDExtraProtocolHandlerPool*    m_dextraPool;
 	CDPlusProtocolHandlerPool*     m_dplusPool;
 	CDCSProtocolHandlerPool*       m_dcsPool;
+	CDTGProtocolHandlerPool*       m_dtgPool;
 	CG2ProtocolHandlerPool*       m_g2HandlerPool;
 	CAPRSHandler*              m_outgoingAprsHandler;
 	CAPRSHandler*			   m_incomingAprsHandler;
@@ -118,9 +131,9 @@ private:
 	bool                      m_echoEnabled;
 	bool                      m_dtmfEnabled;
 	bool                      m_logEnabled;
-	bool					  m_logIRCDDB;
 	bool                      m_ddModeEnabled;
 	IRCDDB_STATUS             m_lastStatus;
+	std::size_t               m_lastConnected;
 	CTimer                    m_statusTimer1;
 	CTimer                    m_statusTimer2;
 	bool                      m_remoteEnabled;

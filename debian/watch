@@ -1,0 +1,2 @@
+version=4
+opts="mode=git" https://github.com/F4FXL/DStarGateway.git refs/tags/v([0-9][0-9.]*)

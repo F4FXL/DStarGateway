@@ -1,6 +1,6 @@
 /*
  *   Copyright (C) 2010,2011 by Jonathan Naylor G4KLX
- *   Copyright (c) 2022 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -27,10 +27,13 @@
 
 #include "DGWRemoteControlApp.h"
 #include "DGWRemoteControlConfig.h"
-#include "Version.h"
+#include "VersionInfo.h"
 #include "ProgramArgs.h"
 #include "DStarDefines.h"
 #include "SHA256.h"
+#ifdef USE_MQTT
+#include "MQTTRemoteClient.h"
+#endif
 
 const std::string NAME_OPTION("name");
 const std::string REPEATER_PARAM("Callsign");
@@ -42,10 +45,10 @@ const std::string CONFIG_FILENAME("dgwremotecontrol.cfg");
 int main(int argc, const char* argv[])
 {
     std::string name, repeater, actionText, user, reflector;
-    RECONNECT reconnect;
+    RECONNECT reconnect = RECONNECT_NEVER;
 
     if(!getCLIParams(argc, argv, name, repeater, actionText, reconnect, user, reflector)) {
-		::fprintf(stderr, "\ndgwremotecontrol v%s : invalid command line usage:\n\n", LONG_VERSION.c_str());
+		::fprintf(stderr, "\ndgwremotecontrol v%s : invalid command line usage:\n\n", CVersionInfo::getLongVersion().c_str());
         ::fprintf(stderr, "\t\tdgwremotecontrol [-name <name>] <repeater> link <reconnect> <reflector>\n");
 		::fprintf(stderr, "\t\tdgwremotecontrol [-name <name>] <repeater> unlink\n");
 #ifdef USE_STARNET
@@ -59,52 +62,66 @@ int main(int argc, const char* argv[])
     CDGWRemoteControlConfig config(std::string(CFG_DIR) + "/" + CONFIG_FILENAME);
 	TRemoteGateway gatewayConfig;
 
-	if(!config.load() || !config.getGateway(name, gatewayConfig)) {
+	if(!config.load()) {
 		::fprintf(stderr, "Configuration failed to load\n");
 		return 1;
 	}
 
+	if (!config.getGateway(name, gatewayConfig)) {
+		::fprintf(stderr, "dgwremotecontrol: unknown gateway %s\n", name.c_str());
+		return 1;
+	}
+
+	if (gatewayConfig.m_transport == "mqtt") {
+#ifdef USE_MQTT
+		if (actionText == "drop") {
+			::fprintf(stderr, "dgwremotecontrol: drop is not supported over MQTT\n");
+			return 1;
+		}
+
+		// Like UDP, unlink uses Link with a blank destination and no reconnect.
+		boost::replace_all(repeater, " ", "_");
+		boost::replace_all(reflector, " ", "_");
+		const std::string command = "Link " + repeater + " " + reconnectToString(reconnect) + " " + reflector;
+		return CMQTTRemoteClient::send(gatewayConfig, command) ? 0 : 1;
+#else
+		::fprintf(stderr, "dgwremotecontrol: MQTT support requires build with USE_MQTT=1\n");
+		return 1;
+#endif
+	}
+
 	std::string password(gatewayConfig.m_password);
 
-    CRemoteControlRemoteControlHandler handler(gatewayConfig.m_address, gatewayConfig.m_port);
+    CRemoteControlRemoteControlHandler handler(gatewayConfig.m_address, gatewayConfig.m_port, gatewayConfig.m_preferIPv6);
 
-    bool ret = handler.open();
-	if (!ret) {
-		::fprintf(stderr, "dgwremotecontrol: unable to open the UDP port\n");
-		return 1;
-	}
-
-	ret = handler.login();
-	if (!ret) {
-		handler.close();
-		::fprintf(stderr, "dgwremotecontrol: unable to login to the gateway/starnetserver\n");
-		return 1;
-	}
-
-	unsigned int count = 0U;
-	while (count < 10U) {
-		std::this_thread::sleep_for(std::chrono::milliseconds(100U));
-
-		RC_TYPE type = handler.readType();
-		if (type == RCT_RANDOM)
+	// Try another DNS result only before the challenge. Never replay a command.
+	bool receivedChallenge = false;
+	for (bool opened = handler.open(); opened; opened = handler.openNext()) {
+		if (!handler.login())
+			continue;
+		for (unsigned int attempt = 0U; attempt < 10U; ++attempt) {
+			std::this_thread::sleep_for(std::chrono::milliseconds(100U));
+			const RC_TYPE type = handler.readType();
+			if (type == RCT_RANDOM) {
+				receivedChallenge = true;
+				break;
+			}
+			if (type == RCT_NONE)
+				handler.retry();
+		}
+		if (receivedChallenge)
 			break;
-
-		if (type == RCT_NONE)
-			handler.retry();
-
-		count++;
 	}
-
-	if (count >= 10U) {
-		handler.close();
-		::fprintf(stderr, "dgwremotecontrol: unable to get a response from the gateway/starnetserver\n");
+	if (!receivedChallenge) {
+		::fprintf(stderr, "dgwremotecontrol: no login challenge from %s on UDP port %u\n",
+		          gatewayConfig.m_address.c_str(), gatewayConfig.m_port);
 		return 1;
 	}
 
 	unsigned int rnd = handler.readRandom();
 	sendHash(&handler, password, rnd);
 
-	count = 0U;
+	unsigned int count = 0U;
 	while (count < 10U) {
 		std::this_thread::sleep_for(std::chrono::milliseconds(100U));
 
@@ -183,9 +200,11 @@ bool getCLIParams(int argc, const char* argv[], std::string& name, std::string& 
 
     if(namedArgs.count(NAME_OPTION) > 0U) {
         name = namedArgs[NAME_OPTION];
+        if (name.empty())
+            return false;
     }
 
-    if(positionalArgs.size() < 1) {
+    if(positionalArgs.size() < 2U || positionalArgs.size() > 4U) {
         return false;
     }
 
@@ -199,7 +218,7 @@ bool getCLIParams(int argc, const char* argv[], std::string& name, std::string& 
             ret = false;
         }
 
-        std::string reconnectText = boost::to_lower_copy(positionalArgs[2]);
+        const std::string reconnectText = boost::to_lower_copy(positionalArgs[2]);
         if(reconnectText == "never")		reconnect = RECONNECT_NEVER;
         else if(reconnectText == "5")		reconnect = RECONNECT_5MINS;
         else if(reconnectText == "10")		reconnect = RECONNECT_10MINS;

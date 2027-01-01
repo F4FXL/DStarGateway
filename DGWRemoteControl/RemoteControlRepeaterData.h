@@ -1,5 +1,6 @@
 /*
  *   Copyright (C) 2011 by Jonathan Naylor G4KLX
+ *   Copyright (c) 2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -19,6 +20,7 @@
 #ifndef	RemoteControlRepeaterData_H
 #define	RemoteControlRepeaterData_H
 
+#include <cstdint>
 #include <vector>
 
 #include "RemoteControlLinkData.h"

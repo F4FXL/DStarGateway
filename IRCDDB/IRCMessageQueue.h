@@ -8,7 +8,7 @@ Completely rewritten by:
 Copyright (c) 2017 by Thomas A. Early N7TAE
 
 Bug fixed by:
-Copyright (c) 2021 by Thomas Geoffrey Merck F4FXL / KC3FRA
+Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -26,6 +26,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 #pragma once
 
+#include <atomic>
 #include <mutex>
 #include <queue>
 
@@ -45,8 +46,7 @@ public:
 	void putMessage(IRCMessage *m);
 
 private:
-	bool m_eof;
+	std::atomic<bool> m_eof;
 	std::mutex m_accessMutex;
 	std::queue<IRCMessage *> m_queue;
 };
-

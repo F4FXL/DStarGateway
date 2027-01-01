@@ -1,5 +1,5 @@
 /*
- *   Copyright (C) 2021-2022 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -33,13 +33,12 @@ namespace DPlusProtocolHandlerPoolTests
         auto handler1 = pool.getIncomingHandler();
         auto handler2 = pool.getIncomingHandler();
 
-        EXPECT_NE(handler1, nullptr);
-        EXPECT_NE(handler2, nullptr);
-        EXPECT_EQ(handler1, handler2);
-        EXPECT_EQ(handler1->getPort(), DPLUS_PORT);
-        EXPECT_EQ(handler2->getPort(), DPLUS_PORT);
+        ASSERT_NE(handler1, nullptr) << "The DPlus pool should provide a listening socket.";
+        ASSERT_NE(handler2, nullptr) << "A second request should still return a handler.";
+        ASSERT_EQ(handler1, handler2) << "Both requests should share the same listening handler.";
+        EXPECT_EQ(handler1->getPort(), DPLUS_PORT) << "The listener should use the configured DPlus port.";
+        EXPECT_EQ(handler2->getPort(), DPLUS_PORT) << "Reusing the listener should preserve the bound port.";
 
         pool.release(handler1);
-        pool.release(handler2);
     }
 }

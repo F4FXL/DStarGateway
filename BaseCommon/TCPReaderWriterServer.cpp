@@ -1,6 +1,6 @@
 /*
  *   Copyright (C) 2011 by Jonathan Naylor G4KLX
- *   Copyright (c) 2021-2022 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -19,249 +19,200 @@
 
 #include "TCPReaderWriterServer.h"
 #include "Log.h"
-#include "NetUtils.h"
+#include "AsioAddress.h"
+#include "TCPReaderWriterClient.h"
+#include <boost/asio/io_context.hpp>
+#include <boost/asio/ip/tcp.hpp>
+#include <boost/asio/ip/v6_only.hpp>
+#include <atomic>
+#include <mutex>
 
-#include <cerrno>
-#include <cassert>
+namespace asio = boost::asio;
+using asio::ip::tcp;
+using boost::system::error_code;
 
+namespace {
+std::string legacyAddress(const std::string& host)
+{
+	if (host.empty())
+		return "0.0.0.0";
+	for (const auto& address : CIPAddress::resolve(host)) {
+		if (address.isIPv4())
+			return address.toString();
+	}
+	return {};
+}
+}
+
+class CTCPReaderWriterServer::CImpl {
+public:
+	CImpl(const std::string& address4, const std::string& address6, unsigned int requestedPort) :
+		local4(address4), local6(address6), requested(requestedPort) {}
+
+	const std::string local4, local6;
+	const unsigned int requested;
+	unsigned int port{0U};
+	asio::io_context context;
+	tcp::acceptor v4{context}, v6{context};
+	std::atomic<bool> running{false};
+	std::mutex mutex;
+	std::unique_ptr<CTCPReaderWriterClient> client;
+	bool disconnected{false};
+
+	error_code listen(tcp::acceptor& listener, const CIPAddress& address)
+	{
+		error_code ec;
+		tcp::endpoint endpoint(CAsioAddress::toNative(address), static_cast<unsigned short>(port));
+		listener.open(endpoint.protocol(), ec);
+		if (!ec && address.isIPv6())
+			listener.set_option(asio::ip::v6_only(true), ec);
+		if (!ec)
+			listener.set_option(tcp::acceptor::reuse_address(true), ec);
+		if (!ec)
+			listener.bind(endpoint, ec);
+		if (!ec)
+			listener.listen(5, ec);
+		if (!ec)
+			listener.non_blocking(true, ec);
+		if (!ec)
+			port = listener.local_endpoint(ec).port();
+		if (ec) {
+			error_code ignored;
+			listener.close(ignored);
+		}
+		return ec;
+	}
+
+	void close()
+	{
+		error_code ignored;
+		v4.close(ignored);
+		v6.close(ignored);
+		std::lock_guard<std::mutex> lock(mutex);
+		client.reset();
+		disconnected = false;
+		port = 0U;
+	}
+
+	void acceptOne(tcp::acceptor& listener)
+	{
+		if (!listener.is_open())
+			return;
+		tcp::socket peer(context);
+		error_code ec;
+		listener.accept(peer, ec);
+		if (ec == asio::error::would_block || ec == asio::error::try_again)
+			return;
+		if (ec) {
+			CLog::logError("TCP accept on port %u failed: %s", port, ec.message().c_str());
+			return;
+		}
+
+		// D-RATS supports one active connection across both listeners.
+		std::lock_guard<std::mutex> lock(mutex);
+		if (client)
+			return;
+		auto connection = std::make_unique<CTCPReaderWriterClient>(peer.release(ec));
+		if (!ec && connection->open()) {
+			client = std::move(connection);
+			CLog::logInfo("Incoming TCP connection on port %u", port);
+		}
+	}
+};
 
 CTCPReaderWriterServer::CTCPReaderWriterServer(const std::string& address, unsigned int port) :
-CThread("TCP server"),
-m_address(address),
-m_port(port),
-m_fd(-1),
-m_client(NULL),
-m_stopped(false)
-{
-	assert(port > 0U);
-}
+	CTCPReaderWriterServer(legacyAddress(address), "", port) {}
+
+CTCPReaderWriterServer::CTCPReaderWriterServer(const std::string& address4, const std::string& address6, unsigned int port) :
+	CThread("TCP server"), m_impl(std::make_unique<CImpl>(address4, address6, port)) {}
 
 CTCPReaderWriterServer::~CTCPReaderWriterServer()
 {
+	stop();
+}
+
+unsigned int CTCPReaderWriterServer::getPort() const
+{
+	return m_impl->port;
 }
 
 bool CTCPReaderWriterServer::start()
 {
-	bool ret = open();
-	if (!ret) {
-		close();
+	auto& impl = *m_impl;
+	if (impl.running)
+		return true;
+	const CIPAddress address4(impl.local4), address6(impl.local6);
+	if (impl.requested > UINT16_MAX || (impl.local4.empty() && impl.local6.empty()) ||
+	    (!impl.local4.empty() && !address4.isIPv4()) || (!impl.local6.empty() && !address6.isIPv6())) {
+		CLog::logError("Invalid TCP listen address or port");
 		return false;
 	}
 
+	impl.port = impl.requested;
+	error_code ec;
+	if (address4.isIPv4())
+		ec = impl.listen(impl.v4, address4);
+	if (!ec && address6.isIPv6()) {
+		ec = impl.listen(impl.v6, address6);
+		if (impl.v4.is_open() && (ec == boost::system::errc::address_family_not_supported ||
+		    ec == boost::system::errc::protocol_not_supported || ec == boost::system::errc::address_not_available)) {
+			CLog::logWarning("TCP IPv6 unavailable (%s), keeping IPv4 on port %u", ec.message().c_str(), impl.port);
+			ec.clear();
+		}
+	}
+	if (ec) {
+		CLog::logError("TCP listen on port %u failed: %s", impl.port, ec.message().c_str());
+		impl.close();
+		return false;
+	}
+
+	impl.running = true;
 	Create();
 	Run();
-
-	return true;
-}
-
-int CTCPReaderWriterServer::read(unsigned char* buffer, unsigned int length, unsigned int secs)
-{
-	assert(buffer != NULL);
-	assert(length > 0U);
-
-	if (m_client != NULL) {
-		int ret = m_client->read(buffer, length, secs);
-		if (ret < 0) {
-			CLog::logInfo("Lost TCP connection to port %u", m_port);
-
-			m_client->close();
-			delete m_client;
-			m_client = NULL;
-
-			open();
-
-			return 0;
-		}
-
-		return ret;
-	}
-
-	return 0;
-}
-
-bool CTCPReaderWriterServer::write(const unsigned char* buffer, unsigned int length)
-{
-	assert(buffer != NULL);
-	assert(length > 0U);
-
-	if (m_client != NULL) {
-		bool ret = m_client->write(buffer, length);
-		if (!ret) {
-			CLog::logInfo("Lost TCP connection to port %u", m_port);
-
-			m_client->close();
-			delete m_client;
-			m_client = NULL;
-
-			open();
-
-			return false;
-		}
-
-		return true;
-	}
-
 	return true;
 }
 
 void* CTCPReaderWriterServer::Entry()
 {
-#ifndef DEBUG_DSTARGW
-	try {
-#endif
-		while (!m_stopped) {
-			int ret = accept();
-			switch (ret) {
-				case -2:
-					break;
-				case -1:
-					break;
-				default:
-					CLog::logInfo("Incoming TCP connection to port %u", m_port);
-					m_client = new CTCPReaderWriterClient(ret);
-					close();
-					break;
-			}
-
-			Sleep(1000UL);
-		}
-
-		if (m_client != NULL) {
-			m_client->close();
-			delete m_client;
-		}
-
-		close();
-
-#ifndef DEBUG_DSTARGW
+	while (m_impl->running) {
+		m_impl->acceptOne(m_impl->v4);
+		m_impl->acceptOne(m_impl->v6);
+		Sleep(25UL);
 	}
-	catch (std::exception& e) {
-		std::string message(e.what());
-		CLog::logError("Exception raised in the TCP Reader-Writer Server thread - \"%s\"", message.c_str());
-	}
-	catch (...) {
-		CLog::logError("Unknown exception raised in the TCP Reader-Writer Server thread");
-	}
-#endif
+	return nullptr;
+}
 
-	return NULL;
+int CTCPReaderWriterServer::read(unsigned char* buffer, unsigned int length, unsigned int secs)
+{
+	std::lock_guard<std::mutex> lock(m_impl->mutex);
+	if (m_impl->disconnected) {
+		m_impl->disconnected = false;
+		return -1;
+	}
+	if (!m_impl->client)
+		return 0;
+	const int count = m_impl->client->read(buffer, length, secs);
+	if (count < 0) {
+		m_impl->client.reset();
+		return -1;
+	}
+	return count;
+}
+
+bool CTCPReaderWriterServer::write(const unsigned char* buffer, unsigned int length)
+{
+	std::lock_guard<std::mutex> lock(m_impl->mutex);
+	if (!m_impl->client || m_impl->client->write(buffer, length))
+		return true;
+	m_impl->client.reset();
+	m_impl->disconnected = true;
+	return false;
 }
 
 void CTCPReaderWriterServer::stop()
 {
-	m_stopped = true;
-
-	Wait();
-}
-
-bool CTCPReaderWriterServer::open()
-{
-	m_fd = ::socket(PF_INET, SOCK_STREAM, 0);
-	if (m_fd < 0) {
-		CLog::logError("Cannot create the TCP server socket, err=%d", errno);
-		return false;
+	if (m_impl->running.exchange(false)) {
+		Wait();
+		m_impl->close();
 	}
-
-	struct sockaddr_in addr;
-	::memset(&addr, 0x00, sizeof(struct sockaddr_in));
-	addr.sin_family = AF_INET;
-	addr.sin_port   = htons(m_port);
-	if (m_address.empty())
-		addr.sin_addr.s_addr = htonl(INADDR_ANY);
-	else
-		addr.sin_addr = lookup(m_address);
-
-	if (addr.sin_addr.s_addr == INADDR_NONE) {
-		CLog::logError("The address is invalid - %s", m_address.c_str());
-		close();
-		return false;
-	}
-
-	int reuse = 1;
-	if (::setsockopt(m_fd, SOL_SOCKET, SO_REUSEADDR, (char *)&reuse, sizeof(reuse)) == -1) {
-		CLog::logError("Cannot set the TCP server socket option, err=%d", errno);
-		close();
-		return false;
-	}
-
-	if (::bind(m_fd, (sockaddr*)&addr, sizeof(struct sockaddr_in)) == -1) {
-		CLog::logError("Cannot bind the TCP server address, err=%d", errno);
-		close();
-		return false;
-	}
-
-	::listen(m_fd, 5);
-
-	return true;
-}
-
-int CTCPReaderWriterServer::accept()
-{
-	if (m_fd == -1)
-		return -1;
-
-	// Check that the accept() won't block
-	fd_set readFds;
-	FD_ZERO(&readFds);
-#if defined(__WINDOWS__)
-	FD_SET((unsigned int)m_fd, &readFds);
-#else
-	FD_SET(m_fd, &readFds);
-#endif
-
-	// Return after timeout
-	timeval tv;
-	tv.tv_sec  = 0L;
-	tv.tv_usec = 0L;
-
-	int ret = ::select(m_fd + 1, &readFds, NULL, NULL, &tv);
-	if (ret < 0) {
-		CLog::logError("Error returned from TCP server select, err=%d", errno);
-		return -2;
-	}
-
-#if defined(__WINDOWS__)
-	if (!FD_ISSET((unsigned int)m_fd, &readFds))
-		return -1;
-#else
-	if (!FD_ISSET(m_fd, &readFds))
-		return -1;
-#endif
-
-	struct sockaddr_in addr;
-#if defined(__WINDOWS__)
-	int len = sizeof(struct sockaddr_in);
-#else
-	socklen_t len = sizeof(struct sockaddr_in);
-#endif
-
-	ret = ::accept(m_fd, (sockaddr*)&addr, &len);
-	if (ret < 0) {
-		CLog::logError("Error returned from TCP server accept, err=%d", errno);
-	}
-
-	return ret;
-}
-
-void CTCPReaderWriterServer::close()
-{
-	if (m_fd != -1) {
-		::close(m_fd);
-		m_fd = -1;
-	}
-}
-
-in_addr CTCPReaderWriterServer::lookup(const std::string& hostname) const
-{
-	in_addr addrv4;
-	addrv4.s_addr = INADDR_NONE;
-
-	sockaddr_storage addr;
-	auto res = CNetUtils::lookupV4(hostname, addr);
-	
-	if(res) {
-		addrv4 = TOIPV4(addr)->sin_addr;
-	}
-
-	return addrv4;
 }

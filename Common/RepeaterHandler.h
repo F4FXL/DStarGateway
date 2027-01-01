@@ -1,6 +1,6 @@
 /*
  *   Copyright (C) 2010-2015,2018 by Jonathan Naylor G4KLX
- *   Copyright (c) 2021 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -20,12 +20,15 @@
 #ifndef	RepeaterHandler_H
 #define	RepeaterHandler_H
 
+#include <memory>
+#include "DTGNetwork.h"
 #include "RepeaterProtocolHandler.h"
 #include "DExtraProtocolHandler.h"
 #include "DPlusProtocolHandler.h"
 #include "RemoteRepeaterData.h"
 #include "G2ProtocolHandlerPool.h"
 #include "ReflectorCallback.h"
+#include "LinkEvents.h"
 #include "RepeaterCallback.h"
 #include "AnnouncementUnit.h"
 #ifdef USE_STARNET
@@ -33,6 +36,7 @@
 #endif
 #include "TextCollector.h"
 #include "CacheManager.h"
+#include <map>
 #include "HeaderLogger.h"
 #include "CallsignList.h"
 #include "DRATSServer.h"
@@ -54,9 +58,8 @@
 #include "Defs.h"
 #include "ReadAPRSFrameCallback.h"
 #include "APRSUnit.h"
-
-#include <netinet/in.h>
-
+#include "IPEndpoint.h"
+#include "DTGHandler.h"
 
 class CRepeaterHandler : public IRepeaterCallback, public IReflectorCallback, public ICCSCallback, public IReadAPRSFrameCallback {
 public:
@@ -64,9 +67,12 @@ public:
 
 	static void add(const std::string& callsign, const std::string& band, const std::string& address, unsigned int port, HW_TYPE hwType, const std::string& reflector, bool atStartup, RECONNECT reconnect, bool dratsEnabled, double frequency, double offset, double range, double latitude, double longitude, double agl, const std::string& description1, const std::string& description2, const std::string& url, IRepeaterProtocolHandler* handler, unsigned char band1, unsigned char band2, unsigned char band3);
 
-	static void setLocalAddress(const std::string& address);
+	static void setLocalAddress(const std::string& address4, const std::string& address6 = "");
 	static void setG2HandlerPool(CG2ProtocolHandlerPool* handler);
 	static void setIRC(CIRCDDB* irc);
+	static void setIPSelection(DSTAR_PROTOCOL protocol, unsigned char flags);
+	static CIPAddress selectAddress(const CGatewayData& gateway, DSTAR_PROTOCOL protocol);
+	static void setLinkEvents(ILinkEvents* events) { m_linkEvents = events; }
 	static void setCache(CCacheManager* cache);
 	static void setGateway(const std::string& gateway);
 	static void setLanguage(TEXT_LANG language);
@@ -82,6 +88,7 @@ public:
 	static void setBlackList(CCallsignList* list);
 	static void setRestrictList(CCallsignList* list);
 
+	void setDTG(const TDTG& network, GATEWAY_TYPE type, const std::string& version);
 	static void startup();
 
 	static bool getRepeater(unsigned int n, std::string& callsign, LINK_STATUS& linkStatus, std::string& linkCallsign);
@@ -101,8 +108,8 @@ public:
 
 	static void writeStatus(CStatusData& statusData);
 
-	static void resolveUser(const std::string& user, const std::string& repeater, const std::string& gateway, const std::string& address);
-	static void resolveRepeater(const std::string& repeater, const std::string& gateway, const std::string& address, DSTAR_PROTOCOL protocol);
+	static void resolveUser(const std::string& user, bool found);
+	static void resolveRepeater(const std::string& repeater, bool found);
 
 	static void finalise();
 
@@ -128,6 +135,7 @@ public:
 
 	virtual void linkUp(DSTAR_PROTOCOL protocol, const std::string& callsign);
 	virtual void linkRefused(DSTAR_PROTOCOL protocol, const std::string& callsign);
+	virtual CIPAddress getReconnectAddress(DSTAR_PROTOCOL protocol, const CIPAddress& current) const override;
 	virtual bool linkFailed(DSTAR_PROTOCOL protocol, const std::string& callsign, bool isRecoverable);
 
 	virtual void ccsLinkMade(const std::string& callsign, DIRECTION direction);
@@ -137,12 +145,12 @@ public:
 	virtual void readAPRSFrame(CAPRSFrame& frame);
 
 protected:
-	CRepeaterHandler(const std::string& callsign, const std::string& band, const std::string& address, unsigned int port, HW_TYPE hwType, const std::string& reflector, bool atStartup, RECONNECT reconnect, bool dratsEnabled, double frequency, double offset, double range, double latitude, double longitude, double agl, const std::string& description1, const std::string& description2, const std::string& url, IRepeaterProtocolHandler* handler, unsigned char band1, unsigned char band2, unsigned char band3);
+	CRepeaterHandler(const std::string& callsign, const std::string& band, const CIPEndpoint& endpoint, HW_TYPE hwType, const std::string& reflector, bool atStartup, RECONNECT reconnect, bool dratsEnabled, double frequency, double offset, double range, double latitude, double longitude, double agl, const std::string& description1, const std::string& description2, const std::string& url, IRepeaterProtocolHandler* handler, unsigned char band1, unsigned char band2, unsigned char band3);
 
 	virtual ~CRepeaterHandler();
 
-	void resolveUserInt(const std::string& user, const std::string& repeater, const std::string& gateway, const std::string& address);
-	void resolveRepeaterInt(const std::string& repeater, const std::string& gateway, const std::string& address, DSTAR_PROTOCOL protocol);
+	void resolveUserInt(const std::string& user, bool found);
+	void resolveRepeaterInt(const std::string& repeater, bool found);
 
 	void startupInt();
 
@@ -151,11 +159,14 @@ protected:
 	void clockInt(unsigned int ms);
 
 private:
+	static ILinkEvents*       m_linkEvents;
 	static unsigned int       m_maxRepeaters;
 	static CRepeaterHandler** m_repeaters;
 
-	static std::string  m_localAddress;
+	static std::string  m_localAddress4;
+	static std::string  m_localAddress6;
 	static CG2ProtocolHandlerPool* m_g2HandlerPool;
+	static std::map<DSTAR_PROTOCOL, unsigned char> m_ipSelection;
 	static CCacheManager* m_cache;
 	static std::string  m_gateway;
 	static CIRCDDB*  m_irc;
@@ -177,12 +188,12 @@ private:
 	static CCallsignList*   m_restrictList;
 
 	// Repeater info
+	CDTGHandler*              m_dtg; // Owned by CDTGHandler until finalise().
 	unsigned int              m_index;
 	std::string                  m_rptCallsign;
 	std::string                  m_gwyCallsign;
 	unsigned char             m_band;
-	in_addr                   m_address;
-	unsigned int              m_port;
+	CIPEndpoint               m_repeaterEndpoint;
 	HW_TYPE                   m_hwType;
 	IRepeaterProtocolHandler* m_repeaterHandler;
 	double                    m_frequency;
@@ -239,10 +250,11 @@ private:
 	std::string                  m_g2Repeater;
 	std::string                  m_g2Gateway;
 	CHeaderData*              m_g2Header;
-	in_addr                   m_g2Address;
+	CIPEndpoint               m_g2Destination;
 
 	// Link info
 	LINK_STATUS               m_linkStatus;
+	LinkEvent                 m_linkRequest = LinkEvent::Startup;
 	std::string                  m_linkRepeater;
 	std::string                  m_linkGateway;
 	RECONNECT                 m_linkReconnect;
@@ -303,14 +315,19 @@ private:
 	void sendToIncoming(const CAMBEData& data);
 
 	void writeIsBusy(const std::string& callsign);
-	void writeLinkedTo(const std::string& callsign);
+	void writeLinkedTo(const std::string& callsign, LinkEvent event);
+	void writeLinkingTo(const std::string& callsign, LinkEvent event);
 	void writeLinkingTo(const std::string& callsign);
-	void writeNotLinked();
+	void writeNotLinked(LinkEvent event);
 
 	void sendHeard(const std::string& text = "");
 	void sendStats();
 
-	void linkInt(const std::string& callsign);
+	void reportLink(LinkEvent event) const;
+	void linkInt(const std::string& callsign, LinkEvent request = LinkEvent::User);
+	void linkDPlus(const CIPEndpoint& peer, bool announce);
+	void linkDCS(const CIPEndpoint& peer, LINK_STATUS status, bool announce);
+	void linkDExtra(const CIPEndpoint& peer, bool announce);
 
 	void suspendLinks();
 	bool restoreLinks();

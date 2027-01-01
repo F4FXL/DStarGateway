@@ -1,4 +1,5 @@
 /*
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *   Copyright (C) 2011,2012 by Jonathan Naylor G4KLX
  *   Copyright (c) 2017 by Thomas A. Early
  *
@@ -20,7 +21,7 @@
 #pragma once
 
 #include <string>
-#include <netinet/in.h>
+#include "IPEndpoint.h"
 
 class CStatusData {
 public:
@@ -29,14 +30,14 @@ public:
 
 	unsigned int getHBRepeaterData(unsigned char* data, unsigned int length) const;
 
-	void setDestination(const in_addr& address, unsigned int port);
+	void setDestination(const CIPEndpoint& destination) { m_destination = destination; }
 
-	in_addr      getAddress() const;
+	const CIPEndpoint& getDestination() const { return m_destination; }
+
 	unsigned int getPort() const;
 
 private:
 	unsigned char* m_data;
 	unsigned int   m_n;
-	in_addr        m_address;
-	unsigned int   m_port;
+	CIPEndpoint    m_destination;
 };

@@ -1,6 +1,7 @@
 /*
  *   Copyright (C) 2010,2011 by Jonathan Naylor G4KLX
  *   Copyright (c) 2017,2018 by Thomas A. Early N7TAE
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -22,11 +23,19 @@
 #include "DStarGatewayThread.h"
 #include "DStarGatewayConfig.h"
 
+#ifdef USE_MQTT
+#include <memory>
+#include "MQTTConnection.h"
+#endif
+
 class CDStarGatewayApp
 {
 private:
 	CDStarGatewayConfig * m_config;
 	CDStarGatewayThread * m_thread;
+#ifdef USE_MQTT
+	std::unique_ptr<CMQTTConnection> m_mqtt;
+#endif
 	bool createThread();
 	static CDStarGatewayApp * g_app;
 

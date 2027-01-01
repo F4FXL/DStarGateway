@@ -1,7 +1,7 @@
 /*
  *   Copyright (C) 2010-2014 by Jonathan Naylor G4KLX
  *   Copyright (c) 2017 by Thomas A. Early N7TAE
- *   Copyright (c) 2021 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -20,12 +20,10 @@
 
 #include <ctime>
 #include <cstdlib>
-#include <cassert>
 #include <cstring>
 #include <unistd.h>
 
 #include "HeaderData.h"
-#include "NetUtils.h"
 #include "CCITTChecksum.h"
 #include "DStarDefines.h"
 #include "Utils.h"
@@ -58,8 +56,7 @@ m_myCall2(NULL),
 m_yourCall(NULL),
 m_rptCall1(NULL),
 m_rptCall2(NULL),
-m_yourAddress(),
-m_yourPort(0U),
+m_destination(),
 m_myPort(0U),
 m_errors(0U)
 {
@@ -90,8 +87,7 @@ m_myCall2(NULL),
 m_yourCall(NULL),
 m_rptCall1(NULL),
 m_rptCall2(NULL),
-m_yourAddress(header.m_yourAddress),
-m_yourPort(header.m_yourPort),
+m_destination(header.m_destination),
 m_myPort(header.m_myPort),
 m_errors(header.m_errors)
 {
@@ -124,8 +120,7 @@ m_myCall2(NULL),
 m_yourCall(NULL),
 m_rptCall1(NULL),
 m_rptCall2(NULL),
-m_yourAddress(),
-m_yourPort(0U),
+m_destination(),
 m_myPort(0U),
 m_errors(0U)
 {
@@ -166,10 +161,10 @@ CHeaderData::~CHeaderData()
 	delete[] m_rptCall2;
 }
 
-bool CHeaderData::setIcomRepeaterData(const unsigned char *data, unsigned int length, bool check, const in_addr& yourAddress, unsigned int yourPort)
+bool CHeaderData::setIcomRepeaterData(const unsigned char *data, unsigned int length, bool check, const CIPEndpoint& sender)
 {
-	assert(data != NULL);
-	assert(length >= 58U);
+	if (data == nullptr || length < 58U)
+		return false;
 
 	m_rptSeq = data[4]  * 256U + data[5];
 	m_band1  = data[11];
@@ -187,8 +182,8 @@ bool CHeaderData::setIcomRepeaterData(const unsigned char *data, unsigned int le
 	::memcpy(m_myCall1,  data + 44U, LONG_CALLSIGN_LENGTH);
 	::memcpy(m_myCall2,  data + 52U, SHORT_CALLSIGN_LENGTH);
 
-	m_yourAddress = yourAddress;
-	m_yourPort    = yourPort;
+	m_destination = sender;
+	m_myPort      = 0U;
 
 	if (check) {
 		CCCITTChecksum cksum;
@@ -204,10 +199,10 @@ bool CHeaderData::setIcomRepeaterData(const unsigned char *data, unsigned int le
 	}
 }
 
-bool CHeaderData::setHBRepeaterData(const unsigned char *data, unsigned int length, bool check, const in_addr& yourAddress, unsigned int yourPort)
+bool CHeaderData::setHBRepeaterData(const unsigned char *data, unsigned int length, bool check, const CIPEndpoint& sender)
 {
-	assert(data != NULL);
-	assert(length >= 49U);
+	if (data == nullptr || length < 49U)
+		return false;
 
 	m_id     = data[5U] * 256U + data[6U];
 	m_errors = data[7U];
@@ -222,8 +217,8 @@ bool CHeaderData::setHBRepeaterData(const unsigned char *data, unsigned int leng
 	::memcpy(m_myCall1,  data + 35U, LONG_CALLSIGN_LENGTH);
 	::memcpy(m_myCall2,  data + 43U, SHORT_CALLSIGN_LENGTH);
 
-	m_yourAddress = yourAddress;
-	m_yourPort    = yourPort;
+	m_destination = sender;
+	m_myPort      = 0U;
 
 	if (check) {
 		CCCITTChecksum cksum;
@@ -239,10 +234,10 @@ bool CHeaderData::setHBRepeaterData(const unsigned char *data, unsigned int leng
 	}
 }
 
-void CHeaderData::setDCSData(const unsigned char *data, unsigned int length, const in_addr& yourAddress, unsigned int yourPort, unsigned int myPort)
+void CHeaderData::setDCSData(const unsigned char *data, unsigned int length, const CIPEndpoint& sender, unsigned int myPort)
 {
-	assert(data != NULL);
-	assert(length >= 100U);
+	if (data == nullptr || length < 100U)
+		return;
 
 	m_id = data[44U] * 256U + data[43U];
 
@@ -256,15 +251,14 @@ void CHeaderData::setDCSData(const unsigned char *data, unsigned int length, con
 	::memcpy(m_myCall1,  data + 31U, LONG_CALLSIGN_LENGTH);
 	::memcpy(m_myCall2,  data + 39U, SHORT_CALLSIGN_LENGTH);
 
-	m_yourAddress = yourAddress;
-	m_yourPort    = yourPort;
+	m_destination = sender;
 	m_myPort      = myPort;
 }
 
-void CHeaderData::setCCSData(const unsigned char *data, unsigned int length, const in_addr& yourAddress, unsigned int yourPort, unsigned int myPort)
+void CHeaderData::setCCSData(const unsigned char *data, unsigned int length, const CIPEndpoint& sender, unsigned int myPort)
 {
-	assert(data != NULL);
-	assert(length >= 100U);
+	if (data == nullptr || length < 100U)
+		return;
 
 	m_id = data[44U] * 256U + data[43U];
 
@@ -274,15 +268,14 @@ void CHeaderData::setCCSData(const unsigned char *data, unsigned int length, con
 	::memcpy(m_myCall1,  data + 31U, LONG_CALLSIGN_LENGTH);
 	::memcpy(m_myCall2,  data + 39U, SHORT_CALLSIGN_LENGTH);
 
-	m_yourAddress = yourAddress;
-	m_yourPort    = yourPort;
+	m_destination = sender;
 	m_myPort      = myPort;
 }
 
-bool CHeaderData::setG2Data(const unsigned char *data, unsigned int length, bool check, const in_addr& yourAddress, unsigned int yourPort)
+bool CHeaderData::setG2Data(const unsigned char *data, unsigned int length, bool check, const CIPEndpoint& sender)
 {
-	assert(data != NULL);
-	assert(length >= 56U);
+	if (data == nullptr || length < 56U)
+		return false;
 
 	m_band1 = data[9];
 	m_band2 = data[10];
@@ -299,8 +292,8 @@ bool CHeaderData::setG2Data(const unsigned char *data, unsigned int length, bool
 	::memcpy(m_myCall1,  data + 42U, LONG_CALLSIGN_LENGTH);
 	::memcpy(m_myCall2,  data + 50U, SHORT_CALLSIGN_LENGTH);
 
-	m_yourAddress = yourAddress;
-	m_yourPort    = yourPort;
+	m_destination = sender;
+	m_myPort      = 0U;
 
 	if (check) {
 		CCCITTChecksum cksum;
@@ -316,10 +309,10 @@ bool CHeaderData::setG2Data(const unsigned char *data, unsigned int length, bool
 	}
 }
 
-bool CHeaderData::setDExtraData(const unsigned char *data, unsigned int length, bool check, const in_addr& yourAddress, unsigned int yourPort, unsigned int myPort)
+bool CHeaderData::setDExtraData(const unsigned char *data, unsigned int length, bool check, const CIPEndpoint& sender, unsigned int myPort)
 {
-	assert(data != NULL);
-	assert(length >= 56U);
+	if (data == nullptr || length < 56U)
+		return false;
 
 	m_band1  = data[9];
 	m_band2  = data[10];
@@ -336,8 +329,7 @@ bool CHeaderData::setDExtraData(const unsigned char *data, unsigned int length, 
 	::memcpy(m_myCall1,  data + 42U, LONG_CALLSIGN_LENGTH);
 	::memcpy(m_myCall2,  data + 50U, SHORT_CALLSIGN_LENGTH);
 
-	m_yourAddress = yourAddress;
-	m_yourPort    = yourPort;
+	m_destination = sender;
 	m_myPort      = myPort;
 
 	if (check) {
@@ -354,10 +346,10 @@ bool CHeaderData::setDExtraData(const unsigned char *data, unsigned int length, 
 	}
 }
 
-bool CHeaderData::setDPlusData(const unsigned char *data, unsigned int length, bool check, const in_addr& yourAddress, unsigned int yourPort, unsigned int myPort)
+bool CHeaderData::setDPlusData(const unsigned char *data, unsigned int length, bool check, const CIPEndpoint& sender, unsigned int myPort)
 {
-	assert(data != NULL);
-	assert(length >= 58U);
+	if (data == nullptr || length < 58U)
+		return false;
 
 	if (data[0] != 0x3A || data[1] != 0x80) {
 		CUtils::dump("Invalid header length from D-Plus", data, length);
@@ -379,8 +371,7 @@ bool CHeaderData::setDPlusData(const unsigned char *data, unsigned int length, b
 	::memcpy(m_myCall1,  data + 44U, LONG_CALLSIGN_LENGTH);
 	::memcpy(m_myCall2,  data + 52U, SHORT_CALLSIGN_LENGTH);
 
-	m_yourAddress = yourAddress;
-	m_yourPort    = yourPort;
+	m_destination = sender;
 	m_myPort      = myPort;
 
 	if (check) {
@@ -399,8 +390,8 @@ bool CHeaderData::setDPlusData(const unsigned char *data, unsigned int length, b
 
 bool CHeaderData::setDVTOOLData(const unsigned char* data, unsigned int length, bool check)
 {
-	assert(data != NULL);
-	assert(length >= RADIO_HEADER_LENGTH_BYTES);
+	if (data == nullptr || length < RADIO_HEADER_LENGTH_BYTES)
+		return false;
 
 	m_flag1 = data[0U];
 	m_flag2 = data[1U];
@@ -428,8 +419,8 @@ bool CHeaderData::setDVTOOLData(const unsigned char* data, unsigned int length, 
 
 unsigned int CHeaderData::getIcomRepeaterData(unsigned char *data, unsigned int length, bool check) const
 {
-	assert(data != NULL);
-	assert(length >= 58U);
+	if (data == nullptr || length < 58U)
+		return 0U;
 
 	data[0] = 'D';
 	data[1] = 'S';
@@ -480,8 +471,8 @@ unsigned int CHeaderData::getIcomRepeaterData(unsigned char *data, unsigned int 
 
 unsigned int CHeaderData::getHBRepeaterData(unsigned char *data, unsigned int length, bool check) const
 {
-	assert(data != NULL);
-	assert(length >= 49U);
+	if (data == nullptr || length < 49U)
+		return 0U;
 
 	data[0] = 'D';
 	data[1] = 'S';
@@ -519,8 +510,8 @@ unsigned int CHeaderData::getHBRepeaterData(unsigned char *data, unsigned int le
 
 void CHeaderData::getDCSData(unsigned char *data, unsigned int length) const
 {
-	assert(data != NULL);
-	assert(length >= 100U);
+	if (data == nullptr || length < 100U)
+		return;
 
 	data[4] = m_flag1;				// Flags 1, 2, and 3
 	data[5] = m_flag2;
@@ -535,8 +526,8 @@ void CHeaderData::getDCSData(unsigned char *data, unsigned int length) const
 
 void CHeaderData::getCCSData(unsigned char *data, unsigned int length) const
 {
-	assert(data != NULL);
-	assert(length >= 100U);
+	if (data == nullptr || length < 100U)
+		return;
 
 	::memcpy(data + 7U,  m_rptCall2, LONG_CALLSIGN_LENGTH);
 	::memcpy(data + 15U, m_rptCall1, LONG_CALLSIGN_LENGTH);
@@ -547,8 +538,8 @@ void CHeaderData::getCCSData(unsigned char *data, unsigned int length) const
 
 unsigned int CHeaderData::getG2Data(unsigned char *data, unsigned int length, bool check) const
 {
-	assert(data != NULL);
-	assert(length >= 56U);
+	if (data == nullptr || length < 56U)
+		return 0U;
 
 	data[0] = 'D';
 	data[1] = 'S';
@@ -594,8 +585,8 @@ unsigned int CHeaderData::getG2Data(unsigned char *data, unsigned int length, bo
 
 unsigned int CHeaderData::getDExtraData(unsigned char* data, unsigned int length, bool check) const
 {
-	assert(data != NULL);
-	assert(length >= 56U);
+	if (data == nullptr || length < 56U)
+		return 0U;
 
 	data[0]  = 'D';
 	data[1]  = 'S';
@@ -641,8 +632,8 @@ unsigned int CHeaderData::getDExtraData(unsigned char* data, unsigned int length
 
 unsigned int CHeaderData::getDPlusData(unsigned char* data, unsigned int length, bool check) const
 {
-	assert(data != NULL);
-	assert(length >= 58U);
+	if (data == nullptr || length < 58U)
+		return 0U;
 
 	data[0]  = 0x3A;
 	data[1]  = 0x80;
@@ -860,8 +851,9 @@ void CHeaderData::setCQCQCQ()
 
 bool CHeaderData::setData(const unsigned char *data, unsigned int length, bool check)
 {
-	assert(data != NULL);
-	assert(length >= RADIO_HEADER_LENGTH_BYTES);
+	const unsigned int headerLength = check ? RADIO_HEADER_LENGTH_BYTES : RADIO_HEADER_LENGTH_BYTES - 2U;
+	if (data == nullptr || length < headerLength)
+		return false;
 
 	m_flag1 = data[0U];
 	m_flag2 = data[1U];
@@ -884,8 +876,9 @@ bool CHeaderData::setData(const unsigned char *data, unsigned int length, bool c
 
 unsigned int CHeaderData::getData(unsigned char *data, unsigned int length, bool check) const
 {
-	assert(data != NULL);
-	assert(length >= RADIO_HEADER_LENGTH_BYTES);
+	const unsigned int headerLength = check ? RADIO_HEADER_LENGTH_BYTES : RADIO_HEADER_LENGTH_BYTES - 2U;
+	if (data == nullptr || length < headerLength)
+		return 0U;
 
 	data[0] = m_flag1;				// Flags 1, 2, and 3
 	data[1] = m_flag2;
@@ -908,31 +901,9 @@ unsigned int CHeaderData::getData(unsigned char *data, unsigned int length, bool
 	}
 }
 
-void CHeaderData::setDestination(const in_addr& address, unsigned int port)
-{
-	m_yourAddress = address;
-	m_yourPort    = port;
-}
-
-in_addr CHeaderData::getYourAddress() const
-{
-	return m_yourAddress;
-}
-
 unsigned int CHeaderData::getYourPort() const
 {
-	return m_yourPort;
-}
-
-struct sockaddr_storage CHeaderData::getDestination() const
-{
-	struct sockaddr_storage dest;
-	::memset(&dest, 0, sizeof(sockaddr_storage));
-	dest.ss_family = AF_INET;
-	TOIPV4(dest)->sin_addr = m_yourAddress;
-	TOIPV4(dest)->sin_port = htons(m_yourPort);
-
-	return dest;
+	return m_destination.getPort();
 }
 
 unsigned int CHeaderData::getMyPort() const
@@ -951,8 +922,7 @@ CHeaderData& CHeaderData::operator =(const CHeaderData& header)
 		m_flag1       = header.m_flag1;
 		m_flag2       = header.m_flag2;
 		m_flag3       = header.m_flag3;
-		m_yourAddress = header.m_yourAddress;
-		m_yourPort    = header.m_yourPort;
+		m_destination = header.m_destination;
 		m_myPort      = header.m_myPort;
 		m_errors      = header.m_errors;
 

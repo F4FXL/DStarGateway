@@ -1,6 +1,6 @@
 /*
  *   Copyright (C) 2012,2013 by Jonathan Naylor G4KLX
- *   Copyright (C) 2022 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -45,8 +45,7 @@ private:
 	std::string         	 m_callsign;
 	std::vector<std::string> m_repeaters;
 	std::string         	 m_callsignG;
-	in_addr          		 m_address;
-	std::string		 		 m_addressStr;
+	CIPEndpoint              m_destination;
 	LANGUAGE         		 m_language;
 	FORMAT           		 m_format;
 	INTERVAL         		 m_interval;

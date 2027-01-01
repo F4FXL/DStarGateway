@@ -1,0 +1,99 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "DStarGateway MQTT dashboard event",
+  "description": "One JSON payload from the shared or per-module MQTT topics.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "status": { "$ref": "#/$defs/status" },
+    "link": { "$ref": "#/$defs/link" }
+  },
+  "oneOf": [
+    { "required": ["status"] },
+    { "required": ["link"] }
+  ],
+  "$defs": {
+    "timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+    },
+    "status": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["timestamp", "message"],
+      "properties": {
+        "timestamp": { "$ref": "#/$defs/timestamp" },
+        "message": { "enum": ["DStarGateway is starting", "DStarGateway is stopping"] }
+      }
+    },
+    "link": {
+      "type": "object",
+      "required": ["timestamp", "repeater", "action"],
+      "properties": {
+        "timestamp": { "$ref": "#/$defs/timestamp" },
+        "repeater": { "type": "string", "minLength": 1 }
+      },
+      "unevaluatedProperties": false,
+      "oneOf": [
+        {
+          "required": ["reason", "protocol", "reflector"],
+          "properties": {
+            "action": { "const": "linking" },
+            "reason": { "enum": ["startup", "user", "timer", "established"] },
+            "protocol": { "$ref": "#/$defs/reflectorProtocol" },
+            "reflector": { "type": "string" }
+          }
+        },
+        {
+          "required": ["protocol", "reflector"],
+          "properties": {
+            "action": { "const": "relinking" },
+            "protocol": { "$ref": "#/$defs/reflectorProtocol" },
+            "reflector": { "type": "string" }
+          }
+        },
+        {
+          "required": ["reason"],
+          "properties": {
+            "action": { "const": "unlinked" },
+            "reason": { "enum": ["startup", "user", "timer"] }
+          }
+        },
+        {
+          "required": ["reason"],
+          "not": { "required": ["protocol"] },
+          "properties": {
+            "action": { "const": "failed" },
+            "reason": { "enum": ["refused", "timer"] }
+          }
+        },
+        {
+          "required": ["protocol", "reflector"],
+          "properties": {
+            "protocol": { "const": "dtg" },
+            "reflector": { "type": "string", "minLength": 1 }
+          },
+          "oneOf": [
+            {
+              "required": ["reason"],
+              "properties": {
+                "action": { "const": "linking" },
+                "reason": { "enum": ["startup", "established"] }
+              }
+            },
+            { "properties": { "action": { "const": "relinking" } } },
+            {
+              "required": ["reason"],
+              "properties": {
+                "action": { "const": "failed" },
+                "reason": { "enum": ["refused", "closed"] }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "reflectorProtocol": { "enum": ["dcs", "dextra", "dplus", "loopback"] }
+  }
+}

@@ -1,6 +1,6 @@
 /*
  *   Copyright (C) 2010,2012 by Jonathan Naylor G4KLX
- *   copyright (c) 2021 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -20,7 +20,7 @@
 #ifndef	G2Handler_H
 #define	G2Handler_H
 
-#include <netinet/in.h>
+#include "IPEndpoint.h"
 
 #include "G2ProtocolHandlerPool.h"
 #include "RepeaterHandler.h"
@@ -45,7 +45,7 @@ public:
 	static void finalise();
 
 protected:
-	CG2Handler(CRepeaterHandler* repeater, const in_addr& address, unsigned int id);
+	CG2Handler(CRepeaterHandler* repeater, const CIPEndpoint& peer, unsigned int id);
 	~CG2Handler();
 
 	bool clockInt(unsigned int ms);
@@ -59,7 +59,7 @@ private:
 	static CHeaderLogger*      m_headerLogger;
 
 	CRepeaterHandler* m_repeater;
-	in_addr           m_address;
+	CIPEndpoint       m_peer;
 	unsigned int      m_id;
 	CTimer            m_inactivityTimer;
 };

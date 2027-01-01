@@ -3,7 +3,7 @@ CIRCDDB - ircDDB client library in C++
 
 Copyright (C) 2010   Michael Dirska, DL1BFF (dl1bff@mdx.de)
 Copyright (c) 2017 by Thomas A. Early N7TAE
-Copyright (c) 2021 by Thomas Geoffrey Merck F4FXL / KC3FRA
+Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -19,17 +19,16 @@ You should have received a copy of the GNU General Public License
 along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <sys/types.h>
-#include <sys/socket.h>
-
 #include "IRCReceiver.h"
-#include "Utils.h"
-#include "Log.h"
+#include "TCPReaderWriterClient.h"
 
-IRCReceiver::IRCReceiver(int sock, IRCMessageQueue *q)
+#include <chrono>
+#include <thread>
+
+IRCReceiver::IRCReceiver(CTCPReaderWriterClient& socket, IRCMessageQueue *q) :
+m_socket(socket),
+m_recvQ(q)
 {
-	m_sock = sock;
-	m_recvQ = q;
 }
 
 IRCReceiver::~IRCReceiver()
@@ -48,57 +47,20 @@ void IRCReceiver::stopWork()
 	m_future.get();
 }
 
-static int doRead(int sock, char *buf, int buf_size)
-{
-	struct timeval tv;
-	tv.tv_sec = 1;
-	tv.tv_usec = 0;
-	fd_set rdset;
-	fd_set errset;
-
-	FD_ZERO(&rdset);
-	FD_ZERO(&errset);
-	FD_SET(sock, &rdset);
-	FD_SET(sock, &errset);
-
-	int res = select(sock+1, &rdset, NULL, &errset, &tv);
-
-	if (res < 0) {
-		CLog::logInfo("IRCReceiver::doRead: select\n");
-		return -1;
-	} else if (res > 0) {
-		if (FD_ISSET(sock, &errset)) {
-			CLog::logInfo("IRCReceiver::doRead: select (FD_ISSET(sock, exceptfds))\n");
-			return -1;
-		}
-
-		if (FD_ISSET(sock, &rdset)) {
-			res = recv(sock, buf, buf_size, 0);
-			if (res < 0) {
-				CLog::logInfo("IRCReceiver::doRead: read\n");
-				return -1;
-			} else if (res == 0) {
-				CLog::logInfo("IRCReceiver::doRead: EOF read==0\n");
-				return -1;
-			} else
-				return res;
-		}
-	}
-	return 0;
-}
-
 void IRCReceiver::Entry()
 {
 	IRCMessage *m = new IRCMessage();
 	int state = 0;
 
 	while (! m_terminateThread) {
-		char buf[200];
-		int r = doRead(m_sock, buf, sizeof buf);
+		unsigned char buf[200];
+		// The shared TCP client serializes reads and writes. Give the
+		// protocol thread a chance to write between bounded reads.
+		int r = m_socket.read(buf, sizeof buf, 0U, 50U);
+		std::this_thread::sleep_for(std::chrono::milliseconds(1));
 
 		if (r < 0) {
 			m_recvQ->signalEOF();
-			delete m;  // delete unfinished IRCMessage
 			break;
 		}
 
@@ -157,6 +119,5 @@ void IRCReceiver::Entry()
 			} // if
 		} // for
 	} // while
-	return;
+	delete m;
 }
-
