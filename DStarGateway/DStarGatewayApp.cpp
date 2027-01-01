@@ -380,9 +380,14 @@ bool CDStarGatewayApp::createThread()
 	TDHT dhtConfig;
 	m_config->getDHT(dhtConfig);
 	if(dhtConfig.enabled) {
-		CLog::logInfo("DHT enabled: %d, port: %u, bootstrap nodes: %s", int(dhtConfig.enabled), dhtConfig.port, boost::algorithm::join(dhtConfig.bootstrapNodes, ",").c_str());
-		m_dhtClient = std::make_unique<CDHTClient>(dhtConfig.port, dhtConfig.bootstrapNodes);
-		// TODO: Start the client when the gateway thread is ready.
+		const auto nodes = boost::algorithm::join(dhtConfig.bootstrapNodes, ",");
+		CLog::logInfo("OpenDHT: configured UDP port %u, bootstrap=%s", dhtConfig.port, nodes.empty() ? "none" : nodes.c_str());
+		try {
+			m_dhtClient = std::make_unique<CDHTClient>(dhtConfig.port, dhtConfig.bootstrapNodes, network.address4, network.address6);
+			m_thread->setDHT(m_dhtClient.get());
+		} catch (const std::exception& e) {
+			CLog::logWarning("OpenDHT: cannot create client: %s", e.what());
+		}
 	}
 #endif
 

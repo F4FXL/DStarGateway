@@ -52,11 +52,13 @@ struct ResolvedUser
 class CDHTClient
 {
 public:
-    CDHTClient(unsigned int listenPort, const std::vector<std::string>& bootstrapNodes);
+    CDHTClient(unsigned int listenPort, const std::vector<std::string>& bootstrapNodes,
+               const std::string& address4 = "0.0.0.0", const std::string& address6 = "::");
     ~CDHTClient();
 
     bool start();
     void stop();
+    std::string getStatus();
 
     bool publishRepeater(const std::string& repeaterCallsign,
                          const std::string& gatewayCallsign,
@@ -110,6 +112,8 @@ private:
 private:
     const unsigned int m_listenPort;
     const std::vector<std::string> m_bootstrapNodes;
+    const std::string m_address4;
+    const std::string m_address6;
     std::mutex m_mutex;
     bool m_running;
     dht::DhtRunner m_node;

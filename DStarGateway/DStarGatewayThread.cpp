@@ -1,7 +1,7 @@
 /*
  *   Copyright (C) 2027 Luc Engelmann (LX1IQ)
  *   Copyright (C) 2010-2015,2018 by Jonathan Naylor G4KLX
- *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2027 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -25,6 +25,9 @@
 #include <fstream>
 
 #include "DStarGatewayThread.h"
+#ifdef USE_OPENDHT
+#include "DHTClient.h"
+#endif
 #include "IPSelection.h"
 #include "DStarGatewayDefs.h"
 #include "RepeaterHandler.h"
@@ -370,6 +373,20 @@ void* CDStarGatewayThread::Entry()
 	}
 #endif
 
+#ifdef USE_OPENDHT
+	CTimer dhtTimer(1000U, 10U);
+	std::string dhtStatus;
+	if (m_dhtClient && !m_killed) {
+		if (m_dhtClient->start()) {
+			dhtStatus = m_dhtClient->getStatus();
+			CLog::logInfo("OpenDHT: %s", dhtStatus.c_str());
+			dhtTimer.start();
+		} else {
+			CLog::logWarning("OpenDHT: startup failed, continuing without DHT");
+			m_dhtClient = nullptr;
+		}
+	}
+#endif
 	auto timePoint = std::chrono::steady_clock::now();
 
 	m_statusFileTimer.start();
@@ -427,6 +444,17 @@ void* CDStarGatewayThread::Entry()
 	 		CCCSHandler::clock(ms);
 #endif
 
+#ifdef USE_OPENDHT
+			dhtTimer.clock(ms);
+			if (m_dhtClient && dhtTimer.hasExpired()) {
+				const auto status = m_dhtClient->getStatus();
+				if (status != dhtStatus) {
+					CLog::logInfo("OpenDHT: %s", status.c_str());
+					dhtStatus = status;
+				}
+				dhtTimer.start();
+			}
+#endif
 			m_statusTimer2.clock(ms);
 
 			m_statusFileTimer.clock(ms);
@@ -473,6 +501,12 @@ void* CDStarGatewayThread::Entry()
 #endif
 
 	CLog::logInfo("Stopping the DStar Gateway thread");
+#ifdef USE_OPENDHT
+	if (m_dhtClient) {
+		m_dhtClient->stop();
+		CLog::logInfo("OpenDHT: stopped");
+	}
+#endif
 	CDTGHandler::unlink();
 	CHostsFilesManager::waitForUpdate();
 

@@ -24,14 +24,17 @@
 #include <ctime>
 #include <memory>
 #include <utility>
-#include <boost/algorithm/string.hpp>
+#include <sstream>
 #include <nlohmann/json.hpp>
 
 using nlohmann::json;
 
-CDHTClient::CDHTClient(unsigned int listenPort, const std::vector<std::string>& bootstrapNodes) :
+CDHTClient::CDHTClient(unsigned int listenPort, const std::vector<std::string>& bootstrapNodes,
+                       const std::string& address4, const std::string& address6) :
     m_listenPort(listenPort),
     m_bootstrapNodes(bootstrapNodes),
+    m_address4(address4),
+    m_address6(address6),
     m_running(false),
     m_identity(dht::crypto::generateIdentity())
 {
@@ -49,29 +52,58 @@ bool CDHTClient::start()
     if (m_running)
         return true;
 
-    if (m_listenPort > 65535U)
+    if (m_listenPort > 65535U || (m_address4.empty() && m_address6.empty()))
         return false;
 
+    bool started = false;
     try {
-        /*
-         * OpenDHT runs an embedded node locally and then joins an existing
-         * network through one or more bootstrap nodes.
-         */
-        m_node.run(static_cast<in_port_t>(m_listenPort), m_identity);
+        // Use the gateway's validated local literals. An empty address disables that family.
+        dht::DhtRunner::Config config;
+        config.dht_config.id = m_identity;
+        const auto service = std::to_string(m_listenPort);
+        if (!m_address4.empty())
+            config.bind4 = dht::SockAddr::resolve(m_address4, service).at(0);
+        if (!m_address6.empty())
+            config.bind6 = dht::SockAddr::resolve(m_address6, service).at(0);
 
-        for (const auto& node : m_bootstrapNodes) {
-            std::vector<std::string> nodeparts;
-            boost::split(nodeparts, node, boost::is_any_of(":"));
-            if (nodeparts.size() != 2)
-                continue;
-            m_node.bootstrap(nodeparts[0], nodeparts[1]);
-        }
+        m_node.run(config, {});
+        started = true;
+        for (const auto& node : m_bootstrapNodes)
+            m_node.bootstrap(node);
 
         m_running = true;
         return true;
     } catch (...) {
+        if (started)
+            m_node.join();
         return false;
     }
+}
+
+std::string CDHTClient::getStatus()
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+    if (!m_running)
+        return "stopped";
+
+    std::ostringstream status;
+    const auto info = m_node.getNodeInfo();
+    auto describe = [&](int family, unsigned int port, const dht::NodeStats& stats) {
+        if (!port) {
+            status << "not bound";
+            return;
+        }
+        // Peer observations may be private or loopback addresses on a test network.
+        const auto addresses = m_node.getPublicAddress(family);
+        status << "UDP " << port << ", good=" << stats.good_nodes
+               << ", known=" << stats.getKnownNodes() << ", observed="
+               << (addresses.empty() ? "unknown" : addresses.front().toString());
+    };
+    status << "IPv4: ";
+    describe(AF_INET, info.bound4, info.ipv4);
+    status << " | IPv6: ";
+    describe(AF_INET6, info.bound6, info.ipv6);
+    return status.str();
 }
 
 void CDHTClient::stop()

@@ -44,6 +44,8 @@ TEST_F(DHTConfig, DisabledByDefault)
     EXPECT_FALSE(dht.enabled) << "Existing configurations must not start a DHT node.";
 #ifdef USE_OPENDHT
     EXPECT_EQ(42420U, dht.port);
+    ASSERT_EQ(1U, dht.bootstrapNodes.size());
+    EXPECT_EQ("dstargateway.digital:42420", dht.bootstrapNodes.front());
 #endif
 }
 
@@ -58,8 +60,41 @@ TEST_F(DHTConfig, ReadsPortAndBootstrapNodes)
     EXPECT_TRUE(dht.enabled);
     EXPECT_EQ(65535U, dht.port);
     const auto& nodes = dht.bootstrapNodes;
+    ASSERT_EQ(2U, nodes.size()) << "An explicit list must not contact the default node.";
     EXPECT_NE(nodes.end(), std::find(nodes.begin(), nodes.end(), "example.org:42420"));
     EXPECT_NE(nodes.end(), std::find(nodes.begin(), nodes.end(), "127.0.0.1:42421"));
+}
+
+TEST_F(DHTConfig, StandaloneBootstrapHasNoUpstream)
+{
+    writeConfig("[DHT]\nenabled=true\nbootstrapNodes=none\n");
+    CDStarGatewayConfig config(path);
+    ASSERT_TRUE(config.load());
+    TDHT dht{};
+    config.getDHT(dht);
+    EXPECT_TRUE(dht.enabled);
+    EXPECT_TRUE(dht.bootstrapNodes.empty()) << "The seed must not bootstrap itself.";
+}
+
+TEST_F(DHTConfig, AcceptsBracketedIPv6Once)
+{
+    writeConfig("[DHT]\nenabled=true\nbootstrapNodes=[2001:db8::1]:42420, [2001:db8::1]:42420\n");
+    CDStarGatewayConfig config(path);
+    ASSERT_TRUE(config.load());
+    TDHT dht{};
+    config.getDHT(dht);
+    ASSERT_EQ(1U, dht.bootstrapNodes.size());
+    EXPECT_EQ("[2001:db8::1]:42420", dht.bootstrapNodes.front());
+}
+
+TEST_F(DHTConfig, RejectsMalformedBootstrapNodes)
+{
+    for (const std::string node : {"host:42420x", "host:0", "[bad]:42", "2001:db8::1:42420"}) {
+        SCOPED_TRACE(node);
+        writeConfig("[DHT]\nenabled=true\nbootstrapNodes=" + node + "\n");
+        CDStarGatewayConfig config(path);
+        EXPECT_FALSE(config.load()) << "Do not silently contact another network after a typo.";
+    }
 }
 
 TEST_F(DHTConfig, RejectsInvalidListenPorts)

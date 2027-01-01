@@ -1,7 +1,7 @@
 /*
  *   Copyright (C) 2027 Luc Engelmann (LX1IQ)
  *   Copyright (C) 2010-2015,2018 by Jonathan Naylor G4KLX
- *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2027 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -44,6 +44,10 @@
 #include "MQTTConnection.h"
 #endif
 
+#ifdef USE_OPENDHT
+class CDHTClient;
+#endif
+
 class CDStarGatewayThread : public CThread{
 public:
 	CDStarGatewayThread(const std::string& logDir, const std::string& dataDir, const std::string& name);
@@ -65,6 +69,9 @@ public:
 	virtual void setIcomRepeaterHandler(CIcomRepeaterProtocolHandler* handler);
 	virtual void setHBRepeaterHandler(CHBRepeaterProtocolHandler* handler);
 	virtual void setDummyRepeaterHandler(CDummyRepeaterProtocolHandler* handler);
+#ifdef USE_OPENDHT
+	void setDHT(CDHTClient* client) { m_dhtClient = client; }
+#endif
 	virtual void setIRC(CIRCDDB* irc);
 	virtual void setLanguage(TEXT_LANG language);
 	virtual void setDExtra(bool enabled, unsigned int maxDongles);
@@ -117,6 +124,9 @@ private:
 	CG2ProtocolHandlerPool*       m_g2HandlerPool;
 	CAPRSHandler*              m_outgoingAprsHandler;
 	CAPRSHandler*			   m_incomingAprsHandler;
+#ifdef USE_OPENDHT
+	CDHTClient* m_dhtClient = nullptr;  // Owned by the application until Wait() returns.
+#endif
 	CIRCDDB*                  m_irc;
 	CCacheManager             m_cache;
 	TEXT_LANG                 m_language;
