@@ -1,8 +1,8 @@
-# DStarGateway on Debian
+# DStarGateway on Debian and Ubuntu
 
 ## Choosing a package
 
-Check your Debian release and architecture on the target machine.
+Check your Debian or Ubuntu release and architecture on the target machine.
 
 ```sh
 grep '^VERSION_CODENAME=' /etc/os-release
@@ -16,19 +16,22 @@ after the current commit on `develop` passes all checks.
 Under **Assets**, look for `dstargateway_<version>_<codename>_<architecture>.deb`.
 Older releases may only offer source code.
 
-Select the package matching your Debian release and the architecture reported by `dpkg --print-architecture`.
+Select the package matching your release and the architecture reported by `dpkg --print-architecture`.
 
-| Debian release | 64-bit x86 | 64-bit ARM | 32-bit ARM hard-float |
+| Release | 64-bit x86 | 64-bit ARM | 32-bit ARM hard-float |
 | --- | --- | --- | --- |
-| Trixie | `_trixie_amd64.deb` | `_trixie_arm64.deb` | `_trixie_armhf.deb` |
-| Forky | `_forky_amd64.deb` | `_forky_arm64.deb` | `_forky_armhf.deb` |
+| Debian Trixie | `_trixie_amd64.deb` | `_trixie_arm64.deb` | `_trixie_armhf.deb` |
+| Debian Forky | `_forky_amd64.deb` | `_forky_arm64.deb` | `_forky_armhf.deb` |
+| Ubuntu 24.04 LTS (Noble) | `_noble_amd64.deb` | `_noble_arm64.deb` | `_noble_armhf.deb` |
+| Ubuntu 26.04 LTS (Resolute) | `_resolute_amd64.deb` | `_resolute_arm64.deb` | `_resolute_armhf.deb` |
 
 For a specific commit, open the [CircleCI pipeline](https://app.circleci.com/pipelines/github/F4FXL/DStarGateway?filter=all)
 and select **Artifacts** in `<codename>_<architecture>_test_package`.
 For example, `trixie_armhf_test_package` stores its files under `trixie/armhf/`.
 Download `dstargateway_<version>_<architecture>.deb`. CircleCI keeps the
-original filename from dpkg, so keep downloads for different Debian releases
-in separate directories. The `dstargateway-dbgsym` package is for debugging.
+original filename from dpkg, so keep downloads for different releases
+in separate directories. The `dstargateway-dbgsym` package contains debug symbols
+(`.deb` on Debian, `.ddeb` on Ubuntu).
 The `.changes` and `.buildinfo` files describe the build.
 
 GitHub download filenames may differ from the internal Debian package version. APT uses the internal version to determine whether an upgrade is available.
@@ -92,11 +95,11 @@ To request an immediate refresh on a running gateway, use
 `sudo systemctl kill --kill-whom=main --signal=SIGUSR1 dstargateway.service`.
 
 Back up local changes before upgrading. Download the new package for your
-Debian release and run `sudo apt install ./dstargateway_*.deb` in a directory
+release and run `sudo apt install ./dstargateway_*.deb` in a directory
 containing only that gateway package. GitHub downloads do not configure an
 APT repository.
 
-When switching Debian releases, download the package for the new release.
+When switching releases, download the package for the new release.
 If the DStarGateway version is unchanged, run
 `sudo apt install --reinstall ./dstargateway_*.deb` with only that file in the
 directory. The two builds can depend on different library versions.
@@ -114,7 +117,7 @@ CircleCI cross-compiles `armhf` in an `amd64` container and runs ARM binaries
 under QEMU. The installation tests use a separate ARMv7 container. A native
 build on the target machine needs neither QEMU nor a cross-compiler.
 
-Use a clean checkout on the target Debian release. Run these commands
+Use a clean checkout on the target Debian or Ubuntu release. Run these commands
 from the repository root. APT reads the build dependencies from
 [debian/control](../debian/control). Build as a regular user.
 
@@ -134,7 +137,8 @@ metadata to the parent directory. To install this specific build, run
 
 ## Testing without installing on the host
 
-After a local build, run the launcher from the repository root.
+For a local Debian build, run the launcher from the repository root.
+For Ubuntu, use the matching CircleCI test job described [above](#choosing-a-package).
 
 ```sh
 sudo apt install mmdebstrap

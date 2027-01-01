@@ -1,6 +1,6 @@
-# Copyright (c) 2026 by Geoffrey Merck F4FXL / KC3FRA
+# Copyright (c) 2026-2027 by Geoffrey Merck F4FXL / KC3FRA
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Publish the validated Debian packages from the current CircleCI workspace."""
+"""Publish the validated Debian and Ubuntu packages from the current CircleCI workspace."""
 
 import json
 import os
@@ -14,13 +14,13 @@ from urllib.request import Request, urlopen
 REPO = "F4FXL/DStarGateway"
 TAG = "development"
 TITLE = "DStarGateway – Development Build"
-SUITES = ("trixie", "forky")
+SUITES = ("trixie", "forky", "noble", "resolute")
 ARCHES = ("amd64", "arm64", "armhf")
 
 
 def managed_asset(name):
     # Also retire the two fixed names from the original amd64 prerelease.
-    if name in {f"dstargateway_{suite}_amd64.deb" for suite in SUITES}:
+    if name in {f"dstargateway_{suite}_amd64.deb" for suite in ("trixie", "forky")}:
         return True
     match = re.fullmatch(
         r"dstargateway_[0-9.]+-pre[0-9]+-git[0-9a-f]{8}-[0-9]+_([a-z0-9-]+)_([a-z0-9-]+)\.deb",
