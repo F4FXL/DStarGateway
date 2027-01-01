@@ -374,13 +374,14 @@ bool CDStarGatewayApp::createThread()
 		m_thread->setIRC(multiClient);
 	}
 
-	TDHT dhtConfig;
-	m_config->getDHT(dhtConfig);
-	if(dhtConfig.enabled) {
-		CLog::logInfo("DHT enabled: %d, port: %u, bootstrap nodes: %s", int(dhtConfig.enabled), dhtConfig.port, boost::algorithm::join(dhtConfig.bootstrapNodes, ",").c_str());
-		CDHTClient * dhtClient = new CDHTClient(dhtConfig.port, dhtConfig.bootstrapNodes);
-		//m_thread->setDHT(&dhtClient);
-	}
+	// TODO: commented for build to pass, need to implement DHTClient
+	// TDHT dhtConfig;
+	// m_config->getDHT(dhtConfig);
+	// if(dhtConfig.enabled) {
+	// 	CLog::logInfo("DHT enabled: %d, port: %u, bootstrap nodes: %s", int(dhtConfig.enabled), dhtConfig.port, boost::algorithm::join(dhtConfig.bootstrapNodes, ",").c_str());
+	// 	CDHTClient * dhtClient = new CDHTClient(dhtConfig.port, dhtConfig.bootstrapNodes);
+	// 	//m_thread->setDHT(&dhtClient);
+	// }
 
 	CLog::logTrace("Setting Up Dextra CDStarGatewayApp::createThread - Thread ID %s", THREAD_ID_STR(std::this_thread::get_id()));
 	// Setup Dextra

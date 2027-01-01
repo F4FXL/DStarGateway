@@ -202,7 +202,7 @@ public:
 	bool getDTG(unsigned int number, TDTG& network) const;
 	void getIrcDDB(unsigned int ircddbIndex, TircDDB & ircddb) const;
 	unsigned int getIrcDDBCount() const;
-	void getDHT(TDHT & dht) const
+	void getDHT(TDHT & dht) const;
 	void getRepeater(unsigned int repeaterIndex, TRepeater & repeater) const;
 	unsigned int getRepeaterCount() const;
 	void getLog(TLog& log) const;
