@@ -1,4 +1,5 @@
 /*
+ *   Copyright (C) 2027 Luc Engelmann (LX1IQ)
  *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
@@ -47,6 +48,7 @@ public:
     static bool UpdateHostsFromLocal();
     static bool UpdateHosts();
     static void requestUpdate() noexcept;
+    static void requestStop() noexcept;
     static void waitForUpdate();
 
 private:
@@ -67,6 +69,7 @@ private:
     static CCacheManager * m_cache;
     static CTimer m_downloadTimer;
     static std::atomic<bool> m_updateRequested;
+    static std::atomic<bool> m_stopRequested;
     static std::future<bool> m_update;
 
     static HostFileDownloadCallback m_downloadCallback;

@@ -1,4 +1,5 @@
 /*
+ *   Copyright (C) 2027 Luc Engelmann (LX1IQ)
  *   Copyright (C) 2010-2015,2018 by Jonathan Naylor G4KLX
  *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
@@ -569,7 +570,8 @@ void* CDStarGatewayThread::Entry()
 
 void CDStarGatewayThread::kill()
 {
-	m_killed = true;
+    CHostsFilesManager::requestStop();
+    m_killed.store(true, std::memory_order_relaxed);
 }
 
 void CDStarGatewayThread::setGateway(GATEWAY_TYPE gatewayType, const std::string& gatewayCallsign, const std::string& gatewayAddress, const std::string& gatewayAddress6, bool preferIPv6)
