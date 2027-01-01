@@ -5,6 +5,10 @@ DEPS = $(SRCS:.cpp=.d)
 dstargateway: $(addprefix ../,$(DHT_ARCHIVE)) ../VersionInfo/VersionInfo.a $(OBJS) ../APRS/APRS.a ../IRCDDB/IRCDDB.a ../DStarBase/DStarBase.a ../BaseCommon/BaseCommon.a  ../Common/Common.a
 	$(CC) $(CPPFLAGS) -o dstargateway $(OBJS) ../Common/Common.a ../APRS/APRS.a ../DStarBase/DStarBase.a ../IRCDDB/IRCDDB.a ../VersionInfo/VersionInfo.a $(addprefix ../,$(DHT_ARCHIVE)) ../BaseCommon/BaseCommon.a $(LDFLAGS) $(MQTT_LIBS) $(GPSD_LIBS) $(OPENDHT_LIBS)
 
+ifeq ($(USE_OPENDHT), 1)
+DStarGatewayApp.o: CPPFLAGS += -I../DHT $(OPENDHT_CFLAGS)
+endif
+
 %.o : %.cpp
 	$(CC) -I../APRS -I../Common -I../BaseCommon -I../DStarBase -I../IRCDDB -I../VersionInfo $(CPPFLAGS) -MMD -MD -c $< -o $@
 -include $(DEPS)

@@ -31,6 +31,7 @@
 #include <boost/stacktrace.hpp>
 #endif
 #ifdef USE_OPENDHT
+#include <boost/algorithm/string/join.hpp>
 #include "DHTClient.h"
 #endif
 #include "DStarGatewayDefs.h"
@@ -380,8 +381,8 @@ bool CDStarGatewayApp::createThread()
 	m_config->getDHT(dhtConfig);
 	if(dhtConfig.enabled) {
 		CLog::logInfo("DHT enabled: %d, port: %u, bootstrap nodes: %s", int(dhtConfig.enabled), dhtConfig.port, boost::algorithm::join(dhtConfig.bootstrapNodes, ",").c_str());
-		CDHTClient * dhtClient = new CDHTClient(dhtConfig.port, dhtConfig.bootstrapNodes);
-		//m_thread->setDHT(&dhtClient);
+		m_dhtClient = std::make_unique<CDHTClient>();
+		// TODO: Start the client with the configured port and bootstrap nodes when the gateway thread is ready.
 	}
 #endif
 
