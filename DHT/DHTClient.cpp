@@ -1,5 +1,5 @@
 /*
- *   Copyright (c) 2026 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2026-2027 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -22,6 +22,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <ctime>
+#include <memory>
 #include <utility>
 #include <boost/algorithm/string.hpp>
 #include <nlohmann/json.hpp>
@@ -166,67 +167,64 @@ std::vector<DHTRecord> CDHTClient::getRecords(const std::string& key,
 {
     std::vector<DHTRecord> out;
 
-    std::mutex waitMutex;
-    std::condition_variable cv;
-    bool done = false;
+    // OpenDHT may deliver the first batch after the caller has timed out.
+    struct Lookup {
+        std::mutex mutex;
+        std::condition_variable cv;
+        bool done = false;
+        std::vector<std::shared_ptr<dht::Value>> values;
+    };
+    auto lookup = std::make_shared<Lookup>();
 
     {
         std::lock_guard<std::mutex> lock(m_mutex);
-
         if (!m_running)
             return out;
 
         try {
-            /*
-             * OpenDHT get() is callback-based. This wrapper turns it into a
-             * short blocking wait for easier use.
-             */
-            m_node.get(
-                dht::InfoHash::get(key),
-                [&](const std::vector<std::shared_ptr<dht::Value>>& values) {
-                    for (const auto& v : values) {
-                        if (!v)
-                            continue;
-
-                        try {
-                            const std::string payload = fromBytes(v->data);
-                            const json j = json::parse(payload, nullptr, false);
-                            if (j.is_discarded())
-                                continue;
-
-                            DHTRecord rec = j.get<DHTRecord>();
-                            out.push_back(std::move(rec));
-                        } catch (...) {
-                            /*
-                             * Ignore malformed or unexpected values.
-                             */
-                        }
-                    }
-
-                    {
-                        std::lock_guard<std::mutex> doneLock(waitMutex);
-                        done = true;
-                    }
-                    cv.notify_one();
-
-                    /*
-                     * Return false to stop listening after the initial result set.
-                     */
+            m_node.get(dht::InfoHash::get(key),
+                [lookup](const std::vector<std::shared_ptr<dht::Value>>& values) {
+                    std::lock_guard<std::mutex> guard(lookup->mutex);
+                    lookup->values = values;
+                    lookup->done = true;
+                    lookup->cv.notify_one();
                     return false;
+                },
+                [lookup](bool) {
+                    // A lookup can complete without delivering any values.
+                    std::lock_guard<std::mutex> guard(lookup->mutex);
+                    lookup->done = true;
+                    lookup->cv.notify_one();
                 });
         } catch (...) {
             return out;
         }
     }
 
-    std::unique_lock<std::mutex> lk(waitMutex);
-    cv.wait_for(lk, std::chrono::milliseconds(timeoutMs), [&]() { return done; });
+    std::unique_lock<std::mutex> lock(lookup->mutex);
+    if (!lookup->cv.wait_for(lock, std::chrono::milliseconds(timeoutMs),
+                             [&lookup]() { return lookup->done; }))
+        return out;
+
+    auto values = std::move(lookup->values);
+    lock.unlock();
+    for (const auto& value : values) {
+        if (!value)
+            continue;
+
+        try {
+            const json j = json::parse(fromBytes(value->data), nullptr, false);
+            if (!j.is_discarded())
+                out.push_back(j.get<DHTRecord>());
+        } catch (const json::exception&) {
+            // Ignore malformed or unexpected records.
+        }
+    }
 
     return out;
 }
 
-std::optional<DHTRecord> CDHTClient::findRepeater(const std::string& repeaterCallsign,
-                                                  unsigned int timeoutMs) const
+std::optional<DHTRecord> CDHTClient::findRepeater(const std::string& repeaterCallsign, unsigned int timeoutMs)
 {
     const auto records = getRecords(DHTUtils::makeRepeaterKey(repeaterCallsign), timeoutMs);
 
@@ -244,8 +242,7 @@ std::optional<DHTRecord> CDHTClient::findRepeater(const std::string& repeaterCal
     return best;
 }
 
-std::optional<DHTRecord> CDHTClient::findUser(const std::string& userCallsign,
-                                              unsigned int timeoutMs) const
+std::optional<DHTRecord> CDHTClient::findUser(const std::string& userCallsign, unsigned int timeoutMs)
 {
     const auto records = getRecords(DHTUtils::makeUserKey(userCallsign), timeoutMs);
 
@@ -265,8 +262,7 @@ std::optional<DHTRecord> CDHTClient::findUser(const std::string& userCallsign,
     return best;
 }
 
-std::optional<ResolvedUser> CDHTClient::resolveUser(const std::string& userCallsign,
-                                                    unsigned int timeoutMs) const
+std::optional<ResolvedUser> CDHTClient::resolveUser(const std::string& userCallsign, unsigned int timeoutMs)
 {
     /*
      * Step 1: find the best current user record.

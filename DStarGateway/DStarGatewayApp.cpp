@@ -1,6 +1,6 @@
 /*
  *   Copyright (C) 2010,2011 by Jonathan Naylor G4KLX
- *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2027 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -30,7 +30,9 @@
 #ifdef DEBUG_DSTARGW
 #include <boost/stacktrace.hpp>
 #endif
-
+#ifdef USE_OPENDHT
+#include "DHTClient.h"
+#endif
 #include "DStarGatewayDefs.h"
 #include "DStarGatewayConfig.h"
 #include "DStarGatewayApp.h"
@@ -53,7 +55,6 @@
 #include "APRSISHandlerThread.h"
 #include "DummyAPRSHandlerThread.h"
 #include "HostsFilesManager.h"
-#include "DHTClient.h"
 
 CDStarGatewayApp * CDStarGatewayApp::g_app = nullptr;
 
@@ -374,14 +375,15 @@ bool CDStarGatewayApp::createThread()
 		m_thread->setIRC(multiClient);
 	}
 
-	// TODO: commented for build to pass, need to implement DHTClient
-	// TDHT dhtConfig;
-	// m_config->getDHT(dhtConfig);
-	// if(dhtConfig.enabled) {
-	// 	CLog::logInfo("DHT enabled: %d, port: %u, bootstrap nodes: %s", int(dhtConfig.enabled), dhtConfig.port, boost::algorithm::join(dhtConfig.bootstrapNodes, ",").c_str());
-	// 	CDHTClient * dhtClient = new CDHTClient(dhtConfig.port, dhtConfig.bootstrapNodes);
-	// 	//m_thread->setDHT(&dhtClient);
-	// }
+#ifdef USE_OPENDHT
+	TDHT dhtConfig;
+	m_config->getDHT(dhtConfig);
+	if(dhtConfig.enabled) {
+		CLog::logInfo("DHT enabled: %d, port: %u, bootstrap nodes: %s", int(dhtConfig.enabled), dhtConfig.port, boost::algorithm::join(dhtConfig.bootstrapNodes, ",").c_str());
+		CDHTClient * dhtClient = new CDHTClient(dhtConfig.port, dhtConfig.bootstrapNodes);
+		//m_thread->setDHT(&dhtClient);
+	}
+#endif
 
 	CLog::logTrace("Setting Up Dextra CDStarGatewayApp::createThread - Thread ID %s", THREAD_ID_STR(std::this_thread::get_id()));
 	// Setup Dextra

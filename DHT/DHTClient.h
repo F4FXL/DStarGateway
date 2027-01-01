@@ -1,5 +1,5 @@
 /*
- *   Copyright (c) 2026 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2026-2027 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -27,8 +27,6 @@
 #include <vector>
 
 #include <opendht.h>
-
-const unsigned int DHT_PORT = 42420U;
 
 /*
  * Result of a resolved user lookup.
@@ -82,14 +80,12 @@ public:
     /*
      * Find the best currently usable repeater record for a callsign.
      */
-    std::optional<DHTRecord> findRepeater(const std::string& repeaterCallsign,
-                                          unsigned int timeoutMs = 2000U) const;
+    std::optional<DHTRecord> findRepeater(const std::string& repeaterCallsign, unsigned int timeoutMs = 2000U);
 
     /*
      * Find the best currently usable user record for a callsign.
      */
-    std::optional<DHTRecord> findUser(const std::string& userCallsign,
-                                      unsigned int timeoutMs = 2000U) const;
+    std::optional<DHTRecord> findUser(const std::string& userCallsign, unsigned int timeoutMs = 2000U);
 
     /*
      * Resolve a user into final routing information.
@@ -100,13 +96,13 @@ public:
      *  3. returns host/gateway/repeater ready for routing logic
      */
     std::optional<ResolvedUser> resolveUser(const std::string& userCallsign,
-                                            unsigned int timeoutMs = 2000U) m;
+                                            unsigned int timeoutMs = 2000U);
 
 private:
     bool publishRecord(const std::string& key, const DHTRecord& record);
 
     std::vector<DHTRecord> getRecords(const std::string& key,
-                                      unsigned int timeoutMs) ;
+                                      unsigned int timeoutMs);
 
     static std::vector<uint8_t> toBytes(const std::string& s);
     static std::string fromBytes(const std::vector<uint8_t>& data);
@@ -115,7 +111,7 @@ private:
     static bool isBetterRecord(const DHTRecord& lhs, const DHTRecord& rhs);
 
 private:
-    mutable std::mutex m_mutex;
+    std::mutex m_mutex;
     bool m_running;
     dht::DhtRunner m_node;
     dht::crypto::Identity m_identity;

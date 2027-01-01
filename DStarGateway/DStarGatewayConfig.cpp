@@ -1,7 +1,7 @@
 /*
  *   Copyright (C) 2010,2011,2012 by Jonathan Naylor G4KLX
  *   Copyright (c) 2017 by Thomas A. Early N7TAE
- *   Copyright (c) 2021-2026-2026 by Geoffrey Merck F4FXL / KC3FRA
+ *   Copyright (c) 2021-2027 by Geoffrey Merck F4FXL / KC3FRA
  *
  *   This program is free software; you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -146,7 +146,9 @@ bool CDStarGatewayConfig::load()
 		ret = loadGateway(section, cfg);
 		ret = loadNetwork(section, cfg) && ret;
 		ret = loadIrcDDB(cfg) && ret;
+#if defined(USE_OPENDHT)
 		ret = loadDHT(cfg) && ret;
+#endif
 		ret = loadDTG(cfg) && ret;
 		ret = loadRepeaters(cfg) && ret;
 		ret = loadPaths(cfg) && ret;
@@ -548,6 +550,7 @@ bool CDStarGatewayConfig::loadIrcDDB(const CConfig & cfg)
 bool CDStarGatewayConfig::loadDHT(const CConfig & cfg)
 {
 	bool ret = true;
+	constexpr unsigned int DHT_PORT = 42420U;
 	bool dhtEnabled;
 	ret = cfg.getValue("DHT", "enabled", dhtEnabled, false) && ret;
 

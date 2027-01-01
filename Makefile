@@ -1,5 +1,5 @@
 #
-#   Copyright (C) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
+#   Copyright (C) 2021-2027 by Geoffrey Merck F4FXL / KC3FRA
 #
 #   This program is free software; you can redistribute it and/or modify
 #   it under the terms of the GNU General Public License as published by
@@ -43,6 +43,13 @@ export CPPFLAGS+= -DUSE_GPSD
 export GPSD_LIBS=-lgps
 endif
 
+ifeq ($(USE_OPENDHT), 1)
+export CPPFLAGS+= -DUSE_OPENDHT
+export OPENDHT_CFLAGS:=$(shell pkg-config --cflags opendht)
+export OPENDHT_LIBS:=$(shell pkg-config --libs opendht)
+export DHT_ARCHIVE=DHT/DHT.a
+endif
+
 .PHONY: all
 all: DStarGateway/dstargateway  DGWRemoteControl/dgwremotecontrol DGWTextTransmit/dgwtexttransmit DGWTimeServer/dgwtimeserver DGWVoiceTransmit/dgwvoicetransmit #tests
 
@@ -58,7 +65,7 @@ BaseCommon/BaseCommon.a: FORCE
 DStarBase/DStarBase.a: BaseCommon/BaseCommon.a FORCE
 	$(MAKE) -C DStarBase
 
-DStarGateway/dstargateway :  VersionInfo/VersionInfo.a $(OBJS) APRS/APRS.a Common/Common.a DStarBase/DStarBase.a IRCDDB/IRCDDB.a BaseCommon/BaseCommon.a FORCE
+DStarGateway/dstargateway : $(DHT_ARCHIVE) VersionInfo/VersionInfo.a $(OBJS) APRS/APRS.a Common/Common.a DStarBase/DStarBase.a IRCDDB/IRCDDB.a BaseCommon/BaseCommon.a FORCE
 	$(MAKE) -C DStarGateway
 
 DGWRemoteControl/dgwremotecontrol: VersionInfo/VersionInfo.a $(OBJS) DStarBase/DStarBase.a BaseCommon/BaseCommon.a FORCE
@@ -73,7 +80,7 @@ DGWTimeServer/dgwtimeserver: VersionInfo/VersionInfo.a $(OBJS) DStarBase/DStarBa
 DGWVoiceTransmit/dgwvoicetransmit: $(OBJS) DStarBase/DStarBase.a BaseCommon/BaseCommon.a FORCE
 	$(MAKE) -C DGWVoiceTransmit
 
-DHT/DHT.a: BaseCommon/BaseCommon.a FORCE
+DHT/DHT.a: FORCE
 	$(MAKE) -C DHT
 
 IRCDDB/IRCDDB.a: BaseCommon/BaseCommon.a FORCE

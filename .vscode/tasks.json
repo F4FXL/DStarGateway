@@ -4,7 +4,7 @@
     "version": "2.0.0",
     "tasks": [
         {
-            "label": "Build All + Tests (MQTT & GPSD)",
+            "label": "Build All + Tests (MQTT, GPSD, OPEN_DHT)",
             "type": "shell",
             "command": "make",
             "args": [
@@ -14,6 +14,7 @@
                 "ENABLE_DEBUG=1",
                 "USE_GPSD=1",
                 "USE_MQTT=1",
+                "USE_OPENDHT=1",
                 "all"
             ],
             "group": {
