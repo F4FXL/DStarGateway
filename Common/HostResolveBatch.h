@@ -1,5 +1,6 @@
 /*
  * Copyright (C) 2027 Luc Engelmann (LX1IQ)
+ * Copyright (c) 2027 by Geoffrey Merck F4FXL / KC3FRA
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
@@ -10,6 +11,7 @@
 #include <cstddef>
 #include <future>
 #include <stdexcept>
+#include <system_error>
 #include <vector>
 
 namespace HostResolveBatch {
@@ -50,10 +52,15 @@ bool run(std::vector<Result>& results,
     std::vector<std::future<void>> workers;
     workers.reserve(count);
 
-    for (std::size_t i = 0U; i < count; ++i)
-        workers.emplace_back(
-            std::async(std::launch::async, worker)
-        );
+    for (std::size_t i = 0U; i < count; ++i) {
+        try {
+            workers.emplace_back(std::async(std::launch::async, worker));
+        } catch (const std::system_error&) {
+            // Process remaining entries alongside any workers already started.
+            worker();
+            break;
+        }
+    }
 
     for (auto& task : workers)
         task.get();
