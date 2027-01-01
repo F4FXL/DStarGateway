@@ -10,7 +10,7 @@
     - [2.4.1. Features that where left out :](#241-features-that-where-left-out-)
     - [2.4.2. Additional Features compared to ircddbGateway:](#242-additional-features-compared-to-ircddbgateway)
 - [3. Building and installing](#3-building-and-installing)
-  - [3.1. Debian packages](#31-debian-packages)
+  - [3.1. Debian and Ubuntu packages](#31-debian-and-ubuntu-packages)
   - [3.2. Debian and Ubuntu from source](#32-debian-and-ubuntu-from-source)
   - [3.3. Standalone Alpine Linux](#33-standalone-alpine-linux)
   - [3.4. Pi-Star OS](#34-pi-star-os)
@@ -29,6 +29,7 @@
 - [5. Contributing](#5-contributing)
   - [5.1. Work Flow](#51-work-flow)
   - [5.2. Continuous Integration](#52-continuous-integration)
+  - [5.2. Continuous Integration](#52-continuous-integration-1)
 - [6. Used ports](#6-used-ports)
 - [7. Version History](#7-version-history)
   - [7.1. Version 1.1](#71-version-11)
@@ -86,22 +87,23 @@ Choose one installation method. Each guide includes the commands for that system
 
 | System | Installation method | Configuration file |
 | --- | --- | --- |
-| Debian Trixie or Forky | [Debian package](#31-debian-packages) | `/etc/dstargateway/dstargateway.cfg` |
+| Debian Trixie or Forky, Ubuntu 24.04 or 26.04 LTS | [Install a .deb package](#31-debian-and-ubuntu-packages) | `/etc/dstargateway/dstargateway.cfg` |
 | Debian or Ubuntu with systemd | [Build and install from source](#32-debian-and-ubuntu-from-source) | `/usr/local/etc/dstargateway.cfg` |
 | Standalone Alpine Linux | [Install the gateway manually](#33-standalone-alpine-linux) | `/usr/local/etc/dstargateway.cfg` |
 | Pi-Star OS with dstarclients | [Replace the existing gateway](#34-pi-star-os) | `/etc/dstarclients/DStarGateway.ini` |
 
-## 3.1. Debian packages
+<a id="31-debian-packages"></a>
+## 3.1. Debian and Ubuntu packages
 
 Download packages from [GitHub Releases](https://github.com/F4FXL/DStarGateway/releases/).
 For the latest validated build of `develop`, look for **DStarGateway – Development Build**.
-[Choose a package](docs/Debian.md#choosing-a-package) for Debian Trixie or Forky
-using the architecture reported by `dpkg --print-architecture` (`amd64`, `arm64` or `armhf`).
+[Choose a package](docs/Debian.md#choosing-a-package) for your distribution and release.
+Match the architecture reported by `dpkg --print-architecture` (`amd64`, `arm64` or `armhf`).
 
 Follow the [installation and first start guide](docs/Debian.md#installation-and-first-start).
 Both services are disabled on first installation. The package includes GPSD
 and MQTT support, with MQTT disabled in the supplied configuration.
-See the [Debian guide](docs/Debian.md) for upgrades and local package builds.
+See the [package guide](docs/Debian.md) for upgrades and local package builds.
 
 <a id="311-debian-and-ubuntu"></a>
 <a id="361-debian-and-ubuntu-with-systemd"></a>
@@ -726,19 +728,18 @@ I Use [Git flow](https://danielkummer.github.io/git-flow-cheatsheet/) as my work
 - Code formating rules are observed (these are very lousy though)
 ## 5.2. Continuous Integration
 
+## 5.2. Continuous Integration
+
 [CircleCI](https://app.circleci.com/pipelines/github/F4FXL/DStarGateway?filter=all)
-builds and tests all eight combinations of debug or release, GPSD and MQTT
-on both Ubuntu 26.04 LTS and Alpine Linux 3.24.
-Ubuntu jobs run on virtual machines for IPv6 loopback tests. Alpine and Debian jobs use Docker.
-CircleCI builds six Debian packages across Trixie and Forky. It builds `amd64`
-and `arm64` natively and cross-compiles `armhf` on `amd64`. QEMU runs the
-ARMv7 test binaries. Each build runs Lintian, then a separate job tests
-installation, upgrade, removal and purge in a fresh container matching the
-package's suite and architecture. The test jobs retain successful builds as
-[Debian package artifacts](docs/Debian.md#choosing-a-package).
-See the [CI configuration](.circleci/config.yml)
-and [local test instructions](#36-running-tests). The [MQTT guide](docs/MQTT.md#15-testing)
-describes the schema and event tests.
+automatically builds and tests DStarGateway on Ubuntu and Alpine Linux
+with all combinations of GPSD and MQTT support, in both debug and release modes.
+
+Debian and Ubuntu packages are also built and tested on all supported
+architectures. Each package undergoes installation, upgrade, removal
+and purge tests before publication.
+
+See the [package guide](docs/Debian.md) and
+[CI configuration](.circleci/config.yml) for details.
 
 # 6. Used ports
 
