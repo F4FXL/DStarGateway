@@ -29,7 +29,9 @@
 
 using nlohmann::json;
 
-CDHTClient::CDHTClient() :
+CDHTClient::CDHTClient(unsigned int listenPort, const std::vector<std::string>& bootstrapNodes) :
+    m_listenPort(listenPort),
+    m_bootstrapNodes(bootstrapNodes),
     m_running(false),
     m_identity(dht::crypto::generateIdentity())
 {
@@ -40,23 +42,24 @@ CDHTClient::~CDHTClient()
     stop();
 }
 
-bool CDHTClient::start(in_port_t listenPort,
-                       const std::vector<std::string>& bootstrapNodes,
-                       bool enablePublicNodeMode)
+bool CDHTClient::start()
 {
     std::lock_guard<std::mutex> lock(m_mutex);
 
     if (m_running)
         return true;
 
+    if (m_listenPort > 65535U)
+        return false;
+
     try {
         /*
          * OpenDHT runs an embedded node locally and then joins an existing
          * network through one or more bootstrap nodes.
          */
-        m_node.run(listenPort, m_identity, enablePublicNodeMode);
+        m_node.run(static_cast<in_port_t>(m_listenPort), m_identity);
 
-        for (const auto& node : bootstrapNodes) {
+        for (const auto& node : m_bootstrapNodes) {
             std::vector<std::string> nodeparts;
             boost::split(nodeparts, node, boost::is_any_of(":"));
             if (nodeparts.size() != 2)
