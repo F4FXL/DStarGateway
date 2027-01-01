@@ -164,7 +164,7 @@ removehostfiles :
 	@rm -f $(DATA_DIR)/DPlus_Hosts.txt
 
 .PHONY: tests run-tests test-mqtt-schema test-mqtt-events
-tests : VersionInfo/VersionInfo.a $(OBJS) APRS/APRS.a Common/Common.a DStarBase/DStarBase.a IRCDDB/IRCDDB.a BaseCommon/BaseCommon.a FORCE
+tests : $(DHT_ARCHIVE) VersionInfo/VersionInfo.a $(OBJS) APRS/APRS.a Common/Common.a DStarBase/DStarBase.a IRCDDB/IRCDDB.a BaseCommon/BaseCommon.a FORCE
 	@$(MAKE) -C Tests dstargateway_tests
 
 test-mqtt-schema:

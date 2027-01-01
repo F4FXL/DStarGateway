@@ -1,12 +1,18 @@
-# Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
+# Copyright (c) 2021-2027 by Geoffrey Merck F4FXL / KC3FRA
 
 SRCS = $(wildcard *.cpp) $(wildcard */*.cpp)
+ifeq ($(USE_OPENDHT), 1)
+DHT/%.o: CPPFLAGS += -I../DHT $(OPENDHT_CFLAGS)
+else
+SRCS := $(filter-out DHT/%,$(SRCS))
+endif
+
 REMOTE_OBJS = $(patsubst ../DGWRemoteControl/%.cpp,%.o,$(wildcard ../DGWRemoteControl/RemoteControl*.cpp))
 OBJS = $(SRCS:.cpp=.o) DStarGatewayConfig.o RepeaterProtocolHandlerFactory.o MQTTConnection.o LogMQTTTarget.o MQTTEvents.o RemoteMQTTHandler.o $(REMOTE_OBJS)
 DEPS = $(OBJS:.o=.d)
 
-dstargateway_tests: ../VersionInfo/VersionInfo.a $(OBJS) ../APRS/APRS.a ../IRCDDB/IRCDDB.a ../DStarBase/DStarBase.a ../BaseCommon/BaseCommon.a  ../Common/Common.a
-	$(CC) $(CPPFLAGS) -o dstargateway_tests $(OBJS) ../Common/Common.a ../APRS/APRS.a ../DStarBase/DStarBase.a ../IRCDDB/IRCDDB.a ../VersionInfo/VersionInfo.a ../BaseCommon/BaseCommon.a $(LDFLAGS) $(MQTT_LIBS) -lgtest -lgtest_main -lgmock
+dstargateway_tests: $(addprefix ../,$(DHT_ARCHIVE)) ../VersionInfo/VersionInfo.a $(OBJS) ../APRS/APRS.a ../IRCDDB/IRCDDB.a ../DStarBase/DStarBase.a ../BaseCommon/BaseCommon.a  ../Common/Common.a
+	$(CC) $(CPPFLAGS) -o dstargateway_tests $(OBJS) ../Common/Common.a ../APRS/APRS.a ../DStarBase/DStarBase.a ../IRCDDB/IRCDDB.a ../VersionInfo/VersionInfo.a ../BaseCommon/BaseCommon.a $(addprefix ../,$(DHT_ARCHIVE)) $(LDFLAGS) $(MQTT_LIBS) $(OPENDHT_LIBS) -lgtest -lgtest_main -lgmock
 
 DStarGatewayConfig.o RepeaterProtocolHandlerFactory.o MQTTConnection.o LogMQTTTarget.o MQTTEvents.o RemoteMQTTHandler.o: %.o: ../DStarGateway/%.cpp
 	$(CC) $(CPPFLAGS) -DUNIT_TESTS -I../Common -I../BaseCommon -I../DStarBase -I../IRCDDB -I../VersionInfo -MMD -c $< -o $@
