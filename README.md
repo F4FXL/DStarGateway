@@ -787,6 +787,7 @@ local tools cannot reach that socket.
 
 # 7. Version History
 ## 7.1. Version 1.1
+- [**Improvement**] Speed up DNS lookup. Thankx @LX1IQ ([#95](https://github.com/F4FXL/DStarGateway/pull/95))
 - [**Bugfix**] D-Plus unlinking via MQTT command  `mosquitto_pub -h localhost -q 2 -t 'dstar-gateway/command' -m 'Unlink F4FXL__B D-Plus REF208_T'` does not trigger vocal annoucement. Thanks @LX1IQ ([#94](https://github.com/F4FXL/DStarGateway/pull/94))
 - [**Improvement**] Add easy PiStar OS drop in installer ([#90](https://github.com/F4FXL/DStarGateway/issues/90))
 - [**Improvement**] Add [DTG group calls](#373-dtg-group-calls) on the HamThings network. ([#85](https://github.com/F4FXL/DStarGateway/issues/85))
