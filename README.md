@@ -29,7 +29,6 @@
 - [5. Contributing](#5-contributing)
   - [5.1. Work Flow](#51-work-flow)
   - [5.2. Continuous Integration](#52-continuous-integration)
-  - [5.2. Continuous Integration](#52-continuous-integration-1)
 - [6. Used ports](#6-used-ports)
 - [7. Version History](#7-version-history)
   - [7.1. Version 1.1](#71-version-11)
@@ -726,7 +725,6 @@ I Use [Git flow](https://danielkummer.github.io/git-flow-cheatsheet/) as my work
 - You have tested your code thoroughly
 - Compilation produces no warnings
 - Code formating rules are observed (these are very lousy though)
-## 5.2. Continuous Integration
 
 ## 5.2. Continuous Integration
 
