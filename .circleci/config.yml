@@ -5,9 +5,16 @@ executors:
     parameters: &suite_parameter
       suite:
         type: enum
-        enum: [trixie, forky]
+        enum: [trixie, forky, noble, resolute]
+      repository:
+        type: enum
+        enum: [debian, ubuntu]
+        default: debian
+      suffix:
+        type: string
+        default: "-slim"
     docker: &debian_image
-      - image: debian:<< parameters.suite >>-slim
+      - image: << parameters.repository >>:<< parameters.suite >><< parameters.suffix >>
     resource_class: medium
   arm64:
     parameters: *suite_parameter
@@ -110,7 +117,10 @@ jobs:
     executor: &debian_executor
       name: << parameters.arch >>
       suite: << parameters.suite >>
+      repository: << parameters.repository >>
+      suffix: << parameters.suffix >>
     environment: &debian_environment
+      PACKAGE_IMAGE: "<< parameters.repository >>:<< parameters.suite >><< parameters.suffix >>"
       SUITE: "<< parameters.suite >>"
       ARCH: "<< parameters.arch >>"
       PIPELINE_NUMBER: "<< pipeline.number >>"
@@ -125,7 +135,7 @@ jobs:
                   apt-get install -y --no-install-recommends ca-certificates git openssh-client tar gzip
       - checkout
       - run:
-          name: Build, test and lint the Debian packages
+          name: Build, test and lint the .deb packages
           command: bash .circleci/debian.sh build
           no_output_timeout: 30m
       - persist_to_workspace:
@@ -161,7 +171,7 @@ jobs:
       - attach_workspace:
           at: /tmp/packages
       - run:
-          name: Publish the validated Trixie and Forky packages
+          name: Publish the validated Debian and Ubuntu packages
           command: python3 .circleci/publish_debs.py
 
 workflows:
@@ -194,6 +204,7 @@ workflows:
           name: << matrix.suite >>_<< matrix.arch >>_build_package
           filters: *build_filters
           matrix:
+            alias: built_debian_packages
             parameters: &targets
               suite: [trixie, forky]
               arch: [amd64, arm64, armhf]
@@ -203,6 +214,26 @@ workflows:
           matrix:
             parameters: *targets
             alias: tested_packages
+          requires:
+            - << matrix.suite >>_<< matrix.arch >>_build_package
+      - debian_build_package:
+          name: << matrix.suite >>_<< matrix.arch >>_build_package
+          filters: *build_filters
+          repository: ubuntu
+          suffix: ""
+          matrix:
+            alias: built_ubuntu_packages
+            parameters: &ubuntu_targets
+              suite: [noble, resolute]
+              arch: [amd64, arm64, armhf]
+      - debian_test_package:
+          name: << matrix.suite >>_<< matrix.arch >>_test_package
+          filters: *build_filters
+          repository: ubuntu
+          suffix: ""
+          matrix:
+            parameters: *ubuntu_targets
+            alias: tested_ubuntu_packages
           requires:
             - << matrix.suite >>_<< matrix.arch >>_build_package
       - publish_debian_packages:
@@ -229,6 +260,7 @@ workflows:
             - alpine_build_release_gps
             - alpine_build_release_gps_mqtt
             - tested_packages
+            - tested_ubuntu_packages
       - publish_debian_packages:
           name: publish_tagged_packages
           context: dstargateway-develop

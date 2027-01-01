@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (c) 2026 by Geoffrey Merck F4FXL / KC3FRA
+# Copyright (c) 2026-2027 by Geoffrey Merck F4FXL / KC3FRA
 # SPDX-License-Identifier: GPL-2.0-or-later
 set -eo pipefail
 
@@ -21,7 +21,7 @@ if [ "$ARCH" = armhf ] && [ "$(dpkg --print-architecture)" = amd64 ] && [ "$1" !
     docker run --rm --platform "$platform" \
         -e SUITE -e ARCH -e PIPELINE_NUMBER -e CIRCLE_TAG -e CIRCLE_BRANCH -e CIRCLE_SHA1 \
         -v "$PWD:/build/src" -w /build/src -v "$dest:$dest" -v /tmp/validated:/tmp/validated \
-        -v "$(realpath "$0"):/debian.sh:ro" "debian:$SUITE-slim" bash /debian.sh "$action"
+        -v "$(realpath "$0"):/debian.sh:ro" "$PACKAGE_IMAGE" bash /debian.sh "$action"
     exit 0
 fi
 
@@ -40,6 +40,14 @@ fi
 # Read the target container, never the VM hosting QEMU.
 . /etc/os-release
 test "${VERSION_CODENAME:-$SUITE}" = "$SUITE"
+if [ "$1" = cross-build ] && [ "$ID" = ubuntu ]; then
+    # Ubuntu publishes ARM packages on ports, outside the amd64 archive.
+    sources=/etc/apt/sources.list.d/ubuntu.sources
+    sed -i '/^Types:/a Architectures: amd64' "$sources"
+    sed -e 's/^Architectures: amd64$/Architectures: armhf/' \
+        -e 's|^URIs:.*|URIs: http://ports.ubuntu.com/ubuntu-ports/|' \
+        "$sources" > /etc/apt/sources.list.d/ubuntu-armhf.sources
+fi
 export DEBIAN_FRONTEND=noninteractive
 cat /proc/net/if_inet6 /etc/hosts
 apt-get update
