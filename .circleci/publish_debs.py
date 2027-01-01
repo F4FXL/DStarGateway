@@ -1,7 +1,8 @@
-# Copyright (c) 2026 by Geoffrey Merck F4FXL / KC3FRA
+# Copyright (c) 2026-2027 by Geoffrey Merck F4FXL / KC3FRA
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Publish the validated Debian packages from the current CircleCI workspace."""
+"""Publish the validated Debian and Ubuntu packages from the current CircleCI workspace."""
 
+from datetime import datetime, timezone
 import json
 import os
 import re
@@ -14,13 +15,13 @@ from urllib.request import Request, urlopen
 REPO = "F4FXL/DStarGateway"
 TAG = "development"
 TITLE = "DStarGateway – Development Build"
-SUITES = ("trixie", "forky")
+SUITES = ("trixie", "forky", "noble", "resolute")
 ARCHES = ("amd64", "arm64", "armhf")
 
 
 def managed_asset(name):
     # Also retire the two fixed names from the original amd64 prerelease.
-    if name in {f"dstargateway_{suite}_amd64.deb" for suite in SUITES}:
+    if name in {f"dstargateway_{suite}_amd64.deb" for suite in ("trixie", "forky")}:
         return True
     match = re.fullmatch(
         r"dstargateway_[0-9.]+-pre[0-9]+-git[0-9a-f]{8}-[0-9]+_([a-z0-9-]+)_([a-z0-9-]+)\.deb",
@@ -130,20 +131,27 @@ def publish():
     if env.get("CIRCLE_BRANCH") != "develop":
         return
     files, version = packages()
-    if not re.fullmatch(r"[0-9.]+~pre[0-9]+[+]git" + re.escape(sha[:8]) + r"-[0-9]+", version):
+    # Use the pipeline number embedded in the packages, not the publishing job number.
+    build = re.fullmatch(r"[0-9.]+~pre([0-9]+)[+]git" + re.escape(sha[:8]) + r"-[0-9]+", version)
+    if not build:
         raise ValueError("Unexpected development package version")
     if github("GET", "git/ref/heads/develop")["object"]["sha"] != sha:
         print("Skipping superseded develop build", sha)
         return
 
-    metadata = dict(tag_name=TAG, target_commitish=sha, name=TITLE, prerelease=True,
+    date = datetime.now(timezone.utc).date().isoformat()
+    title = f"{TITLE} #{build[1]} ({date})"
+    metadata = dict(tag_name=TAG, target_commitish=sha, name=title, prerelease=True,
                     body=f"Unsigned development packages {version} built from {sha}.")
     release = lookup("releases/tags/" + TAG)
     tag = lookup("git/ref/tags/" + TAG)
     if bool(release) != bool(tag) or (tag and tag["object"]["type"] != "commit"):
         raise RuntimeError(f"Check the existing {TAG} tag and release")
     if release:
-        if not release["prerelease"] or release["name"] != TITLE or release["tag_name"] != TAG:
+        # Accept the original fixed title and previous numbered builds only.
+        pattern = re.escape(TITLE) + r"(?: #[0-9]+ \([0-9]{4}-[0-9]{2}-[0-9]{2}\))?"
+        if (not release["prerelease"] or release["tag_name"] != TAG or
+                not re.fullmatch(pattern, release["name"] or "")):
             raise RuntimeError("Refusing to replace an unrelated release")
     else:
         # Reuse the old prerelease. The final PATCH switches its tag only

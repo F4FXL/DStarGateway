@@ -1,4 +1,5 @@
 /*
+ *   Copyright (C) 2027 Luc Engelmann (LX1IQ)
  *   Copyright (C) 2010-2015,2018 by Jonathan Naylor G4KLX
  *   Copyright (c) 2021-2026 by Geoffrey Merck F4FXL / KC3FRA
  *
@@ -20,6 +21,7 @@
 #ifndef	DStarGatewayThread_H
 #define	DStarGatewayThread_H
 
+#include <atomic>
 #include "DummyRepeaterProtocolHandler.h"
 #include "IcomRepeaterProtocolHandler.h"
 #include "HBRepeaterProtocolHandler.h"
@@ -98,7 +100,7 @@ private:
 	std::string                  m_logDir;
 	std::string					 m_dataDir;
 	std::string                  m_name;
-	bool                      m_killed;
+	std::atomic<bool>         m_killed;
 	bool                      m_stopped;
 	GATEWAY_TYPE              m_gatewayType;
 	std::string                  m_gatewayCallsign;
