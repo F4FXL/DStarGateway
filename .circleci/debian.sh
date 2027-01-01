@@ -48,6 +48,11 @@ if [ "$1" = cross-build ] && [ "$ID" = ubuntu ]; then
         -e 's|^URIs:.*|URIs: http://ports.ubuntu.com/ubuntu-ports/|' \
         "$sources" > /etc/apt/sources.list.d/ubuntu-armhf.sources
 fi
+# Keep the distribution's debug package extension in both artifact stages.
+debug_ext=deb
+if [ "$ID" = ubuntu ]; then
+    debug_ext=ddeb
+fi
 export DEBIAN_FRONTEND=noninteractive
 cat /proc/net/if_inet6 /etc/hosts
 apt-get update
@@ -57,7 +62,7 @@ if [ "$1" = test ]; then
     sh lifecycle --disposable ./dstargateway_*.deb
     # CircleCI also collects artifacts after a failed step.
     mkdir -p /tmp/validated
-    mv *.deb *.buildinfo *.changes /tmp/validated/
+    mv dstargateway_*.deb dstargateway-dbgsym_*."$debug_ext" *.buildinfo *.changes /tmp/validated/
     exit 0
 fi
 
@@ -101,6 +106,6 @@ dpkg-buildpackage "${host_options[@]}" -us -uc -b -j3
 test "$(dpkg-deb -f ../dstargateway_*.deb Architecture)" = "$ARCH"
 lintian --allow-root --fail-on error -I ../dstargateway_*.changes
 mkdir -p "$dest"
-cp ../dstargateway_*.deb ../dstargateway-dbgsym_*.deb "$dest/"
+cp ../dstargateway_*.deb ../dstargateway-dbgsym_*."$debug_ext" "$dest/"
 cp ../dstargateway_*.buildinfo ../dstargateway_*.changes "$dest/"
 cp debian/tests/lifecycle .circleci/debian.sh "$dest/"
