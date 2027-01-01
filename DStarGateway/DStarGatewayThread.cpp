@@ -570,8 +570,8 @@ void* CDStarGatewayThread::Entry()
 
 void CDStarGatewayThread::kill()
 {
-    CHostsFilesManager::requestStop();
-    m_killed.store(true, std::memory_order_relaxed);
+	CHostsFilesManager::requestStop();
+	m_killed.store(true, std::memory_order_relaxed);
 }
 
 void CDStarGatewayThread::setGateway(GATEWAY_TYPE gatewayType, const std::string& gatewayCallsign, const std::string& gatewayAddress, const std::string& gatewayAddress6, bool preferIPv6)

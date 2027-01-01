@@ -100,7 +100,7 @@ private:
 	std::string                  m_logDir;
 	std::string					 m_dataDir;
 	std::string                  m_name;
-	std::atomic<bool> m_killed;
+	std::atomic<bool>         m_killed;
 	bool                      m_stopped;
 	GATEWAY_TYPE              m_gatewayType;
 	std::string                  m_gatewayCallsign;

@@ -211,7 +211,7 @@ bool CHostsFilesManager::UpdateHosts()
 void CHostsFilesManager::loadReflectors(const std::string& directory)
 {
 	if (m_cache == nullptr ||
-            m_stopRequested.load(std::memory_order_relaxed))
+	    m_stopRequested.load(std::memory_order_relaxed))
 		return;
 
 	// Each directory starts fresh. A custom entry replaces the entire downloaded pair.
@@ -226,10 +226,10 @@ void CHostsFilesManager::loadReflectors(const std::string& directory)
 		loadTextHosts(hostFilePath(directory, DCS_HOSTS_FILE_NAME), DP_DCS, hosts);
 	loadJsonHosts(hostFilePath(directory, JSON_HOSTS_FILE_NAME), hosts);
 
-        if (m_stopRequested.load(std::memory_order_relaxed)) {
-                CLog::logInfo("Hostfile refresh cancelled");
-                return;
-        }
+	if (m_stopRequested.load(std::memory_order_relaxed)) {
+		CLog::logInfo("Hostfile refresh cancelled");
+		return;
+	}
 
 	unsigned int count = 0U;
 	for (const auto& entry : hosts) {
@@ -268,52 +268,52 @@ void CHostsFilesManager::mergeHost(THosts& hosts, std::string name, const THost&
 
 void CHostsFilesManager::loadTextHosts(const std::string& path, DSTAR_PROTOCOL protocol, THosts& hosts)
 {
-        if (m_stopRequested.load(std::memory_order_relaxed))
-                return;
+	if (m_stopRequested.load(std::memory_order_relaxed))
+		return;
 
-        CHostFile file(path, false);
-        const auto count = file.getCount();
+	CHostFile file(path, false);
+	const auto count = file.getCount();
 
-        if (count == 0U)
-                return;
+	if (count == 0U)
+		return;
 
-        CLog::logInfo("Reading %u host entries from %s",
-                      count, path.c_str());
+	CLog::logInfo("Reading %u host entries from %s",
+	              count, path.c_str());
 
-        const auto started = std::chrono::steady_clock::now();
+	const auto started = std::chrono::steady_clock::now();
 
-        std::vector<CIPAddresses> resolved(count);
+	std::vector<CIPAddresses> resolved(count);
 
-        const bool completed = HostResolveBatch::run(
-                resolved, m_stopRequested,
-                [&file](std::size_t index) {
-                        return CIPAddresses(
-                                CIPAddress::resolve(file.getAddress(
-                                        static_cast<unsigned int>(index))));
-                });
+	const bool completed = HostResolveBatch::run(
+		resolved, m_stopRequested,
+		[&file](std::size_t index) {
+			return CIPAddresses(
+				CIPAddress::resolve(file.getAddress(
+					static_cast<unsigned int>(index))));
+		});
 
-        if (!completed) {
-                CLog::logInfo("DNS resolution cancelled for %s", path.c_str());
-                return;
-        }
+	if (!completed) {
+		CLog::logInfo("DNS resolution cancelled for %s", path.c_str());
+		return;
+	}
 
-        unsigned int valid = 0U;
+	unsigned int valid = 0U;
 
-        for (unsigned int i = 0U; i < count; ++i) {
-                if (!resolved[i].empty())
-                        ++valid;
+	for (unsigned int i = 0U; i < count; ++i) {
+		if (!resolved[i].empty())
+			++valid;
 
-                mergeHost(hosts, file.getName(i),
-                          {resolved[i], protocol, file.getLock(i)});
-        }
+		mergeHost(hosts, file.getName(i),
+		          {resolved[i], protocol, file.getLock(i)});
+	}
 
-        const auto elapsed =
-                std::chrono::duration_cast<std::chrono::milliseconds>(
-                        std::chrono::steady_clock::now() - started).count();
+	const auto elapsed =
+		std::chrono::duration_cast<std::chrono::milliseconds>(
+			std::chrono::steady_clock::now() - started).count();
 
-        CLog::logInfo("Parallel DNS: %u/%u resolved in %lld ms: %s",
-                      valid, count, static_cast<long long>(elapsed),
-                      path.c_str());
+	CLog::logInfo("Parallel DNS: %u/%u resolved in %lld ms: %s",
+	              valid, count, static_cast<long long>(elapsed),
+	              path.c_str());
 }
 
 static std::string jsonString(const nlohmann::json& row, const char* key)
@@ -331,8 +331,8 @@ static std::string jsonString(const nlohmann::json& row, const char* key)
 void CHostsFilesManager::loadJsonHosts(const std::string& path, THosts& hosts)
 {
 
-        if (m_stopRequested.load(std::memory_order_relaxed))
-                return;
+	if (m_stopRequested.load(std::memory_order_relaxed))
+		return;
 
 	std::ifstream file(path);
 	if (!file)
@@ -348,17 +348,17 @@ void CHostsFilesManager::loadJsonHosts(const std::string& path, THosts& hosts)
 	CLog::logInfo("Reading %u host entries from %s", static_cast<unsigned int>(rows->size()), path.c_str());
 	unsigned int invalid = 0U;
 
-        struct PendingHost {
-                std::string name;
-                std::string ipv4;
-                std::string ipv6;
-                DSTAR_PROTOCOL protocol;
-                bool locked;
-        };
+	struct PendingHost {
+		std::string name;
+		std::string ipv4;
+		std::string ipv6;
+		DSTAR_PROTOCOL protocol;
+		bool locked;
+	};
 
-        std::vector<PendingHost> pending;
+	std::vector<PendingHost> pending;
 
-        const auto started = std::chrono::steady_clock::now();
+	const auto started = std::chrono::steady_clock::now();
 	for (const auto& row : *rows) {
 		const auto name = jsonString(row, "name");
 		const auto type = jsonString(row, "reflector_type");
@@ -389,67 +389,67 @@ void CHostsFilesManager::loadJsonHosts(const std::string& path, THosts& hosts)
 		}
 
 		pending.push_back({
-                        name,
-                        jsonString(row, "ipv4"),
-                        jsonString(row, "ipv6"),
-                        protocol,
-                        lock != row.end() && lock->get<bool>()
-                });
-        }
+			name,
+			jsonString(row, "ipv4"),
+			jsonString(row, "ipv6"),
+			protocol,
+			lock != row.end() && lock->get<bool>()
+		});
+	}
 
-        std::vector<CIPAddresses> resolved(pending.size());
+	std::vector<CIPAddresses> resolved(pending.size());
 
-        const bool completed = HostResolveBatch::run(
-                resolved, m_stopRequested,
-                [&pending](std::size_t i) {
-                        const auto& row = pending[i];
+	const bool completed = HostResolveBatch::run(
+		resolved, m_stopRequested,
+		[&pending](std::size_t i) {
+			const auto& row = pending[i];
 
-                        const auto ipv4 = CIPAddress::resolve(
-                                row.ipv4, CIPAddress::Family::IPv4);
+			const auto ipv4 = CIPAddress::resolve(
+				row.ipv4, CIPAddress::Family::IPv4);
 
-                        if (m_stopRequested.load(std::memory_order_relaxed))
-                                return CIPAddresses{};
+			if (m_stopRequested.load(std::memory_order_relaxed))
+				return CIPAddresses{};
 
-                        const auto ipv6 = CIPAddress::resolve(
-                                row.ipv6, CIPAddress::Family::IPv6);
+			const auto ipv6 = CIPAddress::resolve(
+				row.ipv6, CIPAddress::Family::IPv6);
 
-                        CIPAddresses addresses;
+			CIPAddresses addresses;
 
-                        addresses.add(CNetUtils::selectAddress(ipv4, IPS_IPV4));
-                        addresses.add(CNetUtils::selectAddress(ipv6, IPS_IPV6));
+			addresses.add(CNetUtils::selectAddress(ipv4, IPS_IPV4));
+			addresses.add(CNetUtils::selectAddress(ipv6, IPS_IPV6));
 
-                        return addresses;
-                });
+			return addresses;
+		});
 
-        if (!completed) {
-                CLog::logInfo("DNS resolution cancelled for %s", path.c_str());
-                return;
-        }
+	if (!completed) {
+		CLog::logInfo("DNS resolution cancelled for %s", path.c_str());
+		return;
+	}
 
-        unsigned int valid = 0U;
+	unsigned int valid = 0U;
 
-        for (std::size_t i = 0U; i < pending.size(); ++i) {
-                const auto& row = pending[i];
+	for (std::size_t i = 0U; i < pending.size(); ++i) {
+		const auto& row = pending[i];
 
-                if (resolved[i].empty()) {
-                        ++invalid;
-                        continue;
-                }
+		if (resolved[i].empty()) {
+			++invalid;
+			continue;
+		}
 
-                ++valid;
+		++valid;
 
-                mergeHost(hosts, row.name,
-                          {resolved[i], row.protocol, row.locked});
-        }
+		mergeHost(hosts, row.name,
+		          {resolved[i], row.protocol, row.locked});
+	}
 
-        const auto elapsed =
-                std::chrono::duration_cast<std::chrono::milliseconds>(
-                        std::chrono::steady_clock::now() - started).count();
+	const auto elapsed =
+		std::chrono::duration_cast<std::chrono::milliseconds>(
+			std::chrono::steady_clock::now() - started).count();
 
-        CLog::logInfo("Parallel DNS: %u/%u resolved in %lld ms: %s",
-                      valid, static_cast<unsigned int>(pending.size()),
-                      static_cast<long long>(elapsed), path.c_str());
+	CLog::logInfo("Parallel DNS: %u/%u resolved in %lld ms: %s",
+	              valid, static_cast<unsigned int>(pending.size()),
+	              static_cast<long long>(elapsed), path.c_str());
 
-        if (invalid > 0U)
+	if (invalid > 0U)
 		CLog::logWarning("Ignored %u invalid or unresolved entries in %s", invalid, path.c_str());
 }
