@@ -417,10 +417,20 @@ void CDPlusHandler::unlink(IReflectorCallback* handler, const std::string& calls
 					reflector->m_destination->process(data, reflector->m_direction, AS_DPLUS);
 				}
 
-				m_stateChange = true;
+				// Explicit outgoing unlink completes locally.
+				// The handler is removed before an ACK can arrive.
+				const bool notify = !exclude &&
+				    reflector->m_direction == DIR_OUTGOING &&
+				    reflector->m_linkState == DPLUS_UNLINKING;
+				const std::string removedCallsign =
+				    notify ? reflector->m_reflector : std::string();
 
+				m_stateChange = true;
 				delete m_reflectors[i];
-				m_reflectors[i] =  NULL;
+				m_reflectors[i] = NULL;
+
+				if (notify)
+				    handler->linkFailed(DP_DPLUS, removedCallsign, false);
 			}
 		}
 	}
