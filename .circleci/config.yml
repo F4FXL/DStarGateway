@@ -24,7 +24,7 @@ executors:
     # Docker needs a VM to register the ARMv7 interpreter with binfmt_misc.
     parameters: *suite_parameter
     machine:
-      image: ubuntu-2404:current
+      image: ubuntu-2604:current
 
 jobs:
   resolute_build:

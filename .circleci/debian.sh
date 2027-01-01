@@ -6,10 +6,11 @@ set -eo pipefail
 dest="/tmp/packages/$SUITE/$ARCH"
 if [ "$ARCH" = armhf ] && [ "$(dpkg --print-architecture)" = amd64 ] && [ "$1" != cross-build ]; then
     sudo apt-get update
-    sudo apt-get install -y --no-install-recommends qemu-user-static
-    if ! grep -qs '^flags:.*F' /proc/sys/fs/binfmt_misc/qemu-arm; then
-        sudo systemctl restart systemd-binfmt
-    fi
+    # Resolute's ARM tar uses openat2, which Noble's QEMU 8.2 cannot emulate.
+    sudo apt-get install -y --no-install-recommends qemu-user qemu-user-binfmt
+    qemu-arm --version
+    # Refresh the pinned interpreter even if the VM already registered one.
+    sudo systemctl restart systemd-binfmt
     grep '^flags:.*F' /proc/sys/fs/binfmt_misc/qemu-arm
     mkdir -p "$dest" /tmp/validated
     # Build with native tools. Keep the installation test entirely on ARMv7.
