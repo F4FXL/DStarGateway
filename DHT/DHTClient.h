@@ -19,6 +19,7 @@
 #pragma once
 
 #include "DHTRecord.h"
+#include "../BaseCommon/Timer.h"
 
 #include <cstdint>
 #include <future>
@@ -60,7 +61,7 @@ public:
 
     bool start();
     void stop();
-    void checkpointPeers();
+    void clock(unsigned int ms);
     std::string getStatus();
 
     bool publishRepeater(const std::string& repeaterCallsign,
@@ -101,6 +102,10 @@ public:
                                             unsigned int timeoutMs = 2000U);
 
 private:
+    // Called with m_mutex held while the runner is active.
+    std::string readStatus();
+    void checkpointPeers();
+
     bool publishRecord(const std::string& key, const DHTRecord& record);
 
     std::vector<DHTRecord> getRecords(const std::string& key,
@@ -121,6 +126,9 @@ private:
     std::future<void> m_checkpoint;
     std::mutex m_mutex;
     bool m_running;
+    CTimer m_statusTimer;
+    CTimer m_peerCacheTimer;
+    std::string m_lastStatus;
     dht::DhtRunner m_node;
     dht::crypto::Identity m_identity;
 };

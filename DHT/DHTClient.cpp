@@ -40,6 +40,8 @@ CDHTClient::CDHTClient(unsigned int listenPort, const std::vector<std::string>& 
     m_address6(address6),
     m_peerCache(peerCache),
     m_running(false),
+    m_statusTimer(1000U, 10U),
+    m_peerCacheTimer(1000U),
     m_identity(dht::crypto::generateIdentity())
 {
 }
@@ -88,6 +90,11 @@ bool CDHTClient::start()
             }
         }
 
+        m_lastStatus = readStatus();
+        CLog::logInfo("OpenDHT: %s", m_lastStatus.c_str());
+        m_statusTimer.start();
+        if (!m_peerCache.empty())
+            m_peerCacheTimer.start(60U);
         m_running = true;
         return true;
     } catch (...) {
@@ -100,9 +107,34 @@ bool CDHTClient::start()
 std::string CDHTClient::getStatus()
 {
     std::lock_guard<std::mutex> lock(m_mutex);
-    if (!m_running)
-        return "stopped";
+    return m_running ? readStatus() : "stopped";
+}
 
+void CDHTClient::clock(unsigned int ms)
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+    if (!m_running)
+        return;
+
+    m_peerCacheTimer.clock(ms);
+    if (m_peerCacheTimer.hasExpired()) {
+        checkpointPeers();
+        m_peerCacheTimer.start(15U * 60U);
+    }
+
+    m_statusTimer.clock(ms);
+    if (m_statusTimer.hasExpired()) {
+        const auto status = readStatus();
+        if (status != m_lastStatus) {
+            CLog::logInfo("OpenDHT: %s", status.c_str());
+            m_lastStatus = status;
+        }
+        m_statusTimer.start();
+    }
+}
+
+std::string CDHTClient::readStatus()
+{
     std::ostringstream status;
     const auto info = m_node.getNodeInfo();
     auto describe = [&](int family, unsigned int port, const dht::NodeStats& stats) {
@@ -133,10 +165,6 @@ void savePeers(const std::string& path, const std::vector<dht::NodeExport>& peer
 
 void CDHTClient::checkpointPeers()
 {
-    std::lock_guard<std::mutex> lock(m_mutex);
-    if (!m_running || m_peerCache.empty())
-        return;
-
     try {
         if (m_checkpoint.valid()) {
             if (m_checkpoint.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
@@ -159,6 +187,8 @@ void CDHTClient::stop()
     if (!m_running)
         return;
 
+    m_statusTimer.stop();
+    m_peerCacheTimer.stop();
     if (!m_peerCache.empty()) {
         try {
             if (m_checkpoint.valid())

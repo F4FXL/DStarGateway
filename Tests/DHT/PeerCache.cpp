@@ -94,8 +94,16 @@ TEST_F(DHTPeerCacheTest, StandaloneSeedRejoinsFromDisk)
         CDHTClient seed(0U, {"127.0.0.1:" + std::to_string(port)}, "127.0.0.1", "", path);
         ASSERT_TRUE(seed.start());
         ASSERT_TRUE(waitUntil([&] { return seed.getStatus().find("good=1,") != std::string::npos; }));
-        seed.checkpointPeers();
+        // Simulate elapsed gateway time without sleeping for the checkpoint intervals.
+        seed.clock(59999U);
+        EXPECT_FALSE(std::filesystem::exists(path));
+        seed.clock(1U);
         // The asynchronous snapshot must be usable even before a clean shutdown.
+        ASSERT_TRUE(waitUntil([&] { return std::filesystem::exists(path); }));
+        ASSERT_TRUE(std::filesystem::remove(path));
+        seed.clock(899999U);
+        EXPECT_FALSE(std::filesystem::exists(path));
+        seed.clock(1U);
         ASSERT_TRUE(waitUntil([&] { return std::filesystem::exists(path); }));
         ASSERT_TRUE(std::filesystem::remove(path));
         seed.stop();
