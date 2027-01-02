@@ -16,6 +16,7 @@
             "defines": [
                 "USE_MQTT=1",
                 "USE_GPSD=1",
+                "USE OPENDHT=1",
                 "DEBUG_DSTARGW"
             ],
             "compilerPath": "/bin/g++",
