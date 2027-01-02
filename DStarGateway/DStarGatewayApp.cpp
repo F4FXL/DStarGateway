@@ -376,6 +376,9 @@ bool CDStarGatewayApp::createThread()
 		m_thread->setIRC(multiClient);
 	}
 
+	THostsFiles hostsFilesConfig;
+	m_config->getHostsFiles(hostsFilesConfig);
+
 #ifdef USE_OPENDHT
 	TDHT dhtConfig;
 	m_config->getDHT(dhtConfig);
@@ -383,7 +386,9 @@ bool CDStarGatewayApp::createThread()
 		const auto nodes = boost::algorithm::join(dhtConfig.bootstrapNodes, ",");
 		CLog::logInfo("OpenDHT: configured UDP port %u, bootstrap=%s", dhtConfig.port, nodes.empty() ? "none" : nodes.c_str());
 		try {
-			m_dhtClient = std::make_unique<CDHTClient>(dhtConfig.port, dhtConfig.bootstrapNodes, network.address4, network.address6);
+			const auto cache = hostsFilesConfig.downloadedHostFiles + "opendht-peers-" + CUtils::ToUpper(gatewayConfig.callsign) + ".txt";
+			m_dhtClient = std::make_unique<CDHTClient>(dhtConfig.port, dhtConfig.bootstrapNodes,
+			                                         network.address4, network.address6, cache);
 			m_thread->setDHT(m_dhtClient.get());
 		} catch (const std::exception& e) {
 			CLog::logWarning("OpenDHT: cannot create client: %s", e.what());
@@ -420,8 +425,6 @@ bool CDStarGatewayApp::createThread()
 	m_thread->setXLX(xlxConfig.enabled);
 
 	// Setup hostsfiles
-	THostsFiles hostsFilesConfig;
-	m_config->getHostsFiles(hostsFilesConfig);
 	CHostsFilesManager::setHostFilesDirectories(hostsFilesConfig.downloadedHostFiles, hostsFilesConfig.customHostsFiles);
 	CHostsFilesManager::setJsonHostfileUrl(hostsFilesConfig.jsonHostfileUrl);
 	CHostsFilesManager::setDownloadTimeout(3600 * hostsFilesConfig.downloadTimeout);

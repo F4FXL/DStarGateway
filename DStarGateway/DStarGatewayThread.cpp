@@ -375,12 +375,14 @@ void* CDStarGatewayThread::Entry()
 
 #ifdef USE_OPENDHT
 	CTimer dhtTimer(1000U, 10U);
+	CTimer peerCacheTimer(1000U, 60U);
 	std::string dhtStatus;
 	if (m_dhtClient && !m_killed) {
 		if (m_dhtClient->start()) {
 			dhtStatus = m_dhtClient->getStatus();
 			CLog::logInfo("OpenDHT: %s", dhtStatus.c_str());
 			dhtTimer.start();
+			peerCacheTimer.start();
 		} else {
 			CLog::logWarning("OpenDHT: startup failed, continuing without DHT");
 			m_dhtClient = nullptr;
@@ -445,6 +447,11 @@ void* CDStarGatewayThread::Entry()
 #endif
 
 #ifdef USE_OPENDHT
+			peerCacheTimer.clock(ms);
+			if (m_dhtClient && peerCacheTimer.hasExpired()) {
+				m_dhtClient->checkpointPeers();
+				peerCacheTimer.start(15U * 60U);
+			}
 			dhtTimer.clock(ms);
 			if (m_dhtClient && dhtTimer.hasExpired()) {
 				const auto status = m_dhtClient->getStatus();

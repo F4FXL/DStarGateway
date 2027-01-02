@@ -21,6 +21,7 @@
 #include "DHTRecord.h"
 
 #include <cstdint>
+#include <future>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -53,11 +54,13 @@ class CDHTClient
 {
 public:
     CDHTClient(unsigned int listenPort, const std::vector<std::string>& bootstrapNodes,
-               const std::string& address4 = "0.0.0.0", const std::string& address6 = "::");
+               const std::string& address4 = "0.0.0.0", const std::string& address6 = "::",
+               const std::string& peerCache = "");
     ~CDHTClient();
 
     bool start();
     void stop();
+    void checkpointPeers();
     std::string getStatus();
 
     bool publishRepeater(const std::string& repeaterCallsign,
@@ -114,6 +117,8 @@ private:
     const std::vector<std::string> m_bootstrapNodes;
     const std::string m_address4;
     const std::string m_address6;
+    const std::string m_peerCache;
+    std::future<void> m_checkpoint;
     std::mutex m_mutex;
     bool m_running;
     dht::DhtRunner m_node;

@@ -18,6 +18,8 @@
 
 #include "DHTClient.h"
 #include "DHTUtils.h"
+#include "DHTPeerCache.h"
+#include "../BaseCommon/Log.h"
 
 #include <chrono>
 #include <condition_variable>
@@ -30,11 +32,13 @@
 using nlohmann::json;
 
 CDHTClient::CDHTClient(unsigned int listenPort, const std::vector<std::string>& bootstrapNodes,
-                       const std::string& address4, const std::string& address6) :
+                       const std::string& address4, const std::string& address6,
+                       const std::string& peerCache) :
     m_listenPort(listenPort),
     m_bootstrapNodes(bootstrapNodes),
     m_address4(address4),
     m_address6(address6),
+    m_peerCache(peerCache),
     m_running(false),
     m_identity(dht::crypto::generateIdentity())
 {
@@ -71,6 +75,19 @@ bool CDHTClient::start()
         for (const auto& node : m_bootstrapNodes)
             m_node.bootstrap(node);
 
+        // Probe saved endpoints even on a standalone seed. A returning peer may have a new ID.
+        if (!m_peerCache.empty()) {
+            try {
+                auto peers = DHTPeerCache::load(m_peerCache, !m_address4.empty(), !m_address6.empty(), std::time(nullptr));
+                if (!peers.empty()) {
+                    CLog::logInfo("OpenDHT: probing %zu cached endpoints", peers.size());
+                    m_node.bootstrap(std::move(peers));
+                }
+            } catch (const std::exception& e) {
+                CLog::logWarning("OpenDHT: cannot restore peer cache: %s", e.what());
+            }
+        }
+
         m_running = true;
         return true;
     } catch (...) {
@@ -96,7 +113,7 @@ std::string CDHTClient::getStatus()
         // Peer observations may be private or loopback addresses on a test network.
         const auto addresses = m_node.getPublicAddress(family);
         status << "UDP " << port << ", good=" << stats.good_nodes
-               << ", known=" << stats.getKnownNodes() << ", observed="
+               << ", known=" << stats.getKnownNodes() << ", public IP="
                << (addresses.empty() ? "unknown" : addresses.front().toString());
     };
     status << "IPv4: ";
@@ -106,12 +123,51 @@ std::string CDHTClient::getStatus()
     return status.str();
 }
 
+namespace {
+void savePeers(const std::string& path, const std::vector<dht::NodeExport>& peers)
+{
+    if (!DHTPeerCache::save(path, peers, std::time(nullptr)))
+        CLog::logWarning("OpenDHT: cannot write peer cache %s", path.c_str());
+}
+}
+
+void CDHTClient::checkpointPeers()
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+    if (!m_running || m_peerCache.empty())
+        return;
+
+    try {
+        if (m_checkpoint.valid()) {
+            if (m_checkpoint.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+                return;
+            m_checkpoint.get();
+        }
+        // Keep disk I/O off the gateway processing thread.
+        auto peers = m_node.exportNodes();
+        if (!peers.empty())
+            m_checkpoint = std::async(std::launch::async, savePeers, m_peerCache, std::move(peers));
+    } catch (const std::exception& e) {
+        CLog::logWarning("OpenDHT: cannot checkpoint peers: %s", e.what());
+    }
+}
+
 void CDHTClient::stop()
 {
     std::lock_guard<std::mutex> lock(m_mutex);
 
     if (!m_running)
         return;
+
+    if (!m_peerCache.empty()) {
+        try {
+            if (m_checkpoint.valid())
+                m_checkpoint.wait();
+            savePeers(m_peerCache, m_node.exportNodes());
+        } catch (const std::exception& e) {
+            CLog::logWarning("OpenDHT: cannot save peers: %s", e.what());
+        }
+    }
 
     try {
         /*
